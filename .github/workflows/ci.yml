@@ -1,0 +1,37 @@
+name: desktop-agent
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install -e ".[dev,windows]"
+      - name: Lint
+        run: |
+          ruff check src tests ../../scripts
+          ruff format --check src tests ../../scripts
+      - name: Type check (as Windows, then portable modules as Linux)
+        run: |
+          mypy
+          mypy --platform linux --exclude "tools/win32\.py"
+      - name: Tests (unit + mocked integration; no real desktop input)
+        run: python -m pytest -q -rs
