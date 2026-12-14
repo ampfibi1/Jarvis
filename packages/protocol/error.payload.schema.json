@@ -28,7 +28,16 @@
         "RATE_LIMITED",
         "TOOL_TIMEOUT",
         "TOOL_FAILED",
-        "INTERNAL"
+        "INTERNAL",
+        "CONTROL_HELD_BY_HUMAN",
+        "NOT_IN_CONTROL",
+        "TASK_NOT_FOUND",
+        "APPROVAL_NOT_FOUND",
+        "APPROVAL_MISMATCH",
+        "PAIRING_FAILED",
+        "PLANNER_UNAVAILABLE",
+        "PLANNER_ERROR",
+        "UNSUPPORTED_MEDIA"
       ],
       "title": "ErrorCode",
       "type": "string"

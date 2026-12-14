@@ -29,7 +29,17 @@
         "tool.invoke",
         "status.get",
         "emergency_stop",
-        "resume"
+        "resume",
+        "task.submit",
+        "task.cancel",
+        "task.pause",
+        "task.resume",
+        "task.answer",
+        "approval.respond",
+        "control.take",
+        "control.release",
+        "manual.input",
+        "screen.capture"
       ],
       "title": "Type",
       "type": "string"

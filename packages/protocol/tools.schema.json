@@ -280,6 +280,28 @@
       ],
       "title": "AppArgs",
       "type": "object"
+    },
+    "open_url": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "App",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2048,
+          "minLength": 9,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "app",
+        "url"
+      ],
+      "title": "OpenUrlArgs",
+      "type": "object"
     }
   }
 }

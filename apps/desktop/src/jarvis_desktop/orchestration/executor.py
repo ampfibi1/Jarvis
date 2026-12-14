@@ -9,7 +9,7 @@ import asyncio
 import logging
 import threading
 import time
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import ValidationError
 
@@ -22,6 +22,20 @@ from jarvis_desktop.tools.desktop import ActionAbortedError, DesktopError
 from jarvis_desktop.tools.registry import TOOLS, ToolContext, ToolError
 
 log = logging.getLogger(__name__)
+
+# Who asked for an action:
+#   local  - the CLI on the PC (Phase 1 behaviour; approvals unavailable)
+#   ai     - a Gemini-planned task step (blocked while a human has control)
+#   human  - a remote person using manual control from the phone
+Origin = Literal["local", "ai", "human"]
+
+
+class ControlState:
+    """Who currently owns mouse/keyboard input: the AI or a human (takeover)."""
+
+    def __init__(self) -> None:
+        self.owner: Literal["ai", "human"] = "ai"
+        self.by: str | None = None
 
 
 def _validation_summary(exc: ValidationError) -> str:
@@ -51,6 +65,7 @@ class Executor:
         self._actions = TokenBucket(actions_per_s, actions_per_s * 2)
         self._shots = TokenBucket(screenshots_per_s, screenshots_per_s * 2)
         self._chars = TokenBucket(chars_per_min / 60.0, chars_per_min)
+        self.control = ControlState()
         # Worker threads cannot be killed. Track how many are still alive so a
         # timed-out action can never overlap a new one or be "resumed" into.
         self._active_workers = 0
@@ -76,12 +91,28 @@ class Executor:
                 self._active_workers -= 1
 
     async def invoke(
-        self, tool: str, raw_args: dict[str, Any], request_id: str | None = None
+        self,
+        tool: str,
+        raw_args: dict[str, Any],
+        request_id: str | None = None,
+        *,
+        origin: Origin = "local",
+        approved_by: str | None = None,
+        actor: str | None = None,
+        task_id: str | None = None,
     ) -> dict[str, Any]:
+        """Run one tool call. ``approved_by`` is set only by the approval manager
+        after a user approved this exact call; it never bypasses a DENY."""
         started = time.monotonic()
-        audit_fields: dict[str, Any] = {"request_id": request_id, "tool": tool}
+        audit_fields: dict[str, Any] = {
+            "request_id": request_id,
+            "tool": tool,
+            "origin": origin,
+            "actor": actor,
+            "task_id": task_id,
+        }
         try:
-            result = await self._invoke(tool, raw_args, audit_fields)
+            result = await self._invoke(tool, raw_args, audit_fields, origin, approved_by)
         except ToolError as e:
             self.audit.write(
                 "tool_call",
@@ -100,7 +131,12 @@ class Executor:
         return result
 
     async def _invoke(
-        self, tool: str, raw_args: dict[str, Any], audit_fields: dict[str, Any]
+        self,
+        tool: str,
+        raw_args: dict[str, Any],
+        audit_fields: dict[str, Any],
+        origin: Origin,
+        approved_by: str | None,
     ) -> dict[str, Any]:
         spec = TOOLS.get(tool)
         if spec is None:
@@ -121,12 +157,23 @@ class Executor:
         if decision.verdict is Verdict.DENY:
             raise ToolError(ErrorCode.POLICY_DENIED, decision.reason)
         if decision.verdict is Verdict.REQUIRE_APPROVAL:
-            # Phase 1 has no approval channel: fail closed.
-            audit_fields["approval"] = "unavailable"
-            raise ToolError(
-                ErrorCode.APPROVAL_REQUIRED,
-                f"{decision.reason}; approvals are not available in Phase 1",
-            )
+            if approved_by is not None:
+                audit_fields["approval"] = f"approved_by:{approved_by}"
+            elif origin == "human" and spec.is_input:
+                # A person pressing the key/button themselves in manual control
+                # is the approval.
+                audit_fields["approval"] = "manual_control"
+            else:
+                audit_fields["approval"] = "required"
+                raise ToolError(ErrorCode.APPROVAL_REQUIRED, decision.reason)
+
+        if spec.is_input or tool in ("open_application", "focus_window", "open_url"):
+            if origin == "ai" and self.control.owner == "human":
+                raise ToolError(
+                    ErrorCode.CONTROL_HELD_BY_HUMAN, "a person has manual control; AI is paused"
+                )
+            if origin == "human" and self.control.owner != "human":
+                raise ToolError(ErrorCode.NOT_IN_CONTROL, "take control before sending input")
 
         if self.kill.tripped:
             raise ToolError(ErrorCode.AGENT_STOPPED, "emergency stop is active; resume first")

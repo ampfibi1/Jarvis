@@ -34,7 +34,17 @@
         "error",
         "status",
         "stopped",
-        "resumed"
+        "resumed",
+        "hello_ok",
+        "heartbeat",
+        "resync_required",
+        "task_created",
+        "task_updated",
+        "step_updated",
+        "approval_requested",
+        "approval_resolved",
+        "control_changed",
+        "screenshot"
       ],
       "title": "Type",
       "type": "string"
