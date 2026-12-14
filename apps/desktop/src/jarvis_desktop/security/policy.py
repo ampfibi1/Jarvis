@@ -41,6 +41,7 @@ _BASE_RULES: dict[str, tuple[Verdict, Risk]] = {
     "list_open_windows": (Verdict.ALLOW, Risk.LOW),
     "open_application": (Verdict.ALLOW, Risk.LOW),  # allowlist enforced by resolver
     "focus_window": (Verdict.ALLOW, Risk.LOW),  # allowlist enforced by resolver
+    "open_url": (Verdict.ALLOW, Risk.MEDIUM),  # https only, allowlisted browsers only
     "mouse_move": (Verdict.ALLOW, Risk.LOW),
     "mouse_scroll": (Verdict.ALLOW, Risk.LOW),
     "mouse_click": (Verdict.ALLOW, Risk.MEDIUM),

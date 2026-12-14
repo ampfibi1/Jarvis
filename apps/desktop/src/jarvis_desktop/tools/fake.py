@@ -14,12 +14,16 @@ from typing import Any
 
 from jarvis_desktop.tools.desktop import (
     ActionAbortedError,
+    ImageFormat,
     MouseButton,
     Rect,
     Screenshot,
     WindowInfo,
 )
 
+_TINY_JPEG = base64.b64decode(
+    "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDABALDA4MChAODQ4SERATGCgaGBYWGDEjJR0oOjM9PDkzODdASFxOQERXRTc4UG1RV19iZ2hnPk1xeXBkeFxlZ2P/2wBDARESEhgVGC8aGi9jQjhCY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2P/wAARCAABAAEDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwDz+iiigD//2Q=="
+)
 # 1x1 transparent PNG.
 _TINY_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII="
@@ -39,6 +43,7 @@ class FakeDesktopAdapter:
     # Map exe basename -> process name of the window that appears after launch.
     launch_creates: dict[str, str] = field(default_factory=dict)
     focus_succeeds: bool = True
+    indicator: str | None = None
     name: str = "fake"
     _next_hwnd: int = 1000
     _next_pid: int = 5000
@@ -77,14 +82,17 @@ class FakeDesktopAdapter:
     def monitors(self) -> list[Rect]:
         return list(self.monitor_rects)
 
-    def capture(self, monitor: int = 0, max_width: int = 1600) -> Screenshot:
+    def capture(
+        self, monitor: int = 0, max_width: int = 1600, fmt: ImageFormat = "png"
+    ) -> Screenshot:
         self.calls.append(("capture", monitor))
         if monitor > len(self.monitor_rects):
             raise ValueError("no such monitor")
         rect = self.virtual_screen() if monitor == 0 else self.monitor_rects[monitor - 1]
         scale = min(1.0, max_width / rect.width)
         return Screenshot(
-            png=_TINY_PNG,
+            data=_TINY_JPEG if fmt == "jpeg" else _TINY_PNG,
+            mime=f"image/{fmt}",
             width=round(rect.width * scale),
             height=round(rect.height * scale),
             origin_x=rect.left,
@@ -92,6 +100,10 @@ class FakeDesktopAdapter:
             monitor=monitor,
             scale=scale,
         )
+
+    def capture_region(self, left: int, top: int, width: int, height: int) -> Screenshot:
+        self.calls.append(("capture_region", (left, top, width, height)))
+        return Screenshot(_TINY_JPEG, width, height, left, top, 0, 1.0, "image/jpeg")
 
     def active_window(self) -> WindowInfo | None:
         return next((w for w in self.windows if w.hwnd == self.foreground), None)
@@ -106,8 +118,8 @@ class FakeDesktopAdapter:
             return True
         return False
 
-    def launch(self, exe: Path) -> int:
-        self.calls.append(("launch", str(exe)))
+    def launch(self, exe: Path, url: str | None = None) -> int:
+        self.calls.append(("launch", str(exe)) if url is None else ("launch", (str(exe), url)))
         proc = self.launch_creates.get(exe.name.lower())
         if proc:
             self.add_window(proc, title=f"{proc} window")
@@ -136,3 +148,6 @@ class FakeDesktopAdapter:
 
     def release_all(self) -> None:
         self.calls.append(("release_all", None))
+
+    def set_indicator(self, text: str | None) -> None:
+        self.indicator = text

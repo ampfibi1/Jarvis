@@ -28,6 +28,7 @@ from jarvis_desktop.tools.schemas import (
     MouseClickArgs,
     MouseScrollArgs,
     NoArgs,
+    OpenUrlArgs,
     PointArgs,
 )
 
@@ -108,8 +109,8 @@ def capture_screenshot(ctx: ToolContext, args: CaptureScreenshotArgs) -> dict[st
     shot = ctx.adapter.capture(args.monitor, ctx.screenshot_max_width)
     # Returned in memory only; never written to disk by the agent.
     return {
-        "mime": "image/png",
-        "image_base64": base64.b64encode(shot.png).decode("ascii"),
+        "mime": shot.mime,
+        "image_base64": base64.b64encode(shot.data).decode("ascii"),
         "width": shot.width,
         "height": shot.height,
         "origin_x": shot.origin_x,
@@ -167,6 +168,31 @@ def open_application(ctx: ToolContext, args: AppArgs) -> dict[str, Any]:
             return {"app": args.app, "launched_pid": pid, "new_window": bool(new), **result}
         if time.monotonic() >= deadline:
             raise ToolError(ErrorCode.TOOL_TIMEOUT, "app started but no window appeared")
+        time.sleep(ctx.poll_interval_s)
+
+
+def open_url(ctx: ToolContext, args: OpenUrlArgs) -> dict[str, Any]:
+    entry = _entry(ctx, args.app)
+    if not entry.accepts_url:
+        raise ToolError(ErrorCode.APP_NOT_ALLOWED, "app is not an allowlisted browser")
+    if not args.url.startswith("https://"):  # defence in depth; validated already
+        raise ToolError(ErrorCode.INVALID_ARGS, "only https URLs")
+    try:
+        exe = ctx.apps.resolve_executable(args.app)
+    except AppNotFoundError:
+        raise ToolError(ErrorCode.APP_NOT_FOUND, "allowlisted browser is not installed") from None
+    pid = ctx.adapter.launch(exe, args.url)
+    deadline = time.monotonic() + ctx.launch_wait_s
+    while True:
+        _check_abort(ctx)
+        win = _find_app_window(ctx, entry.process_name)
+        if win is not None:
+            try:
+                return {"app": args.app, "launched_pid": pid, **_focus(ctx, win)}
+            except ToolError:
+                return {"app": args.app, "launched_pid": pid, "focused": None}
+        if time.monotonic() >= deadline:
+            raise ToolError(ErrorCode.TOOL_TIMEOUT, "browser started but no window appeared")
         time.sleep(ctx.poll_interval_s)
 
 
@@ -237,6 +263,13 @@ TOOLS: dict[str, ToolSpec] = {
             "Start an allowlisted app and focus its window.",
             AppArgs,
             open_application,
+            False,
+        ),
+        ToolSpec(
+            "open_url",
+            "Open an https URL in an allowlisted browser (e.g. a search results page).",
+            OpenUrlArgs,
+            open_url,
             False,
         ),
         ToolSpec(

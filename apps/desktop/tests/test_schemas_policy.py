@@ -132,3 +132,39 @@ def test_policy_fails_closed_on_error() -> None:
 
     bad = BadHotkey.model_construct(keys=["ctrl", "c"])
     assert decide("keyboard_hotkey", bad).verdict is Verdict.DENY
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://www.google.com/search?q=NestJS+authentication",
+        "https://chatgpt.com/",
+        "https://bn.wikipedia.org/wiki/%E0%A6%AC%E0%A6%BE%E0%A6%82%E0%A6%B2%E0%A6%BE",
+    ],
+)
+def test_open_url_accepts_https(url: str) -> None:
+    from jarvis_desktop.tools.schemas import OpenUrlArgs
+
+    assert OpenUrlArgs.model_validate({"app": "chrome", "url": url}).url == url
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.com",
+        "file:///C:/Windows/System32/cmd.exe",
+        "javascript:alert(1)",
+        "https://example.com --disable-web-security",
+        "--app=https://x.com",
+        "https://user:pass@example.com",
+        "https://google.com@evil.com",
+        "https:///nohost",
+        "data:text/html,hi",
+        "https://x.com/\n--flag",
+    ],
+)
+def test_open_url_rejects_unsafe(url: str) -> None:
+    from jarvis_desktop.tools.schemas import OpenUrlArgs
+
+    with pytest.raises(ValidationError):
+        OpenUrlArgs.model_validate({"app": "chrome", "url": url})

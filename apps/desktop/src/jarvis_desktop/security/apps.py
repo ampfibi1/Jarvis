@@ -73,6 +73,7 @@ class AppEntry:
     app_id: str
     candidates: tuple[str, ...]
     process_name: str  # lower-case
+    accepts_url: bool = False  # may be launched with one validated https URL
 
 
 DEFAULT_APPS: dict[str, AppEntry] = {
@@ -88,6 +89,7 @@ DEFAULT_APPS: dict[str, AppEntry] = {
                 r"%ProgramFiles%\Microsoft\Edge\Application\msedge.exe",
             ),
             "msedge.exe",
+            accepts_url=True,
         ),
         AppEntry(
             "chrome",
@@ -97,6 +99,7 @@ DEFAULT_APPS: dict[str, AppEntry] = {
                 r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
             ),
             "chrome.exe",
+            accepts_url=True,
         ),
         AppEntry("paint", (r"%SystemRoot%\System32\mspaint.exe",), "mspaint.exe"),
     )
@@ -133,12 +136,15 @@ def load_apps(path: Path | None) -> dict[str, AppEntry]:
         names = {proc.lower()} | {PureWindowsPath(c).name.lower() for c in candidates}
         if names & BLOCKED_EXECUTABLES:
             raise ValueError(f"app {app_id!r}: shells/script hosts cannot be allowlisted")
-        unknown = set(spec) - {"paths", "process"}
+        accepts_url = spec.get("browser", False)
+        if not isinstance(accepts_url, bool):
+            raise ValueError(f"app {app_id!r}: 'browser' must be true/false")
+        unknown = set(spec) - {"paths", "process", "browser"}
         if unknown:
             raise ValueError(
                 f"app {app_id!r}: unsupported keys {sorted(unknown)} (no args allowed)"
             )
-        apps[app_id] = AppEntry(app_id, tuple(candidates), proc.lower())
+        apps[app_id] = AppEntry(app_id, tuple(candidates), proc.lower(), accepts_url)
     return apps
 
 

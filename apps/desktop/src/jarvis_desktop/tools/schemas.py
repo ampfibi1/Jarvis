@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import unicodedata
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -40,6 +41,25 @@ class CaptureScreenshotArgs(ToolArgs):
 
 class AppArgs(ToolArgs):
     app: Annotated[str, Field(pattern=APP_ID_PATTERN)]
+
+
+class OpenUrlArgs(ToolArgs):
+    app: Annotated[str, Field(pattern=APP_ID_PATTERN)]  # an allowlisted browser
+    url: Annotated[str, Field(min_length=9, max_length=2048)]
+
+    @field_validator("url")
+    @classmethod
+    def _safe_url(cls, v: str) -> str:
+        # https only; no whitespace/control chars (which could become extra
+        # command-line arguments or browser flags); no user:pass@ tricks.
+        if any(ch.isspace() or unicodedata.category(ch) == "Cc" for ch in v):
+            raise ValueError("url contains whitespace or control characters")
+        parts = urlsplit(v)
+        if parts.scheme != "https" or not parts.hostname:
+            raise ValueError("only https:// URLs with a host are allowed")
+        if parts.username or parts.password or "@" in parts.netloc:
+            raise ValueError("credentials in URLs are not allowed")
+        return v
 
 
 class PointArgs(InputTargetArgs):

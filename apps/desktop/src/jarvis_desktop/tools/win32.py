@@ -23,6 +23,7 @@ from typing import Any
 from jarvis_desktop.tools.desktop import (
     ActionAbortedError,
     DesktopError,
+    ImageFormat,
     MouseButton,
     Rect,
     Screenshot,
@@ -331,7 +332,9 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
                 for m in sct.monitors[1:]
             ]
 
-    def capture(self, monitor: int = 0, max_width: int = 1600) -> Screenshot:
+    def capture(
+        self, monitor: int = 0, max_width: int = 1600, fmt: ImageFormat = "png"
+    ) -> Screenshot:
         import mss
         from PIL import Image
 
@@ -346,10 +349,31 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
             scale = max_width / img.width
             img = img.resize((max_width, round(img.height * scale)), Image.Resampling.LANCZOS)
         buf = io.BytesIO()
-        img.save(buf, format="PNG")
+        if fmt == "jpeg":
+            img.save(buf, format="JPEG", quality=70, optimize=False)
+        else:
+            img.save(buf, format="PNG")
         return Screenshot(
-            buf.getvalue(), img.width, img.height, mon["left"], mon["top"], monitor, scale
+            buf.getvalue(),
+            img.width,
+            img.height,
+            mon["left"],
+            mon["top"],
+            monitor,
+            scale,
+            mime=f"image/{fmt}",
         )
+
+    def capture_region(self, left: int, top: int, width: int, height: int) -> Screenshot:
+        import mss
+        from PIL import Image
+
+        with mss.mss() as sct:
+            shot = sct.grab({"left": left, "top": top, "width": width, "height": height})
+            img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=75)
+        return Screenshot(buf.getvalue(), img.width, img.height, left, top, 0, 1.0, "image/jpeg")
 
     def active_window(self) -> WindowInfo | None:
         hwnd = user32.GetForegroundWindow()
@@ -403,10 +427,12 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
                 user32.AttachThreadInput(our_tid, fg_tid, False)
         return focused()
 
-    def launch(self, exe: Path) -> int:
-        # Absolute, allowlisted path; no shell, no arguments, no PATH lookup.
+    def launch(self, exe: Path, url: str | None = None) -> int:
+        # Absolute, allowlisted path; no shell, no PATH lookup. The only argument
+        # ever passed is one pre-validated https:// URL (cannot start with "-").
+        argv = [str(exe)] if url is None else [str(exe), url]
         proc = subprocess.Popen(  # noqa: S603
-            [str(exe)],
+            argv,
             shell=False,
             cwd=str(exe.parent),
             close_fds=True,
@@ -455,6 +481,12 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         finally:
             # Always release in reverse order, even on error/abort.
             self._send([vk_input(k, up=True) for k in reversed(pressed)])
+
+    def set_indicator(self, text: str | None) -> None:
+        # Visible marker in the agent's console title (and taskbar) while the AI
+        # or a remote human is driving input.
+        title = "JARVIS agent" if not text else f"JARVIS agent - {text}"
+        ctypes.windll.kernel32.SetConsoleTitleW(title)
 
     def release_all(self) -> None:
         ups = [vk_input(k, up=True) for k in ("ctrl", "shift", "alt")]
