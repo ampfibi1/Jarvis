@@ -6,21 +6,23 @@ Project brief and progress log: [`HANDOFF.md`](HANDOFF.md).
 
 ## Status
 
+All six phases are implemented and pass their automated tests on Linux (fake desktop, scripted model). **None of it has run on a real Windows PC, Android phone, Tailscale network or live Gemini key yet**; the manual scripts in `docs/TEST_REPORT.md` are the next step.
+
 | Phase | State |
 |---|---|
 | 0 Repository discovery and plan | Done (`docs/ARCHITECTURE.md`) |
-| 1 Local Windows desktop agent | **Implemented and tested with a fake desktop on Linux; awaiting a manual run on Windows 11** |
-| 2 Gemini planning | Not started (research in `docs/GEMINI_INTEGRATION.md`) |
-| 3 Phone ↔ PC connection | Not started |
-| 4 Mobile UI and voice | Not started (design notes in `docs/research/mobile-specialist-report.md`) |
-| 5 Remote screen / takeover | Not started |
-| 6 Hardening and packaging | Not started |
+| 1 Local Windows desktop agent | Implemented, tested with a fake desktop |
+| 2 Gemini planning (free tier, configurable models) | Implemented, tested with a stubbed SDK and scripted model |
+| 3 Phone ↔ PC connection (pairing, WebSocket, Tailscale Serve) | Implemented, tested in-process and against a real local server |
+| 4 Android app with voice (English, Bangla, Banglish) | Implemented (`apps/mobile`), type-checked and unit-tested; no device build yet |
+| 5 Remote screen and manual takeover | Implemented, tested with the fake desktop |
+| 6 Hardening and packaging | Security review fixes in; PyInstaller spec and logon task scripts written, not run |
 
-## Phase 1 in one paragraph
+## How it works
 
-`apps/desktop` is a Python 3.13 agent that listens **only on 127.0.0.1**, requires a per-start bearer token, and exposes 11 typed tools (screenshot, active/list windows, open/focus allowlisted apps, mouse move/click/scroll, Unicode typing incl. Bangla, allowlisted keys/hotkeys). Every call is validated, checked by a policy engine, rate-limited, guarded against wrong-window and elevated-window input, and written to a redacted audit log. A latched emergency stop halts input mid-action. There is no shell, file or arbitrary-process access.
+You hold the mic on your phone and speak. The phone sends the audio to **your PC**, which asks Gemini to transcribe it; you check the text and press Send. The PC agent then loops: look at the screen, ask Gemini for **one** next action, check it against strict rules, ask you to approve anything that clicks, submits or leaves trusted sites, do it, look again. You watch the steps and the screen on the phone, can take over by hand at any time, and STOP is always one tap away. The phone reaches the PC only through your private Tailscale network; the PC never opens a public port, and the Gemini key never leaves the PC.
 
-Quick start: see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+Setup: [`docs/SETUP.md`](docs/SETUP.md). Development: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 ## Docs
 
@@ -28,7 +30,9 @@ Quick start: see [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 - [`docs/SECURITY.md`](docs/SECURITY.md): enforced controls, review findings, open risks
 - [`docs/API_PROTOCOL.md`](docs/API_PROTOCOL.md) and [`packages/protocol/`](packages/protocol/): wire contract
 - [`docs/TEST_REPORT.md`](docs/TEST_REPORT.md): test results and the Windows acceptance script
-- [`docs/GEMINI_INTEGRATION.md`](docs/GEMINI_INTEGRATION.md): Gemini API research for Phase 2
+- [`docs/SETUP.md`](docs/SETUP.md): install on PC and phone, Gemini key, Tailscale, pairing
+- [`docs/GEMINI_INTEGRATION.md`](docs/GEMINI_INTEGRATION.md): Gemini API research
+- [`apps/mobile/README.md`](apps/mobile/README.md): the Android app
 - [`docs/research/`](docs/research/): specialist reports
 
 ## Never commit

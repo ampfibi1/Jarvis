@@ -1,12 +1,12 @@
-# JARVIS security model (Phase 1)
+# JARVIS security model
 
-The full threat model is in `docs/research/security-specialist-report.md` (threats T1–T12, requirements R1–R12). The code review of the Phase 1 implementation is in `docs/research/security-code-review-phase1.md`. This page summarises what is enforced in code today and what is still open.
+The full threat model is in `docs/research/security-specialist-report.md` (threats T1–T12, requirements R1–R12). Code reviews: Phase 1 in `docs/research/security-code-review-phase1.md`, Phases 2–5 in `docs/research/security-code-review-phases2-5.md`. This page summarises what is enforced in code today and what is still open.
 
 ## Enforced in Phase 1
 
 | Control | Where | Test |
 |---|---|---|
-| Binds only to a literal loopback IP; `0.0.0.0`, `::`, LAN, Tailscale IPs and hostnames refuse to start | `config.py::validate_bind_host` | `test_config.py`, `test_process.py::test_serve_refuses_unsafe_startups` |
+| Binds only to a literal loopback IP; `0.0.0.0`, `::`, LAN, Tailscale IPs and hostnames refuse to start. Remote access goes through Tailscale Serve to loopback | `config.py::validate_bind_host` | `test_config.py`, `test_process.py::test_serve_refuses_unsafe_startups` |
 | Bearer token, 256-bit, regenerated every start, constant-time compare, never logged, deleted on shutdown; no cookies or query tokens | `security/auth.py`, `api/app.py` | `test_api.py`, `test_process.py` |
 | DNS-rebinding defence: Host must be `127.0.0.1`/`localhost`/`[::1]` on our port (else 421) | `api/app.py` | `test_wrong_host_header_rejected` |
 | Browser/CSRF defence: any `Origin` header refused, no CORS, JSON content type required | `api/app.py` | `test_browser_origin_rejected`, `test_commands_require_json_content_type` |
@@ -14,7 +14,7 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | Envelope: strict schema, 64 KiB cap, TTL ≤60 s, ±30 s skew, replayed ids rejected, pre-boot requests rejected | `api/app.py`, `security/replay.py` | `test_expired_future_and_replayed`, `test_replayed_request_reaches_adapter_once` |
 | Only registered tools; strict typed args, extra fields rejected; errors never echo values | `tools/schemas.py`, `orchestration/executor.py` | `test_schemas_policy.py`, `test_api.py` |
 | Policy from tool + args only; caller "risk" hints rejected; failures deny | `security/policy.py` | `test_policy_table`, `test_caller_risk_hints_are_ignored` |
-| Approval-required actions fail closed (no approval channel yet) | `executor.py` | `test_approval_required_actions_do_not_execute` |
+| Approval-required actions fail closed unless a bound approval exists | `executor.py` | `test_approval_required_actions_do_not_execute` |
 | Win key never; only allowlisted hotkeys | `tools/keys.py`, `policy.py` | `test_denied_hotkeys` |
 | App launch: allowlist id → absolute exe under fixed roots; no PATH, no shell, no args; shells/script hosts/Temp refused; junction escape refused | `security/apps.py`, `win32.py::launch` | `test_apps.py` |
 | Coordinates inside virtual screen and on a real monitor | `tools/registry.py` | `test_coordinates_out_of_bounds`, `test_edge_coordinates` |
@@ -27,9 +27,31 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | Rate limits: 10 actions/s, 2 screenshots/s, 5000 typed chars/min; one action at a time | `executor.py` | `test_token_bucket` (unit) |
 | No secrets in repo: `.gitignore` covers `.env`, tokens, data, logs, screenshots | `.gitignore` | Manual review |
 
+## Added in Phases 2–6 (AI planner, phone, remote screen)
+
+| Control | Where | Test |
+|---|---|---|
+| Gemini key only on the PC: env var or Windows Credential Manager (`keyring`); never sent to the phone, logged or stored in the DB | `security/secrets.py`, `ai/gemini.py` | `test_gemini.py` |
+| The model never runs commands: it returns one structured decision (JSON schema) naming a registered tool; args are re-validated, policy-checked and executed by the same executor as manual calls | `ai/models.py`, `orchestration/tasks.py` | `test_tasks.py` |
+| Untrusted text (window titles, tool results, history) is fenced, with `<`, `>`, `&` escaped so it cannot close the fence | `ai/prompts.py` | `test_window_title_cannot_close_the_fence`, `test_untrusted_screen_text_is_fenced_as_data` |
+| AI-only extra approval: every AI click (default `always`), Enter/Space, and `open_url` to hosts not on `JARVIS_AI_URL_ALLOWLIST`; decided from tool + args + origin, never from model-written text | `orchestration/tasks.py::_ai_extra_approval` | `test_tasks.py` |
+| Approvals bound to `step_hash` (task, step, tool, args), expire (120 s → reject), single use; card shows a server-made crop and the foreground window; thrown away if the task paused, control changed or the foreground window changed before execution | `orchestration/approvals.py`, `tasks.py` | `test_stale_approval_is_not_executed` |
+| Approval refused while a human holds control | `api/app.py` | `test_remote.py` / `test_tasks.py` |
+| Control lock: while a human has control, AI input/launch/URL tools fail `CONTROL_HELD_BY_HUMAN`; phone input without control fails `NOT_IN_CONTROL` | `orchestration/executor.py` | `test_tasks.py` |
+| Step limit (25), 3 consecutive failures or a repeated failing action stop the task; tasks left running at restart are marked failed | `tasks.py` | `test_tasks.py` |
+| Pairing: started only with the local token; 8-char code, 120 s, single use, 5 attempts, 5/min limit; device secret 256-bit, stored as SHA-256; revocable; phone keeps it in Android Keystore (SecureStore) | `security/devices.py`, `api/app.py`, mobile `credentials.ts` | `test_remote.py` |
+| Remote Host allowed only if listed in `JARVIS_PUBLIC_HOSTNAMES` (lowercased); Origin allowed only if it is one of our own https origins | `api/app.py::check_transport` | `test_remote.py` |
+| WebSocket: `hello` within 10 s, credential re-checked on every command, 64 KiB frame cap (`ws_max_size`), max 3 connections per device, revocation closes sockets with 1008 even when the queue is backlogged | `api/app.py`, `main.py` | `test_remote.py`, `test_process.py` |
+| Event replay buffer holds only broadcast events, redacted (typed text and screenshots removed) | `api/app.py::_redact_for_buffer` | `test_api.py`, `test_remote.py` |
+| Transcription: audio MIME allowlist, 4 MB cap, rate limited; audio is not stored | `api/app.py` | `test_remote.py` |
+| `open_url`: https only, hostname required, no userinfo, whitespace or control chars; app must be marked `accepts_url`; argv launch, no shell | `tools/schemas.py`, `security/apps.py` | `test_schemas_policy.py` |
+| Deep JSON nesting and unexpected errors return a typed error instead of crashing the socket | `api/app.py` | `test_remote.py` |
+| On-screen indicator: the agent console title shows when the AI is acting | `tasks.py`, adapters | fake adapter only |
+| Packaged agent runs at logon non-elevated (scheduled task, RunLevel Limited), never as a service or admin | `scripts/windows/install-startup.ps1` | Not run (Windows only) |
+
 ## Code review findings and status
 
-From `docs/research/security-code-review-phase1.md` (no Critical/High):
+Phase 1, from `docs/research/security-code-review-phase1.md` (no Critical/High):
 
 | Finding | Status |
 |---|---|
@@ -43,15 +65,43 @@ From `docs/research/security-code-review-phase1.md` (no Critical/High):
 | L5 redaction only on message | **Fixed**: whole line scrubbed. |
 | L6 `/v1/resume` without envelope | **Fixed**: removed; resume needs a fresh envelope. |
 
+Phases 2–5, from `docs/research/security-code-review-phases2-5.md` (no Critical):
+
+| Finding | Status |
+|---|---|
+| H1 AI could click Send, press Space or open an exfiltration URL without approval | **Fixed**: click approval `always` by default, Space/Enter need approval, `open_url` needs approval unless host is allowlisted; decided by origin, not model text. |
+| H2 approved action could run stale after pause/takeover | **Fixed**: approval discarded if the task waited or the foreground window changed; approval refused while a human holds control. |
+| M1 prompt fence could be closed by a window title | **Fixed**: `<`, `>`, `&` escaped; history fenced too. |
+| M2 approval text written by the model | **Fixed**: cards show a server-made crop around the click and the foreground window. |
+| M3 revoked/slow client kept receiving events | **Fixed**: backlog drained, close marker always delivered, socket closed. |
+| M4 replay buffer held secrets, shared by all devices | **Fixed**: only broadcast events, redacted. |
+| L1 deep JSON / SDK errors → 500 or dropped socket | **Fixed.** |
+| L2 no WS frame or connection limits | **Fixed**: 64 KiB frames, 3 connections per device. |
+| L3 anyone on the tailnet can burn a pairing code (DoS only) | **Accepted**: start a new code; brute force is not feasible. |
+| L4 mixed-case hostnames rejected; any paired device can resume after stop or approve | **Fixed** (lowercased). **Accepted and documented**: every paired phone is fully trusted; revoke lost phones. |
+
 ## Known risks / not yet verified
 
 - **Nothing here has run on real Windows.** Struct layouts are unit-tested; SendInput delivery, focus workarounds, DPI mapping, UIPI behaviour and elevation detection need the manual acceptance run in `docs/TEST_REPORT.md`.
 - Token file protection on Windows relies on `%LOCALAPPDATA%` being user-only by default (unverified; check with `icacls`).
 - Any process running as the same Windows user can read the token file and drive the agent. Malware already running as the user is out of scope (it could drive the desktop directly).
-- Clicking a "Send" button is not yet treated as approval-worthy (only Enter / Ctrl+Enter are). Phase 2 must add target-aware approval before any model can plan clicks.
+- **Nothing in Phases 2–6 has run against the real Gemini API, a real Android phone or real Tailscale.** Model ids come from documentation; check with `jarvis-desktop check-gemini`.
+- Every paired phone is fully trusted: it can approve steps, take control and clear an emergency stop. A stolen unlocked phone with Tailscale connected is a full remote control; revoke it with `jarvis-desktop devices revoke`.
+- Prompt injection: a web page or document the AI is looking at can try to steer it. Mitigations are the fence, the approval gates and the allowlists; with `JARVIS_AI_CLICK_APPROVAL=risky` the click gate is weaker.
+- Screenshots go to Google on every AI step (free tier data may be used to improve products). Do not run AI tasks with sensitive content on screen, or set `JARVIS_PLANNER_SEND_SCREENSHOT=false`.
+- The packaged `.exe` is unsigned.
 - No global stop hotkey yet: stop is via `jarvis-desktop stop`, `POST /v1/stop`, or Ctrl+C in the agent console.
 - Closing the console window with X (instead of Ctrl+C) may skip cleanup; the token is rotated at next start anyway.
 
-## Gate before Phase 3 (remote control)
+## Remote-control gate (from Phase 1), status
 
-Pairing with one-time codes and revocable per-device credentials (hashed at rest, Credential Manager on PC, Keystore on phone); WSS only; bind extended to the Tailscale address only, never `0.0.0.0`; approvals bound to an argument hash; remote and local stop tested; prompt-injection tests; on-screen "AI is controlling" indicator; secret scanning in CI; no open Critical/High findings.
+| Requirement | Status |
+|---|---|
+| One-time pairing, revocable hashed per-device credentials, Keystore on phone | Done |
+| Encrypted transport, never `0.0.0.0` | Done via Tailscale Serve HTTPS to loopback (unverified on a real tailnet) |
+| Approvals bound to an argument hash | Done |
+| Remote and local stop tested | Done (fake adapter) |
+| Prompt-injection tests | Done (fence and approval-gate tests) |
+| On-screen "AI is controlling" indicator | Console title only; a proper overlay is still open |
+| Secret scanning in CI | Not done (no secrets in repo; add gitleaks when CI runs) |
+| No open Critical/High findings | Done |

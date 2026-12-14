@@ -1050,3 +1050,27 @@ computer-control bot.**
 - No global stop hotkey yet.
 
 **Next milestone.** Phase 2: Gemini planner behind a `GeminiPlanner` interface producing a validated `TaskPlan`, executed only through the existing executor, with an approval channel (local console first) so approval-required steps can run.
+
+## 2026-12-14: Phases 2–6 (user asked for all remaining phases at once)
+
+**User requirements added.** Gemini free-tier API; app on both PC and phone; voice instructions from the phone in English, Bangla and Banglish; see the PC screen remotely and also control it by hand.
+
+**Completed.**
+- Phase 2: Gemini provider (`google-genai` `generate_content` with a JSON response schema; model ids configurable, default `gemini-3.8-flash`; key from env or Windows Credential Manager). Step-by-step task loop with step limits, failure limits, pause/resume/cancel, questions to the user, persistent task history.
+- Approvals: bound to a hash of the exact step, expiring, with a server-made crop of the click target and the foreground window; discarded if anything changed before execution. AI clicks, Enter, Space and non-allowlisted URLs need approval by default. New `open_url` tool (https only, allowlisted browsers).
+- Phase 3: one-time pairing codes, hashed revocable device credentials, `/v1/ws` WebSocket with sequence numbers, replay/resync, heartbeat, per-command re-authentication, frame and connection limits. Remote access via Tailscale Serve to loopback (`JARVIS_PUBLIC_HOSTNAMES`). `/v1/transcribe` for voice.
+- Phase 4: `apps/mobile` Expo SDK 58 Android app: pairing, hold-to-talk voice, editable transcript, tasks, approval cards, history, settings, STOP on every screen, stop words in three languages.
+- Phase 5: screen view (JPEG every 2 s while open) and manual takeover with a control lock (AI blocked while you hold control; tap to click, type, scroll).
+- Phase 6: security review of Phases 2–5 (2 High, 4 Medium fixed; see `docs/SECURITY.md`), PyInstaller spec, build script, logon scheduled task (non-elevated), `docs/SETUP.md`, CI job for the mobile app.
+- Tests: desktop 242 passed (ruff, strict mypy clean); mobile tsc clean, 97 jest tests passed.
+
+**Not verified (blockers: no device, key or network in the dev environment).**
+- Any real Windows behaviour, the PyInstaller build and the scheduled task.
+- A live Gemini call: model ids and free-tier limits come from cached docs; run `jarvis-desktop check-gemini`.
+- The Android app on a device, EAS builds, `expo-doctor` (api.expo.dev blocked).
+- Whether Tailscale Serve forwards WebSocket upgrades and which Host header it sends.
+- Bangla speech recognition quality.
+
+**Known risks.** Every paired phone is fully trusted (can approve and clear a stop). Screenshots go to Google on each AI step (free tier data use). Prompt injection from on-screen content is mitigated by fencing and approval gates, not eliminated. `expected_process` matches the exe name, not the path (Phase 1 L4). The indicator is the console title only. The build is unsigned.
+
+**Next milestone.** Run `docs/TEST_REPORT.md` manual scripts (steps 1–38) on the user's PC and phone, record results, fix what breaks. Then: UI Automation targeting, a global stop hotkey, a real on-screen overlay.

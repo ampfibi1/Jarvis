@@ -1,6 +1,6 @@
-# JARVIS architecture (Phase 1 baseline)
+# JARVIS architecture
 
-Status date: 2026-12-14. Scope implemented: **Phase 1 only** (local Windows desktop agent).
+Status date: 2026-12-14. Scope implemented: **Phases 1–6** (desktop agent, Gemini planner, phone pairing and WebSocket, Android app with voice, remote screen and takeover, packaging). Verified only on Linux with a fake desktop and a scripted model; see `docs/TEST_REPORT.md`.
 
 ## 1. Repository audit (Phase 0)
 
@@ -16,32 +16,45 @@ Checked on 2026-12-14 before any change:
 ## 2. Shape
 
 ```
-client (CLI now; phone in Phase 3)
-   |  HTTP on 127.0.0.1 only, Bearer token, JSON envelopes (packages/protocol)
+phone app (apps/mobile)                 CLI on the PC
+   |  wss:// via Tailscale Serve           |  http://127.0.0.1, per-start token
+   |  device credential                    |
+   +--------------- 127.0.0.1:8765 --------+   JSON envelopes (packages/protocol)
    v
 api/app.py            Host + Origin guard -> auth -> size/content-type -> envelope schema
-                      -> freshness/replay -> dispatch
+                      -> freshness/replay -> dispatch; /v1/ws event hub (seq, replay, heartbeat);
+                      /v1/pair, /v1/transcribe
 orchestration/
   executor.py         validate args (Pydantic strict) -> policy -> stop check -> rate limits
                       -> single-flight lock -> worker thread with timeout -> audit
   killswitch.py       latched emergency stop shared with the adapters
+  tasks.py            task loop: observe -> ask Gemini for ONE action -> validate -> policy
+                      -> AI extra approval -> bound approval -> executor -> re-observe
+  approvals.py        approvals bound to step_hash, expiring, with server-made crop
+ai/
+  gemini.py           google-genai generate_content with response_json_schema; retries 429/5xx
+  models.py prompts.py  decision schema; fenced untrusted observations
+  fake.py             scripted provider for tests
 security/
   policy.py           allow / require_approval / deny from tool name + validated args only
   apps.py             app allowlist -> absolute exe (no PATH, no shell, no args)
   auth.py replay.py ratelimit.py
+  devices.py          pairing codes, hashed device credentials, revocation
+  secrets.py          Gemini key from env or Windows Credential Manager
 tools/
   schemas.py          typed argument models (extra fields forbidden)
-  registry.py         the 11 registered tools + guards (bounds, focus, elevation)
+  registry.py         the 12 registered tools + guards (bounds, focus, elevation)
   desktop.py          DesktopAdapter Protocol
   win32.py            ctypes SendInput / Win32 windows / mss screenshots (Windows only)
   fake.py             in-memory adapter for tests and `serve --fake`
 storage/audit.py      JSONL audit trail with redaction
+storage/database.py   sqlite: paired devices (hashed), task history
 protocol/             wire models; JSON Schemas generated into packages/protocol/
 ```
 
 In backend terms: `api/app.py` is the controller, `Executor` is the service, `policy.py` is the authorization layer, and `DesktopAdapter` is the repository/driver interface that hides the OS.
 
-## 3. Phase 1 tools
+## 3. Tools
 
 | Tool | Args | Policy |
 |---|---|---|
@@ -55,8 +68,17 @@ In backend terms: `api/app.py` is the controller, `Executor` is the service, `po
 | `keyboard_type` | `text` ≤500 chars, no control/line-break chars, `expected_process?` | allow, same guards |
 | `keyboard_press` | `key` | allow; **Enter needs approval** |
 | `keyboard_hotkey` | `keys` (mods + 1 key) | allowlisted combos only; Alt+F4, Ctrl+W, Ctrl+Shift+W, Ctrl+S, Ctrl+Enter need approval; Win key never |
+| `open_url` | `app` (browser with `accepts_url`), `url` (https only) | allow for manual use |
 
-Phase 1 has no approval channel, so "needs approval" fails closed with `APPROVAL_REQUIRED`. There are no shell, file, drag, close-window or browser tools.
+When the **AI** proposes a step, extra rules apply on top of this table: every click needs approval (default), Space needs approval, and `open_url` needs approval unless the host is on `JARVIS_AI_URL_ALLOWLIST`. Approval comes from the phone or the CLI and is bound to a hash of the exact step. There are no shell, file, drag or close-window tools.
+
+### Task loop (Phase 2)
+
+One action per model call, not a whole plan up front. Each step: capture window list plus a 1280 px JPEG, send them fenced as untrusted data together with the user's instruction and the step history, receive a JSON decision (`act` / `ask_user` / `done` / `fail`), then run the action through the executor. Limits: 25 steps, 3 consecutive failures, no identical failing action twice. Pause, cancel, manual takeover, emergency stop and loss of the phone connection all stop the loop at the next checkpoint; an approval that was granted before such a wait is discarded.
+
+### Voice (Phase 4)
+
+The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an instruction to transcribe in the spoken script (Bengali script for Bangla, Latin for English and Banglish). The user sees and can edit the transcript before sending. Stop words are recognised on the phone in all three languages.
 
 ## 4. Reconciled decisions (where specialist reports disagreed)
 
@@ -73,9 +95,14 @@ Phase 1 has no approval channel, so "needs approval" fails closed with `APPROVAL
 | UI Automation library | pywinauto vs comtypes | **Neither in Phase 1.** Raw ctypes Win32. pywinauto's Python 3.13 support is unverified; decide in Phase 2 with a spike. |
 | Input library | pyautogui / pynput / SendInput | **ctypes SendInput** (Unicode typing for Bangla; pyautogui is stale and VK-based). |
 | Mobile voice path | On-device bn-BD STT vs record on phone → PC → Gemini | **Phone records, PC transcribes via Gemini** (Phase 4). Keeps the API key off the phone. |
-| Remote transport | WSS via Tailscale Serve vs binding the Tailscale IP | Deferred to Phase 3. Phase 1 refuses every non-loopback bind. |
+| Remote transport | WSS via Tailscale Serve vs binding the Tailscale IP | **Tailscale Serve** (HTTPS terminated by Tailscale, proxied to 127.0.0.1). The agent never binds anything but loopback; remote Host names must be listed in `JARVIS_PUBLIC_HOSTNAMES`. |
 | Computer Use | Use Gemini Computer Use for desktop vs semantic tools | **Not in Phase 2.** Desktop-environment support on Windows is unverified; semantic tools first. See docs/GEMINI_INTEGRATION.md. |
+| Gemini API surface | Interactions API (SDK's recommendation) vs `generate_content` | **`generate_content` with `response_json_schema`.** Still fully supported, simpler to stub in tests, and stateless (nothing kept server-side). Revisit if it is deprecated. |
+| Plan up front vs step by step | Full `TaskPlan` vs one action per call | **One action per call.** The screen changes after each action; a fixed plan goes stale and is harder to approve safely. Costs more requests on the free tier. |
+| Live API voice | Gemini Live streaming vs record-then-transcribe | **Record then transcribe.** Fits free-tier limits, keeps the key on the PC, and lets the user correct the transcript before anything runs. |
+| Click approval | Only "risky" clicks (by model description) vs all clicks | **All AI clicks by default** (security review H1: the description is model-written). `JARVIS_AI_CLICK_APPROVAL=risky` is an opt-in. |
+| Screen view | Video stream vs on-demand JPEG | **On-demand JPEG every 2 s** while the screen view is open. No extra transport, works over the same socket, cheap. |
 
 ## 5. Deliberately deferred
 
-Gemini planner (Phase 2), approvals UI, browser/Playwright tools, UI Automation tree, pairing + WebSocket + Tailscale (Phase 3), mobile app (Phase 4), screen streaming/manual takeover (Phase 5), global stop hotkey, PyInstaller packaging, keyring storage (Phase 6).
+UI Automation tree (better targeting than pixels), browser automation via Playwright/CDP, Gemini Computer Use, a global stop hotkey, a real on-screen overlay (only the console title today), iOS app, code signing, secret scanning in CI, live video streaming.

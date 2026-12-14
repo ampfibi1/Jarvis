@@ -22,7 +22,20 @@ cd apps\desktop
 .venv\Scripts\jarvis-desktop screenshot --out "$env:TEMP\shot.png"
 .venv\Scripts\jarvis-desktop stop      # emergency stop (latched)
 .venv\Scripts\jarvis-desktop resume
+
+# Phases 2-5
+.venv\Scripts\jarvis-desktop set-api-key            # Gemini key -> Windows Credential Manager
+.venv\Scripts\jarvis-desktop check-gemini
+.venv\Scripts\jarvis-desktop task "open notepad and type hello"   # follows progress
+.venv\Scripts\jarvis-desktop tasks | approvals
+.venv\Scripts\jarvis-desktop approve <approval_id>   # or: reject <approval_id>
+.venv\Scripts\jarvis-desktop answer <task_id> "text" # reply to a question from JARVIS
+.venv\Scripts\jarvis-desktop cancel <task_id>
+.venv\Scripts\jarvis-desktop pair                    # one-time code for the phone
+.venv\Scripts\jarvis-desktop devices [list|revoke <device_id>]
 ```
+
+End-user setup (Tailscale, phone, autostart): `docs/SETUP.md`.
 
 Files (all under `%LOCALAPPDATA%\Jarvis`, override with `JARVIS_DATA_DIR`):
 
@@ -30,6 +43,7 @@ Files (all under `%LOCALAPPDATA%\Jarvis`, override with `JARVIS_DATA_DIR`):
 |---|---|
 | `session.token` | bearer token for this run; recreated at start, deleted at clean exit |
 | `logs\audit.jsonl` | audit trail (rotated at 5 MB × 5) |
+| `jarvis.db` | paired devices (secret hashes only) and task history |
 | `apps.toml` | optional allowlist override (see `docs/examples/apps.example.toml`) |
 
 Settings are environment variables; see `.env.example`.
@@ -60,7 +74,14 @@ cd apps/desktop
 .venv/bin/python ../../scripts/gen_protocol_schemas.py   # after changing protocol/tool models
 ```
 
-CI (`.github/workflows/ci.yml`) runs the same on `ubuntu-latest` and `windows-latest`. Hosted runners do not prove real desktop input; use the manual script in `docs/TEST_REPORT.md`.
+Mobile:
+
+```bash
+cd apps/mobile
+npm ci && npm run typecheck && npm test
+```
+
+CI (`.github/workflows/ci.yml`) runs the desktop checks on `ubuntu-latest` and `windows-latest`, and the mobile checks on `ubuntu-latest`. Hosted runners do not prove real desktop input; use the manual script in `docs/TEST_REPORT.md`.
 
 ## Adding a tool
 
