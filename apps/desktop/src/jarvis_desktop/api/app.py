@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, cast
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse, Response
@@ -248,7 +248,8 @@ class AgentState:
 
     def publish(self, type_: str, payload: dict[str, Any], task_id: str | None = None) -> None:
         """Asynchronous event to every connected client (task progress etc.)."""
-        env = self.event(type_, payload, None, task_id, record=True)
+        # The envelope model validates type_ against EventType at runtime.
+        env = self.event(cast(EventType, type_), payload, None, task_id, record=True)
         self.hub.broadcast(env)
 
 
