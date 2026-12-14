@@ -1,0 +1,22 @@
+# Optional application allowlist. Copy to %LOCALAPPDATA%\Jarvis\apps.toml.
+# A user file REPLACES the built-in list (notepad, edge, chrome, paint).
+#
+# Rules enforced by the agent:
+# - paths must be absolute and may only use %SystemRoot%, %ProgramFiles%,
+#   %ProgramFiles(x86)%, %LOCALAPPDATA%; PATH is never searched
+# - the resolved file must stay under one of those folders (no junction
+#   escapes) and not under %LOCALAPPDATA%\Temp or WindowsApps
+# - no arguments can be configured or passed
+# - shells and script hosts (cmd, powershell, wscript, mshta, rundll32, ...)
+#   are rejected
+
+[apps.notepad]
+paths = ['%SystemRoot%\System32\notepad.exe']
+process = "notepad.exe"
+
+[apps.edge]
+paths = [
+  '%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe',
+  '%ProgramFiles%\Microsoft\Edge\Application\msedge.exe',
+]
+process = "msedge.exe"
