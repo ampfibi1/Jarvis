@@ -1,0 +1,190 @@
+"""Tool executor: validate -> policy -> guards -> run (bounded) -> audit.
+
+This is the single path by which any action reaches the desktop adapter.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import threading
+import time
+from typing import Any
+
+from pydantic import ValidationError
+
+from jarvis_desktop.orchestration.killswitch import KillSwitch
+from jarvis_desktop.protocol.envelopes import ErrorCode
+from jarvis_desktop.security.policy import Verdict, decide
+from jarvis_desktop.security.ratelimit import TokenBucket
+from jarvis_desktop.storage.audit import AuditLog, redact_args, truncate_title
+from jarvis_desktop.tools.desktop import ActionAbortedError, DesktopError
+from jarvis_desktop.tools.registry import TOOLS, ToolContext, ToolError
+
+log = logging.getLogger(__name__)
+
+
+def _validation_summary(exc: ValidationError) -> str:
+    # Field locations and error types only: never echo the submitted values.
+    parts = []
+    for err in exc.errors(include_url=False, include_input=False):
+        loc = ".".join(str(p) for p in err.get("loc", ())) or "(root)"
+        parts.append(f"{loc}: {err.get('type')}")
+    return "; ".join(parts[:10])
+
+
+class Executor:
+    def __init__(
+        self,
+        ctx: ToolContext,
+        audit: AuditLog,
+        timeout_s: float = 30.0,
+        actions_per_s: float = 10.0,
+        screenshots_per_s: float = 2.0,
+        chars_per_min: float = 5000.0,
+    ) -> None:
+        self.ctx = ctx
+        self.kill: KillSwitch = ctx.kill
+        self.audit = audit
+        self.timeout_s = timeout_s
+        self._lock = asyncio.Lock()
+        self._actions = TokenBucket(actions_per_s, actions_per_s * 2)
+        self._shots = TokenBucket(screenshots_per_s, screenshots_per_s * 2)
+        self._chars = TokenBucket(chars_per_min / 60.0, chars_per_min)
+        # Worker threads cannot be killed. Track how many are still alive so a
+        # timed-out action can never overlap a new one or be "resumed" into.
+        self._active_workers = 0
+        self._workers_lock = threading.Lock()
+
+    @property
+    def busy(self) -> bool:
+        return self._lock.locked() or self.active_workers > 0
+
+    @property
+    def active_workers(self) -> int:
+        with self._workers_lock:
+            return self._active_workers
+
+    def _run_worker(self, handler: Any, args: Any) -> dict[str, Any]:
+        with self._workers_lock:
+            self._active_workers += 1
+        try:
+            result: dict[str, Any] = handler(self.ctx, args)
+            return result
+        finally:
+            with self._workers_lock:
+                self._active_workers -= 1
+
+    async def invoke(
+        self, tool: str, raw_args: dict[str, Any], request_id: str | None = None
+    ) -> dict[str, Any]:
+        started = time.monotonic()
+        audit_fields: dict[str, Any] = {"request_id": request_id, "tool": tool}
+        try:
+            result = await self._invoke(tool, raw_args, audit_fields)
+        except ToolError as e:
+            self.audit.write(
+                "tool_call",
+                **audit_fields,
+                outcome="error",
+                error_code=e.code.value,
+                duration_ms=round((time.monotonic() - started) * 1000),
+            )
+            raise
+        self.audit.write(
+            "tool_call",
+            **audit_fields,
+            outcome="ok",
+            duration_ms=round((time.monotonic() - started) * 1000),
+        )
+        return result
+
+    async def _invoke(
+        self, tool: str, raw_args: dict[str, Any], audit_fields: dict[str, Any]
+    ) -> dict[str, Any]:
+        spec = TOOLS.get(tool)
+        if spec is None:
+            audit_fields["decision"] = "deny"
+            raise ToolError(ErrorCode.UNKNOWN_TOOL, "tool is not registered")
+        try:
+            args = spec.args_model.model_validate(raw_args)
+        except ValidationError as e:
+            # Unvalidated input is never written to the audit log: keys only.
+            audit_fields["arg_keys"] = sorted(str(k) for k in raw_args)[:20]
+            raise ToolError(ErrorCode.INVALID_ARGS, _validation_summary(e)) from None
+        audit_fields["args"] = redact_args(tool, args.model_dump(), self.audit.verbose)
+
+        decision = decide(tool, args)
+        audit_fields.update(
+            decision=decision.verdict.value, rule_id=decision.rule_id, risk=decision.risk.value
+        )
+        if decision.verdict is Verdict.DENY:
+            raise ToolError(ErrorCode.POLICY_DENIED, decision.reason)
+        if decision.verdict is Verdict.REQUIRE_APPROVAL:
+            # Phase 1 has no approval channel: fail closed.
+            audit_fields["approval"] = "unavailable"
+            raise ToolError(
+                ErrorCode.APPROVAL_REQUIRED,
+                f"{decision.reason}; approvals are not available in Phase 1",
+            )
+
+        if self.kill.tripped:
+            raise ToolError(ErrorCode.AGENT_STOPPED, "emergency stop is active; resume first")
+
+        if not self._actions.try_take():
+            raise ToolError(ErrorCode.RATE_LIMITED, "too many actions")
+        if tool == "capture_screenshot" and not self._shots.try_take():
+            raise ToolError(ErrorCode.RATE_LIMITED, "too many screenshots")
+        text = raw_args.get("text")
+        if isinstance(text, str) and not self._chars.try_take(len(text)):
+            raise ToolError(ErrorCode.RATE_LIMITED, "typing rate limit reached")
+
+        if self.busy:
+            raise ToolError(ErrorCode.BUSY, "another action is running")
+        async with self._lock:
+            fg = self.ctx.adapter.active_window()
+            audit_fields["fg_process"] = fg.process_name if fg else None
+            audit_fields["fg_title"] = truncate_title(fg.title) if fg else None
+            try:
+                return await asyncio.wait_for(
+                    asyncio.to_thread(self._run_worker, spec.handler, args), timeout=self.timeout_s
+                )
+            except TimeoutError:
+                # The worker thread cannot be killed; latch the stop so it
+                # aborts at its next checkpoint and nothing else starts.
+                self.trip("tool_timeout")
+                raise ToolError(ErrorCode.TOOL_TIMEOUT, "action timed out; agent stopped") from None
+            except ActionAbortedError:
+                raise ToolError(
+                    ErrorCode.AGENT_STOPPED, "action aborted by emergency stop"
+                ) from None
+            except ToolError:
+                raise
+            except (DesktopError, OSError) as e:
+                log.warning(
+                    "tool failed", extra={"fields": {"tool": tool, "error": type(e).__name__}}
+                )
+                raise ToolError(ErrorCode.TOOL_FAILED, "desktop action failed") from None
+            except Exception:
+                log.exception("unexpected tool error", extra={"fields": {"tool": tool}})
+                raise ToolError(ErrorCode.INTERNAL, "internal error") from None
+
+    def trip(self, reason: str) -> bool:
+        changed = self.kill.trip(reason)
+        try:
+            self.ctx.adapter.release_all()
+        except Exception:
+            log.exception("release_all failed during stop")
+        if changed:
+            self.audit.write("emergency_stop", reason=reason)
+        return changed
+
+    def resume(self) -> bool:
+        if self.active_workers > 0:
+            # An aborted/timed-out worker is still winding down; resuming now
+            # would let it continue typing/clicking.
+            raise ToolError(ErrorCode.BUSY, "an aborted action is still running; retry shortly")
+        changed = self.kill.reset()
+        if changed:
+            self.audit.write("resume")
+        return changed

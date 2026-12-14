@@ -1,0 +1,111 @@
+"""Typed argument models for every registered tool.
+
+All models forbid extra fields and use strict types, so a caller (and later the
+model planner) cannot smuggle extra parameters or rely on type coercion.
+"""
+
+from __future__ import annotations
+
+import unicodedata
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from jarvis_desktop.tools.keys import KNOWN_KEYS, MODIFIERS, normalize_key
+
+MAX_TYPE_CHARS = 500
+APP_ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}$"
+PROCESS_NAME_PATTERN = r"^[A-Za-z0-9_.-]{1,64}\.exe$"
+
+Coord = Annotated[int, Field(ge=-32768, le=32767)]
+
+
+class ToolArgs(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+
+class InputTargetArgs(ToolArgs):
+    # Optional guard: if set, the foreground window must belong to this
+    # process (e.g. "notepad.exe") or the action is refused.
+    expected_process: Annotated[str, Field(pattern=PROCESS_NAME_PATTERN)] | None = None
+
+
+class NoArgs(ToolArgs):
+    pass
+
+
+class CaptureScreenshotArgs(ToolArgs):
+    monitor: Annotated[int, Field(ge=0, le=16)] = 0  # 0 = whole virtual screen
+
+
+class AppArgs(ToolArgs):
+    app: Annotated[str, Field(pattern=APP_ID_PATTERN)]
+
+
+class PointArgs(InputTargetArgs):
+    x: Coord
+    y: Coord
+
+
+class MouseClickArgs(PointArgs):
+    button: Literal["left", "right", "middle"] = "left"
+    count: Annotated[int, Field(ge=1, le=2)] = 1
+
+
+class MouseScrollArgs(PointArgs):
+    notches: Annotated[int, Field(ge=-20, le=20)]
+
+    @field_validator("notches")
+    @classmethod
+    def _non_zero(cls, v: int) -> int:
+        if v == 0:
+            raise ValueError("notches must be non-zero")
+        return v
+
+
+class KeyboardTypeArgs(InputTargetArgs):
+    text: Annotated[str, Field(min_length=1, max_length=MAX_TYPE_CHARS)]
+
+    @field_validator("text")
+    @classmethod
+    def _no_control_chars(cls, v: str) -> str:
+        # Newlines would act as Enter (a submit); other control characters
+        # can trigger shortcuts. Tab is allowed. Bangla / any printable
+        # Unicode (incl. ZWJ/ZWNJ used in Bangla conjuncts) is fine.
+        for ch in v:
+            if ch == "\t":
+                continue
+            cat = unicodedata.category(ch)
+            if cat in ("Cc", "Zl", "Zp"):
+                raise ValueError("text contains a control or line-break character")
+        return v
+
+
+class KeyboardPressArgs(InputTargetArgs):
+    key: str
+
+    @field_validator("key")
+    @classmethod
+    def _known(cls, v: str) -> str:
+        key = normalize_key(v)
+        if key not in KNOWN_KEYS or key in MODIFIERS:
+            raise ValueError("unknown or unsupported key")
+        return key
+
+
+class KeyboardHotkeyArgs(InputTargetArgs):
+    keys: Annotated[list[str], Field(min_length=2, max_length=3)]
+
+    @field_validator("keys")
+    @classmethod
+    def _shape(cls, v: list[str]) -> list[str]:
+        keys = [normalize_key(k) for k in v]
+        if any(k not in KNOWN_KEYS for k in keys):
+            raise ValueError("unknown or unsupported key")
+        if len(set(keys)) != len(keys):
+            raise ValueError("duplicate key")
+        *mods, main = keys
+        if not mods or any(m not in MODIFIERS for m in mods) or main in MODIFIERS:
+            raise ValueError("hotkey must be modifier(s) followed by one non-modifier key")
+        # Canonical order so policy matching is order-independent for modifiers.
+        return [*sorted(mods), main]

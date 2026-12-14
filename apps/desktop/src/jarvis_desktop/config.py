@@ -1,0 +1,113 @@
+"""Agent configuration from environment variables (see .env.example).
+
+Phase 1 hard rule: the API may only bind to a loopback address.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+import os
+import sys
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+
+
+class ConfigError(ValueError):
+    pass
+
+
+def default_data_dir(env: Mapping[str, str]) -> Path:
+    if sys.platform == "win32" and env.get("LOCALAPPDATA"):
+        return Path(env["LOCALAPPDATA"]) / "Jarvis"
+    base = env.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
+    return Path(base) / "jarvis"
+
+
+def validate_bind_host(host: str) -> str:
+    """Return the host if it is a literal loopback IP, else raise ConfigError.
+
+    Hostnames (even "localhost") are rejected so DNS/hosts-file tricks cannot
+    widen the bind; 0.0.0.0, ::, LAN and Tailscale IPs are rejected in Phase 1.
+    """
+    try:
+        ip = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        raise ConfigError(
+            f"JARVIS_BIND_HOST must be a literal loopback IP (127.0.0.1 or ::1), got {host!r}"
+        ) from None
+    if not ip.is_loopback:
+        raise ConfigError(
+            f"Refusing to bind to non-loopback address {host!r}: Phase 1 is local-only"
+        )
+    return str(ip)
+
+
+def _bool(env: Mapping[str, str], key: str, default: bool) -> bool:
+    raw = env.get(key)
+    if raw is None or raw == "":
+        return default
+    if raw.lower() in {"1", "true", "yes", "on"}:
+        return True
+    if raw.lower() in {"0", "false", "no", "off"}:
+        return False
+    raise ConfigError(f"{key} must be true/false, got {raw!r}")
+
+
+def _int(env: Mapping[str, str], key: str, default: int, lo: int, hi: int) -> int:
+    raw = env.get(key)
+    if raw is None or raw == "":
+        return default
+    try:
+        value = int(raw)
+    except ValueError:
+        raise ConfigError(f"{key} must be an integer") from None
+    if not lo <= value <= hi:
+        raise ConfigError(f"{key} must be between {lo} and {hi}")
+    return value
+
+
+@dataclass(frozen=True)
+class Settings:
+    bind_host: str = "127.0.0.1"
+    port: int = 8765
+    log_level: str = "INFO"
+    data_dir: Path = Path(".")
+    apps_file: Path | None = None
+    dev_mode: bool = False
+    audit_verbose: bool = False
+    screenshot_max_width: int = 1600
+    tool_timeout_s: int = 30
+
+    @property
+    def audit_path(self) -> Path:
+        return self.data_dir / "logs" / "audit.jsonl"
+
+    @classmethod
+    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
+        env = os.environ if env is None else env
+        data_dir = (
+            Path(env["JARVIS_DATA_DIR"]) if env.get("JARVIS_DATA_DIR") else default_data_dir(env)
+        )
+        apps_file_raw = env.get("JARVIS_APPS_FILE")
+        apps_file = Path(apps_file_raw) if apps_file_raw else data_dir / "apps.toml"
+        level = env.get("JARVIS_LOG_LEVEL", "INFO").upper()
+        if level not in {"DEBUG", "INFO", "WARNING", "ERROR"}:
+            raise ConfigError("JARVIS_LOG_LEVEL must be DEBUG, INFO, WARNING or ERROR")
+        # These must stay off in Phase 1; refuse to start if someone enables them.
+        for flag in ("JARVIS_ALLOW_SHELL", "JARVIS_ALLOW_FILE_DELETE"):
+            if _bool(env, flag, False):
+                raise ConfigError(f"{flag}=true is not supported: no shell/file tools exist")
+        if not _bool(env, "JARVIS_REQUIRE_APPROVAL_FOR_EXTERNAL_ACTIONS", True):
+            raise ConfigError("JARVIS_REQUIRE_APPROVAL_FOR_EXTERNAL_ACTIONS=false is not supported")
+        return cls(
+            bind_host=validate_bind_host(env.get("JARVIS_BIND_HOST", "127.0.0.1")),
+            port=_int(env, "JARVIS_PORT", 8765, 1024, 65535),
+            log_level=level,
+            data_dir=data_dir,
+            apps_file=apps_file,
+            dev_mode=_bool(env, "JARVIS_DEV_MODE", False),
+            audit_verbose=_bool(env, "JARVIS_AUDIT_VERBOSE", False),
+            screenshot_max_width=_int(env, "JARVIS_SCREENSHOT_MAX_WIDTH", 1600, 320, 7680),
+            tool_timeout_s=_int(env, "JARVIS_TOOL_TIMEOUT_S", 30, 1, 120),
+        )

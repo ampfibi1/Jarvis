@@ -1,0 +1,467 @@
+"""Win32 desktop adapter (ctypes + mss + Pillow).
+
+Only importable on Windows. The input structures are defined with fixed-width
+ctypes so their layout can be unit-tested on any 64-bit host.
+
+UNTESTED ON REAL WINDOWS from the development environment: see
+docs/TEST_REPORT.md for the manual acceptance steps that must be run.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import ctypes
+import io
+import subprocess
+import sys
+import time
+from collections.abc import Sequence
+from ctypes import wintypes
+from pathlib import Path
+from typing import Any
+
+from jarvis_desktop.tools.desktop import (
+    ActionAbortedError,
+    DesktopError,
+    MouseButton,
+    Rect,
+    Screenshot,
+    WindowInfo,
+)
+from jarvis_desktop.tools.keys import EXTENDED_KEYS, VK_CODES
+
+# --------------------------------------------------------------------------
+# Input structures (portable layout: fixed-width fields, ULONG_PTR = size_t)
+# --------------------------------------------------------------------------
+
+INPUT_MOUSE = 0
+INPUT_KEYBOARD = 1
+
+KEYEVENTF_EXTENDEDKEY = 0x0001
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
+
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+MOUSEEVENTF_RIGHTDOWN = 0x0008
+MOUSEEVENTF_RIGHTUP = 0x0010
+MOUSEEVENTF_MIDDLEDOWN = 0x0020
+MOUSEEVENTF_MIDDLEUP = 0x0040
+MOUSEEVENTF_WHEEL = 0x0800
+WHEEL_DELTA = 120
+
+_BUTTON_FLAGS: dict[str, tuple[int, int]] = {
+    "left": (MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP),
+    "right": (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
+    "middle": (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
+}
+
+
+class MOUSEINPUT(ctypes.Structure):
+    _fields_ = (
+        ("dx", ctypes.c_int32),
+        ("dy", ctypes.c_int32),
+        ("mouseData", ctypes.c_uint32),
+        ("dwFlags", ctypes.c_uint32),
+        ("time", ctypes.c_uint32),
+        ("dwExtraInfo", ctypes.c_size_t),
+    )
+
+
+class KEYBDINPUT(ctypes.Structure):
+    _fields_ = (
+        ("wVk", ctypes.c_uint16),
+        ("wScan", ctypes.c_uint16),
+        ("dwFlags", ctypes.c_uint32),
+        ("time", ctypes.c_uint32),
+        ("dwExtraInfo", ctypes.c_size_t),
+    )
+
+
+class HARDWAREINPUT(ctypes.Structure):
+    _fields_ = (
+        ("uMsg", ctypes.c_uint32),
+        ("wParamL", ctypes.c_uint16),
+        ("wParamH", ctypes.c_uint16),
+    )
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = (("mi", MOUSEINPUT), ("ki", KEYBDINPUT), ("hi", HARDWAREINPUT))
+
+
+class INPUT(ctypes.Structure):
+    _fields_ = (("type", ctypes.c_uint32), ("u", _INPUTUNION))
+
+
+def key_input(vk: int = 0, scan: int = 0, flags: int = 0) -> INPUT:
+    inp = INPUT(type=INPUT_KEYBOARD)
+    inp.u.ki = KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=0)
+    return inp
+
+
+def mouse_input(flags: int, data: int = 0) -> INPUT:
+    inp = INPUT(type=INPUT_MOUSE)
+    inp.u.mi = MOUSEINPUT(
+        dx=0, dy=0, mouseData=data & 0xFFFFFFFF, dwFlags=flags, time=0, dwExtraInfo=0
+    )
+    return inp
+
+
+def unicode_inputs(text: str) -> list[INPUT]:
+    """Down/up pairs for each UTF-16 code unit (surrogate pairs included)."""
+    raw = text.encode("utf-16-le")
+    units = [int.from_bytes(raw[i : i + 2], "little") for i in range(0, len(raw), 2)]
+    out: list[INPUT] = []
+    for u in units:
+        out.append(key_input(scan=u, flags=KEYEVENTF_UNICODE))
+        out.append(key_input(scan=u, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+    return out
+
+
+def vk_input(key: str, up: bool) -> INPUT:
+    flags = KEYEVENTF_KEYUP if up else 0
+    if key in EXTENDED_KEYS:
+        flags |= KEYEVENTF_EXTENDEDKEY
+    return key_input(vk=VK_CODES[key], flags=flags)
+
+
+# --------------------------------------------------------------------------
+# Win32 bindings (Windows only)
+# --------------------------------------------------------------------------
+
+if sys.platform == "win32":  # pragma: no cover - exercised only on Windows
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    dwmapi = ctypes.WinDLL("dwmapi")
+    shell32 = ctypes.WinDLL("shell32")
+
+    user32.SendInput.argtypes = (wintypes.UINT, ctypes.POINTER(INPUT), ctypes.c_int)
+    user32.SendInput.restype = wintypes.UINT
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowTextLengthW.argtypes = (wintypes.HWND,)
+    user32.GetWindowTextW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    user32.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
+    user32.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user32.IsIconic.argtypes = (wintypes.HWND,)
+    user32.GetWindow.argtypes = (wintypes.HWND, wintypes.UINT)
+    user32.GetWindow.restype = wintypes.HWND
+    user32.GetWindowLongW.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.GetWindowLongW.restype = wintypes.LONG
+    user32.ShowWindow.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
+    user32.BringWindowToTop.argtypes = (wintypes.HWND,)
+    user32.AttachThreadInput.argtypes = (wintypes.DWORD, wintypes.DWORD, wintypes.BOOL)
+    user32.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
+    user32.GetSystemMetrics.argtypes = (ctypes.c_int,)
+    user32.IsWindow.argtypes = (wintypes.HWND,)
+    WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user32.EnumWindows.argtypes = (WNDENUMPROC, wintypes.LPARAM)
+
+    kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel32.QueryFullProcessImageNameW.argtypes = (
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        wintypes.LPWSTR,
+        ctypes.POINTER(wintypes.DWORD),
+    )
+    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+    advapi32.OpenProcessToken.argtypes = (
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    )
+    advapi32.GetTokenInformation.argtypes = (
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    )
+
+    dwmapi.DwmGetWindowAttribute.argtypes = (
+        wintypes.HWND,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+    )
+
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+TOKEN_QUERY = 0x0008
+TOKEN_ELEVATION_CLASS = 20
+GW_OWNER = 4
+GWL_EXSTYLE = -20
+WS_EX_TOOLWINDOW = 0x00000080
+DWMWA_CLOAKED = 14
+SW_RESTORE = 9
+SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN = 76, 77
+SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN = 78, 79
+CREATE_NEW_PROCESS_GROUP = 0x00000200
+VK_MENU = 0x12
+TYPE_CHUNK_UNITS = 32
+
+
+def set_dpi_awareness() -> str:  # pragma: no cover - Windows only
+    """Opt into per-monitor-v2 DPI awareness so all coordinates are physical pixels."""
+    try:
+        if ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4)):
+            return "per_monitor_v2"
+    except AttributeError:
+        pass
+    try:
+        if ctypes.windll.shcore.SetProcessDpiAwareness(2) == 0:
+            return "per_monitor"
+    except (AttributeError, OSError):
+        pass
+    return "unchanged"
+
+
+def is_process_elevated() -> bool:  # pragma: no cover - Windows only
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
+def _process_info(pid: int) -> tuple[str, bool | None]:  # pragma: no cover
+    """Return (lower-case image basename, elevated?) for a pid."""
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
+    if not handle:
+        return "", None
+    try:
+        size = wintypes.DWORD(1024)
+        buf = ctypes.create_unicode_buffer(size.value)
+        name = ""
+        if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
+            name = Path(buf.value).name.lower()
+        token = wintypes.HANDLE()
+        elevated: bool | None = None
+        if advapi32.OpenProcessToken(handle, TOKEN_QUERY, ctypes.byref(token)):
+            try:
+                value = wintypes.DWORD()
+                ret = wintypes.DWORD()
+                if advapi32.GetTokenInformation(
+                    token,
+                    TOKEN_ELEVATION_CLASS,
+                    ctypes.byref(value),
+                    ctypes.sizeof(value),
+                    ctypes.byref(ret),
+                ):
+                    elevated = bool(value.value)
+            finally:
+                kernel32.CloseHandle(token)
+        return name, elevated
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
+    name = "win32"
+
+    def __init__(self, abort: Any) -> None:
+        if sys.platform != "win32":
+            raise RuntimeError("Win32DesktopAdapter requires Windows")
+        self._abort = abort
+
+    # -- helpers ---------------------------------------------------------
+    def _check_abort(self) -> None:
+        if self._abort.is_set():
+            raise ActionAbortedError("emergency stop is active")
+
+    def _send(self, inputs: Sequence[INPUT]) -> None:
+        if not inputs:
+            return
+        arr = (INPUT * len(inputs))(*inputs)
+        sent = user32.SendInput(len(inputs), arr, ctypes.sizeof(INPUT))
+        if sent != len(inputs):
+            raise DesktopError(f"SendInput delivered {sent}/{len(inputs)} events")
+
+    def _window_info(self, hwnd: int) -> WindowInfo:
+        length = user32.GetWindowTextLengthW(hwnd)
+        tbuf = ctypes.create_unicode_buffer(length + 1)
+        user32.GetWindowTextW(hwnd, tbuf, length + 1)
+        cbuf = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, cbuf, 256)
+        rect = wintypes.RECT()
+        user32.GetWindowRect(hwnd, ctypes.byref(rect))
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        proc, elevated = _process_info(pid.value)
+        return WindowInfo(
+            hwnd=int(hwnd),
+            title=tbuf.value,
+            class_name=cbuf.value,
+            pid=int(pid.value),
+            process_name=proc,
+            rect=Rect(rect.left, rect.top, rect.right, rect.bottom),
+            is_elevated=elevated,
+        )
+
+    def _is_listable(self, hwnd: int) -> bool:
+        if not user32.IsWindowVisible(hwnd) or user32.GetWindow(hwnd, GW_OWNER):
+            return False
+        if user32.GetWindowLongW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW:
+            return False
+        if user32.GetWindowTextLengthW(hwnd) == 0:
+            return False
+        cloaked = ctypes.c_int(0)
+        dwmapi.DwmGetWindowAttribute(
+            hwnd, DWMWA_CLOAKED, ctypes.byref(cloaked), ctypes.sizeof(cloaked)
+        )
+        return cloaked.value == 0
+
+    # -- DesktopAdapter --------------------------------------------------
+    def virtual_screen(self) -> Rect:
+        left = user32.GetSystemMetrics(SM_XVIRTUALSCREEN)
+        top = user32.GetSystemMetrics(SM_YVIRTUALSCREEN)
+        width = user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
+        height = user32.GetSystemMetrics(SM_CYVIRTUALSCREEN)
+        return Rect(left, top, left + width, top + height)
+
+    def monitors(self) -> list[Rect]:
+        import mss
+
+        with mss.mss() as sct:
+            return [
+                Rect(m["left"], m["top"], m["left"] + m["width"], m["top"] + m["height"])
+                for m in sct.monitors[1:]
+            ]
+
+    def capture(self, monitor: int = 0, max_width: int = 1600) -> Screenshot:
+        import mss
+        from PIL import Image
+
+        with mss.mss() as sct:
+            if monitor >= len(sct.monitors):
+                raise DesktopError("no such monitor")
+            mon = sct.monitors[monitor]
+            shot = sct.grab(mon)
+            img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        scale = 1.0
+        if img.width > max_width:
+            scale = max_width / img.width
+            img = img.resize((max_width, round(img.height * scale)), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        img.save(buf, format="PNG")
+        return Screenshot(
+            buf.getvalue(), img.width, img.height, mon["left"], mon["top"], monitor, scale
+        )
+
+    def active_window(self) -> WindowInfo | None:
+        hwnd = user32.GetForegroundWindow()
+        return self._window_info(hwnd) if hwnd else None
+
+    def list_windows(self) -> list[WindowInfo]:
+        hwnds: list[int] = []
+
+        def _collect(hwnd: int, _lparam: int) -> bool:
+            if self._is_listable(hwnd):
+                hwnds.append(hwnd)
+            return True
+
+        # Keep a reference to the ctypes callback for the duration of the call.
+        callback = WNDENUMPROC(_collect)
+        user32.EnumWindows(callback, 0)
+        return [self._window_info(h) for h in hwnds]
+
+    def focus_window(self, hwnd: int, timeout_s: float = 2.0) -> bool:
+        if not user32.IsWindow(hwnd):
+            return False
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, SW_RESTORE)
+
+        def focused() -> bool:
+            deadline = time.monotonic() + min(timeout_s, 1.0)
+            while time.monotonic() < deadline:
+                if user32.GetForegroundWindow() == hwnd:
+                    return True
+                time.sleep(0.05)
+            return bool(user32.GetForegroundWindow() == hwnd)
+
+        user32.SetForegroundWindow(hwnd)
+        if focused():
+            return True
+        # A synthetic ALT tap counts as "last input" and usually lifts the
+        # foreground lock (same approach as pywinauto/AutoHotkey).
+        self._send([key_input(vk=VK_MENU), key_input(vk=VK_MENU, flags=KEYEVENTF_KEYUP)])
+        user32.SetForegroundWindow(hwnd)
+        if focused():
+            return True
+        fg = user32.GetForegroundWindow()
+        fg_tid = user32.GetWindowThreadProcessId(fg, None) if fg else 0
+        our_tid = kernel32.GetCurrentThreadId()
+        if fg_tid and fg_tid != our_tid:
+            user32.AttachThreadInput(our_tid, fg_tid, True)
+            try:
+                user32.BringWindowToTop(hwnd)
+                user32.SetForegroundWindow(hwnd)
+            finally:
+                user32.AttachThreadInput(our_tid, fg_tid, False)
+        return focused()
+
+    def launch(self, exe: Path) -> int:
+        # Absolute, allowlisted path; no shell, no arguments, no PATH lookup.
+        proc = subprocess.Popen(  # noqa: S603
+            [str(exe)],
+            shell=False,
+            cwd=str(exe.parent),
+            close_fds=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=CREATE_NEW_PROCESS_GROUP,
+        )
+        return proc.pid
+
+    def mouse_move(self, x: int, y: int) -> None:
+        self._check_abort()
+        if not user32.SetCursorPos(x, y):
+            raise DesktopError("SetCursorPos failed")
+
+    def mouse_click(self, x: int, y: int, button: MouseButton = "left", count: int = 1) -> None:
+        down, up = _BUTTON_FLAGS[button]
+        self.mouse_move(x, y)
+        for _ in range(count):
+            self._check_abort()
+            self._send([mouse_input(down), mouse_input(up)])
+
+    def mouse_scroll(self, x: int, y: int, notches: int) -> None:
+        self.mouse_move(x, y)
+        step = WHEEL_DELTA if notches > 0 else -WHEEL_DELTA
+        for _ in range(abs(notches)):
+            self._check_abort()
+            self._send([mouse_input(MOUSEEVENTF_WHEEL, step)])
+            time.sleep(0.02)
+
+    def type_text(self, text: str) -> None:
+        inputs = unicode_inputs(text)
+        chunk = TYPE_CHUNK_UNITS * 2
+        for i in range(0, len(inputs), chunk):
+            self._check_abort()
+            self._send(inputs[i : i + chunk])
+            time.sleep(0.005)
+
+    def press_keys(self, keys: Sequence[str]) -> None:
+        self._check_abort()
+        pressed: list[str] = []
+        try:
+            for k in keys:
+                self._send([vk_input(k, up=False)])
+                pressed.append(k)
+        finally:
+            # Always release in reverse order, even on error/abort.
+            self._send([vk_input(k, up=True) for k in reversed(pressed)])
+
+    def release_all(self) -> None:
+        ups = [vk_input(k, up=True) for k in ("ctrl", "shift", "alt")]
+        ups += [
+            mouse_input(MOUSEEVENTF_LEFTUP),
+            mouse_input(MOUSEEVENTF_RIGHTUP),
+            mouse_input(MOUSEEVENTF_MIDDLEUP),
+        ]
+        with contextlib.suppress(DesktopError):
+            self._send(ups)
