@@ -1,0 +1,65 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jarvis.local/protocol/v1/command.envelope.schema.json",
+  "additionalProperties": false,
+  "description": "A command from a client. ``payload`` shape depends on ``type``.",
+  "properties": {
+    "protocol": {
+      "const": 1,
+      "title": "Protocol",
+      "type": "integer"
+    },
+    "request_id": {
+      "format": "uuid",
+      "title": "Request Id",
+      "type": "string"
+    },
+    "issued_at": {
+      "format": "date-time",
+      "title": "Issued At",
+      "type": "string"
+    },
+    "expires_at": {
+      "format": "date-time",
+      "title": "Expires At",
+      "type": "string"
+    },
+    "type": {
+      "enum": [
+        "tool.invoke",
+        "status.get",
+        "emergency_stop",
+        "resume"
+      ],
+      "title": "Type",
+      "type": "string"
+    },
+    "task_id": {
+      "anyOf": [
+        {
+          "format": "uuid",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Task Id"
+    },
+    "payload": {
+      "additionalProperties": true,
+      "title": "Payload",
+      "type": "object"
+    }
+  },
+  "required": [
+    "protocol",
+    "request_id",
+    "issued_at",
+    "expires_at",
+    "type"
+  ],
+  "title": "CommandEnvelope",
+  "type": "object"
+}

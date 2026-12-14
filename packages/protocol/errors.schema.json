@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jarvis.local/protocol/v1/errors.schema.json",
+  "title": "ErrorCode",
+  "type": "string",
+  "enum": [
+    "UNAUTHORIZED",
+    "FORBIDDEN",
+    "INVALID_ENVELOPE",
+    "UNSUPPORTED_PROTOCOL",
+    "PAYLOAD_TOO_LARGE",
+    "EXPIRED",
+    "CLOCK_SKEW",
+    "DUPLICATE_REQUEST",
+    "UNKNOWN_COMMAND",
+    "UNKNOWN_TOOL",
+    "INVALID_ARGS",
+    "POLICY_DENIED",
+    "APPROVAL_REQUIRED",
+    "APP_NOT_ALLOWED",
+    "APP_NOT_FOUND",
+    "OUT_OF_BOUNDS",
+    "FOCUS_MISMATCH",
+    "FOCUS_FAILED",
+    "TARGET_ELEVATED",
+    "AGENT_STOPPED",
+    "BUSY",
+    "RATE_LIMITED",
+    "TOOL_TIMEOUT",
+    "TOOL_FAILED",
+    "INTERNAL"
+  ]
+}
