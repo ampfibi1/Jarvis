@@ -1,0 +1,36 @@
+# Secrets and local config - never commit
+.env
+.env.*
+!.env.example
+*.token
+apps.toml
+!docs/examples/apps.example.toml
+
+# Local data, logs, screenshots
+data/
+logs/
+*.db
+*.sqlite
+*.png
+*.jpg
+!docs/**/*.png
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+build/
+dist/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
