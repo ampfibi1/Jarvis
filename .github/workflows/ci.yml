@@ -1,4 +1,4 @@
-name: desktop-agent
+name: ci
 
 on:
   push:
@@ -35,3 +35,22 @@ jobs:
           mypy --platform linux --exclude "tools/win32\.py"
       - name: Tests (unit + mocked integration; no real desktop input)
         run: python -m pytest -q -rs
+
+  mobile:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - name: Install
+        run: npm ci
+      - name: Type check
+        run: npm run typecheck
+      - name: Tests
+        run: npm test -- --ci

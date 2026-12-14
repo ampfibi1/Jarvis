@@ -48,7 +48,7 @@ device (for local builds), or an Expo account (for EAS cloud builds). You do not
 
 ```bash
 cd apps/mobile
-npm install
+npm install            # .npmrc sets legacy-peer-deps (upstream peer range lag)
 npm run typecheck      # tsc --noEmit
 npm test               # jest
 ```
