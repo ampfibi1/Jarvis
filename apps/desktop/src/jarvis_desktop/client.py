@@ -21,6 +21,11 @@ class AgentClient:
         self.token = token if token is not None else read_token_file(settings.data_dir)
         self.timeout_s = timeout_s
 
+    def request(
+        self, method: str, path: str, body: dict[str, Any] | None = None
+    ) -> tuple[int, Any]:
+        return self._request(method, path, body)
+
     def _request(
         self, method: str, path: str, body: dict[str, Any] | None = None
     ) -> tuple[int, Any]:

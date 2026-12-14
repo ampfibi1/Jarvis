@@ -116,6 +116,8 @@ def test_serve_end_to_end_with_fake_desktop(tmp_path: Path) -> None:
         assert rc == 1 and body["payload"]["code"] == "UNKNOWN_TOOL"
         rc, body = _cli(env, "screenshot", "--out", str(tmp_path / "shot.png"))
         assert rc == 0 and (tmp_path / "shot.png").read_bytes().startswith(b"\x89PNG")
+        _pair_and_use_websocket(port, token)
+
         rc, body = _cli(env, "stop")
         assert rc == 0 and body["payload"]["state"] == "stopped"
         rc, body = _cli(env, "invoke", "get_active_window")
@@ -137,3 +139,66 @@ def test_serve_end_to_end_with_fake_desktop(tmp_path: Path) -> None:
     events = [json.loads(line)["event"] for line in audit.splitlines()]
     assert events[0] == "agent_start" and events[-1] == "agent_stop"
     assert "emergency_stop" in events
+
+
+def _pair_and_use_websocket(port: int, token: str) -> None:
+    """Pair a 'phone' over real HTTP and drive the real uvicorn WebSocket."""
+    import urllib.request
+    import uuid
+    from datetime import UTC, datetime, timedelta
+
+    from websockets.sync.client import connect
+
+    base = f"http://127.0.0.1:{port}"
+
+    def post(path: str, body: dict | None, auth: str | None) -> dict:
+        req = urllib.request.Request(  # noqa: S310 - loopback test server
+            base + path,
+            data=json.dumps(body or {}).encode(),
+            method="POST",
+            headers={
+                "Content-Type": "application/json",
+                **({"Authorization": f"Bearer {auth}"} if auth else {}),
+            },
+        )
+        with urllib.request.urlopen(req, timeout=10) as r:  # noqa: S310
+            return json.loads(r.read())
+
+    code = post("/v1/pairing/start", None, token)["code"]
+    dev = post("/v1/pair", {"code": code, "device_name": "Test phone"}, None)
+    cred = f"{dev['device_id']}.{dev['device_secret']}"
+    now = datetime.now(UTC)
+    with connect(
+        f"ws://127.0.0.1:{port}/v1/ws",
+        proxy=None,
+        additional_headers={"Authorization": f"Bearer {cred}"},
+        origin=f"http://127.0.0.1:{port}",
+    ) as ws:  # type: ignore[arg-type]
+        ws.send(json.dumps({"type": "hello", "last_seq": None, "boot_id": None}))
+        hello = json.loads(ws.recv(timeout=5))
+        assert hello["type"] == "hello_ok"
+        env = {
+            "protocol": 1,
+            "request_id": str(uuid.uuid4()),
+            "issued_at": now.isoformat(),
+            "expires_at": (now + timedelta(seconds=30)).isoformat(),
+            "type": "screen.capture",
+            "payload": {"max_width": 640},
+        }
+        ws.send(json.dumps(env))
+        while True:
+            msg = json.loads(ws.recv(timeout=5))
+            if msg.get("request_id") == env["request_id"]:
+                break
+        assert msg["type"] == "screenshot" and msg["payload"]["mime"] == "image/jpeg"
+    # A wrong credential is refused at the handshake.
+    with (
+        pytest.raises(Exception),  # noqa: B017 - InvalidStatus or ConnectionClosed
+        connect(
+            f"ws://127.0.0.1:{port}/v1/ws",
+            proxy=None,
+            additional_headers={"Authorization": "Bearer 0123456789abcdef.bad"},
+        ) as ws,
+    ):
+        ws.send(json.dumps({"type": "hello"}))
+        ws.recv(timeout=5)

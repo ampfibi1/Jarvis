@@ -363,13 +363,15 @@ def test_audit_log_has_no_sensitive_payload(invoke, adapter, audit) -> None:
     assert typed["args"]["text"] == {"redacted": True, "len": 14}
     assert typed["outcome"] == "ok" and typed["decision"] == "allow"
     enter = next(r for r in lines if r.get("tool") == "keyboard_press")
-    assert enter["error_code"] == "APPROVAL_REQUIRED" and enter["approval"] == "unavailable"
+    assert enter["error_code"] == "APPROVAL_REQUIRED" and enter["approval"] == "required"
 
 
 def test_event_ring_buffer_drops_screenshots(state: AgentState, invoke) -> None:
+    # Command responses (screenshots included) are never kept for replay.
     invoke("capture_screenshot")
-    last = state.events[-1]
-    assert last["type"] == "tool_result" and "image_base64" not in last["payload"]["result"]
+    assert not any(e["type"] == "tool_result" for e in state.events)
+    state.publish("screenshot", {"image_base64": "AAAA", "width": 1})
+    assert "image_base64" not in state.events[-1]["payload"]
 
 
 # --- security review follow-ups (M1-M3, L1-L6) and QA gaps -------------------
@@ -478,3 +480,12 @@ def test_edge_coordinates(invoke, adapter) -> None:
     assert code(invoke("mouse_move", {"x": 1920, "y": 0})) == "OUT_OF_BOUNDS"
     assert invoke("mouse_move", {"x": -1280, "y": 0}).status_code == 200
     assert code(invoke("mouse_move", {"x": True, "y": 0})) == "INVALID_ARGS"
+
+
+def test_open_url_in_allowlisted_browser_only(invoke, adapter) -> None:
+    r = invoke("open_url", {"app": "edge", "url": "https://www.google.com/search?q=jarvis"})
+    assert r.status_code == 200, r.json()
+    assert ("launch", (adapter.calls[0][1][0], "https://www.google.com/search?q=jarvis")) in (
+        adapter.calls
+    )
+    assert code(invoke("open_url", {"app": "notepad", "url": "https://x.com"})) == "APP_NOT_ALLOWED"

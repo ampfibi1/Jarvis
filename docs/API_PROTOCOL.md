@@ -76,3 +76,92 @@ Error payload: `{"code": "<ErrorCode>", "message": "<safe text>"}`. Messages nev
 | RATE_LIMITED | 429 | |
 | TOOL_TIMEOUT | 504 | action exceeded timeout (stop is latched) |
 | TOOL_FAILED / INTERNAL | 500 | adapter error / unexpected |
+
+---
+
+# Protocol v1 additions for Phases 2–5 (phone ↔ PC)
+
+The envelope format above is unchanged (`protocol: 1`). These are additional command types, events and routes.
+
+## Remote reachability
+
+The agent still listens only on `127.0.0.1`. To reach it from the phone, use Tailscale on both devices and publish the local port to your tailnet over HTTPS:
+
+```
+tailscale serve --bg http://127.0.0.1:8765
+```
+
+Then set `JARVIS_PUBLIC_HOSTNAMES=<pc-name>.<tailnet>.ts.net` so the Host check accepts that name. The phone uses `https://<pc-name>.<tailnet>.ts.net` and `wss://…/v1/ws`. Nothing is exposed to the public internet.
+
+## Credentials
+
+- **Local token**: as in Phase 1 (`session.token`), for the CLI on the PC.
+- **Device credential** (phone): `Authorization: Bearer <device_id>.<secret>`. Issued once by pairing; only `sha256(secret)` is stored on the PC. Revocable (`jarvis-desktop devices revoke <id>`).
+
+## Routes
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/v1/pairing/start` | local token only | create a one-time pairing code (8 chars, 120 s, 5 attempts) |
+| POST | `/v1/pair` | none (the code is the credential); rate-limited | `{"code","device_name"}` → `{"device_id","device_secret","agent_name"}` |
+| GET | `/v1/devices` | local token only | list paired devices |
+| POST | `/v1/devices/{id}/revoke` | local token only | revoke a device (closes its sockets) |
+| POST | `/v1/transcribe` | local or device | body = audio bytes (`audio/mp4`, `audio/m4a`, `audio/aac`, `audio/wav`, `audio/webm`, `audio/ogg`; ≤ 4 MB, ≤ 60 s) → `{"text","language"}`; `language` is `en`, `bn`, `banglish`, or `mixed` |
+| GET | `/v1/ws` | local or device (header) | WebSocket carrying command envelopes up and event envelopes down |
+| GET | `/v1/tasks` | local or device | recent task history (`?limit=20`) |
+
+## WebSocket
+
+1. Connect with `Authorization: Bearer …`. (React Native's `WebSocket(url, null, {headers})` supports this on Android/iOS.)
+2. First client frame: `{"type":"hello","last_seq":<int or null>,"boot_id":"<uuid or null>"}`.
+3. Server replies `hello_ok` event with status + control owner, then replays buffered events with `seq > last_seq` if `boot_id` matches; otherwise sends `resync_required` and the client should fetch `/v1/tasks`.
+4. Every later client frame is a command envelope. Each command gets exactly one response event with the same `request_id` (an `error` or a type-specific event); asynchronous events (task progress etc.) have `request_id: null`.
+5. Server sends `heartbeat` every 15 s. Client should reconnect with backoff (1, 2, 5, 10, 30 s) if nothing arrives for 45 s.
+6. **Commands are never replayed by the server on reconnect**, and a client must not resend an un-acknowledged command with the same `request_id` expecting it to run again (it will get `DUPLICATE_REQUEST`).
+
+## Command types (in addition to Phase 1)
+
+| `type` | `payload` | Response event |
+|---|---|---|
+| `task.submit` | `{"instruction": str ≤ 2000, "source": "text"|"voice", "language": "en"|"bn"|"banglish"|"mixed"|null}` | `task_created` |
+| `task.cancel` | `{"task_id"}` | `task_updated` |
+| `task.pause` | `{"task_id"}` | `task_updated` |
+| `task.resume` | `{"task_id"}` | `task_updated` |
+| `task.answer` | `{"task_id", "answer": str ≤ 500}` (reply to `needs_user_input`) | `task_updated` |
+| `approval.respond` | `{"approval_id", "decision": "approve"|"reject", "step_hash"}` | `approval_resolved` |
+| `control.take` | `{}` (human takes over; AI pauses) | `control_changed` |
+| `control.release` | `{}` | `control_changed` |
+| `manual.input` | `{"tool": one of mouse_move/mouse_click/mouse_scroll/keyboard_type/keyboard_press/keyboard_hotkey, "args": {...}}` only while the human owns control | `tool_result` |
+| `screen.capture` | `{"monitor": 0, "max_width": 320–1600 (default 1280)}` | `screenshot` |
+
+`tool.invoke` from a device is treated like `manual.input` (requires human control); AI actions only come from tasks.
+
+## Events
+
+| `type` | `payload` |
+|---|---|
+| `hello_ok` | status payload + `"control_owner"` |
+| `heartbeat` | `{}` |
+| `resync_required` | `{}` |
+| `task_created`, `task_updated` | `{"task": Task}` |
+| `step_updated` | `{"task_id", "step": Step}` |
+| `approval_requested` | `{"approval": Approval}` |
+| `approval_resolved` | `{"approval_id", "decision": "approved"|"rejected"|"expired"}` |
+| `control_changed` | `{"owner": "ai"|"human", "by": device name}` |
+| `screenshot` | `{"mime":"image/jpeg","image_base64","width","height","origin_x","origin_y","scale","monitor"}` |
+
+```text
+Task     = {task_id, instruction, source, state, created_at, updated_at, steps: [Step], message: str|null,
+            question: str|null, origin_device: str|null}
+state    = created | planning | executing | awaiting_approval | verifying | paused | needs_user_input
+           | completed | failed | cancelled | connection_lost
+Step     = {step_id, index, description, tool, args_preview, state, error_code|null, started_at, finished_at}
+           state = pending | awaiting_approval | running | succeeded | failed | rejected | skipped
+Approval = {approval_id, task_id, step_id, description, tool, args, step_hash, reason, expires_at}
+```
+
+`args_preview` redacts typed text to its length; `Approval.args` shows the full arguments to the authenticated user so they can see exactly what will be sent.
+
+## New error codes
+
+`CONTROL_HELD_BY_HUMAN` (409, AI action while human has control), `NOT_IN_CONTROL` (409, manual input without taking control), `TASK_NOT_FOUND` (404), `APPROVAL_NOT_FOUND` (404), `APPROVAL_MISMATCH` (409, wrong `step_hash` or expired), `PAIRING_FAILED` (401), `PLANNER_UNAVAILABLE` (503, no API key / model), `PLANNER_ERROR` (502), `UNSUPPORTED_MEDIA` (415).

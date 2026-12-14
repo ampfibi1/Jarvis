@@ -1,0 +1,392 @@
+"""Mocked integration: Phase 3 pairing, device credentials, WebSocket,
+transcription and remote-hostname handling (fake desktop, scripted model)."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from conftest import PORT, TOKEN, envelope
+from jarvis_desktop.ai.fake import ScriptedProvider
+from jarvis_desktop.ai.models import Transcript
+from jarvis_desktop.api.app import AgentState, create_app
+from jarvis_desktop.orchestration.executor import Executor
+from jarvis_desktop.security.devices import CODE_ALPHABET, DeviceRegistry, PairingError
+from jarvis_desktop.storage.database import Database
+
+PUBLIC = "my-pc.tail1234.ts.net"
+WS_URL = f"wss://{PUBLIC}/v1/ws"
+
+
+@pytest.fixture
+def provider() -> ScriptedProvider:
+    return ScriptedProvider(
+        transcript=Transcript(text="ক্রোম খোলো and search NestJS", language="mixed")
+    )
+
+
+@pytest.fixture
+def rstate(executor: Executor, provider: ScriptedProvider) -> AgentState:
+    return AgentState(
+        token=TOKEN,
+        port=PORT,
+        executor=executor,
+        provider_factory=lambda: provider,
+        public_hostnames=(PUBLIC,),
+        auth_failure_delay_s=0,
+        settle_s=0,
+    )
+
+
+@pytest.fixture
+def local(rstate: AgentState) -> Iterator[TestClient]:
+    with TestClient(
+        create_app(rstate),
+        base_url=f"http://127.0.0.1:{PORT}",
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    ) as c:
+        yield c
+
+
+def pair_device(local: TestClient, name: str = "Pixel 8") -> tuple[str, str]:
+    code = local.post("/v1/pairing/start").json()["code"]
+    phone = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    r = phone.post(
+        "/v1/pair", json={"code": code.lower()[:4] + "-" + code[4:], "device_name": name}
+    )
+    assert r.status_code == 200, r.json()
+    body = r.json()
+    return body["device_id"], body["device_secret"]
+
+
+@pytest.fixture
+def phone(local: TestClient) -> Iterator[tuple[TestClient, str]]:
+    device_id, secret = pair_device(local)
+    with TestClient(
+        local.app,
+        base_url=f"https://{PUBLIC}",
+        headers={"Authorization": f"Bearer {device_id}.{secret}"},
+    ) as c:
+        yield c, device_id
+
+
+# --- pairing -----------------------------------------------------------------
+
+
+def test_pairing_code_is_single_use_and_secret_hashed(local, rstate) -> None:
+    code = local.post("/v1/pairing/start").json()["code"]
+    assert len(code) == 8 and set(code) <= set(CODE_ALPHABET)
+    anon = TestClient(local.app, base_url=f"http://127.0.0.1:{PORT}")
+    r = anon.post("/v1/pair", json={"code": code, "device_name": "Phone"})
+    assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
+    secret = r.json()["device_secret"]
+    r2 = anon.post("/v1/pair", json={"code": code, "device_name": "Phone 2"})
+    assert r2.status_code == 401 and r2.json()["payload"]["code"] == "PAIRING_FAILED"
+    stored = rstate.db.execute("SELECT secret_hash FROM devices")[0]["secret_hash"]
+    assert secret not in stored and len(stored) == 64
+
+
+def test_pairing_start_is_local_only(phone) -> None:
+    c, _ = phone
+    r = c.post("/v1/pairing/start")
+    assert r.status_code == 403
+    assert c.get("/v1/devices").status_code == 403
+
+
+def test_wrong_codes_burn_the_code() -> None:
+    t = [0.0]
+    reg = DeviceRegistry(Database(None), clock=lambda: t[0])
+    code, _ = reg.start_pairing()
+    for _ in range(5):
+        with pytest.raises(PairingError):
+            reg.pair("WRONGCOD", "x")
+        t[0] += 15  # keep the attempt limiter happy
+    with pytest.raises(PairingError):
+        reg.pair(code, "x")  # invalidated after 5 wrong attempts
+
+
+def test_code_expires() -> None:
+    t = [0.0]
+    reg = DeviceRegistry(Database(None), clock=lambda: t[0])
+    code, ttl = reg.start_pairing()
+    t[0] += ttl + 1
+    with pytest.raises(PairingError):
+        reg.pair(code, "x")
+
+
+def test_pair_rate_limited() -> None:
+    reg = DeviceRegistry(Database(None), clock=lambda: 0.0)
+    reg.start_pairing()
+    errors = []
+    for _ in range(7):
+        try:
+            reg.pair("AAAAAAAA", "x")
+        except PairingError as e:
+            errors.append(str(e))
+    assert errors[-1] == "too many pairing attempts"
+
+
+def test_device_name_validated(local) -> None:
+    code = local.post("/v1/pairing/start").json()["code"]
+    anon = TestClient(local.app, base_url=f"http://127.0.0.1:{PORT}")
+    r = anon.post("/v1/pair", json={"code": code, "device_name": "<script>"})
+    assert r.status_code == 401
+
+
+# --- device auth ---------------------------------------------------------------
+
+
+def test_device_can_use_api_and_is_named(phone) -> None:
+    c, _device_id = phone
+    st = c.get("/v1/status").json()
+    assert st["payload"]["state"] == "ready"
+    r = c.post("/v1/stop")
+    assert r.json()["payload"]["stop_reason"] == "stop:api:Pixel 8"
+
+
+@pytest.mark.parametrize("cred", ["abc.def", "0123456789abcdef.wrong", "nonsense", ""])
+def test_bad_device_credentials(local, cred: str) -> None:
+    c = TestClient(
+        local.app, base_url=f"https://{PUBLIC}", headers={"Authorization": f"Bearer {cred}"}
+    )
+    assert c.get("/v1/status").status_code == 401
+
+
+def test_revoked_device_rejected(local, phone) -> None:
+    c, device_id = phone
+    assert local.post(f"/v1/devices/{device_id}/revoke").status_code == 200
+    assert c.get("/v1/status").status_code == 401
+    devs = local.get("/v1/devices").json()["devices"]
+    assert devs[0]["revoked_at"] is not None
+
+
+def test_device_tool_invoke_is_manual_control(phone, adapter) -> None:
+    c, _ = phone
+    adapter.foreground = adapter.add_window("notepad.exe").hwnd
+    r = c.post(
+        "/v1/commands", json=envelope(payload={"tool": "keyboard_type", "args": {"text": "x"}})
+    )
+    assert r.json()["payload"]["code"] == "NOT_IN_CONTROL"
+
+
+# --- transport: public hostname / origin ----------------------------------------------
+
+
+def test_public_hostname_allowed_but_others_not(local) -> None:
+    ok = TestClient(
+        local.app, base_url=f"https://{PUBLIC}", headers={"Authorization": f"Bearer {TOKEN}"}
+    )
+    assert ok.get("/v1/status").status_code == 200
+    bad = TestClient(
+        local.app,
+        base_url="https://evil.tail1234.ts.net",
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    assert bad.get("/v1/status").status_code == 421
+
+
+@pytest.mark.parametrize(
+    ("origin", "status"),
+    [
+        (f"https://{PUBLIC}", 200),
+        ("https://evil.example", 403),
+        ("null", 403),
+        (f"https://{PUBLIC}.evil.example", 403),
+        (f"http://127.0.0.1:{PORT}", 200),
+    ],
+)
+def test_origin_rules(local, origin: str, status: int) -> None:
+    assert local.get("/v1/status", headers={"Origin": origin}).status_code == status
+
+
+# --- transcription ---------------------------------------------------------------
+
+
+def test_transcribe(phone) -> None:
+    c, _ = phone
+    r = c.post("/v1/transcribe", content=b"\x00" * 1000, headers={"Content-Type": "audio/mp4"})
+    assert r.status_code == 200
+    assert r.json() == {"text": "ক্রোম খোলো and search NestJS", "language": "mixed"}
+
+
+def test_transcribe_rejects_bad_input(phone) -> None:
+    c, _ = phone
+    r = c.post("/v1/transcribe", content=b"x", headers={"Content-Type": "text/plain"})
+    assert r.status_code == 415
+    r = c.post("/v1/transcribe", content=b"", headers={"Content-Type": "audio/mp4"})
+    assert r.status_code == 422
+    big = b"\x00" * (4 * 1024 * 1024 + 1)
+    r = c.post("/v1/transcribe", content=big, headers={"Content-Type": "audio/mp4"})
+    assert r.status_code == 413
+
+
+def test_transcribe_requires_auth(local) -> None:
+    anon = TestClient(local.app, base_url=f"http://127.0.0.1:{PORT}")
+    r = anon.post("/v1/transcribe", content=b"x", headers={"Content-Type": "audio/mp4"})
+    assert r.status_code == 401
+
+
+# --- WebSocket ---------------------------------------------------------------------
+
+
+def ws_headers(device_id: str, secret: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {device_id}.{secret}", "Origin": f"https://{PUBLIC}"}
+
+
+def recv_until(ws: Any, type_: str, limit: int = 20) -> dict[str, Any]:
+    for _ in range(limit):
+        msg = ws.receive_json()
+        if msg["type"] == type_:
+            return msg
+    raise AssertionError(f"no {type_} event")
+
+
+def test_ws_requires_auth_and_hello(local) -> None:
+    anon = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with pytest.raises(WebSocketDisconnect), anon.websocket_connect(WS_URL) as ws:
+        ws.receive_json()
+    evil = {"Authorization": f"Bearer {TOKEN}", "Origin": "https://evil.example"}
+    with pytest.raises(WebSocketDisconnect), anon.websocket_connect(WS_URL, headers=evil) as ws:
+        ws.receive_json()
+
+
+def test_ws_session_commands_and_broadcast(local, rstate, provider, adapter) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": None, "boot_id": None})
+        hello = ws.receive_json()
+        assert hello["type"] == "hello_ok" and hello["payload"]["control_owner"] == "ai"
+        env = envelope("status.get")
+        ws.send_json(env)
+        resp = recv_until(ws, "status")
+        assert resp["request_id"] == env["request_id"]
+        # Replay over WS is rejected.
+        ws.send_json(env)
+        err = recv_until(ws, "error")
+        assert err["payload"]["code"] == "DUPLICATE_REQUEST"
+        # Take control; broadcast + response both arrive.
+        ws.send_json(envelope("control.take"))
+        changed = recv_until(ws, "control_changed")
+        assert changed["payload"]["by"] == "Pixel 8"
+        # Screen preview while in control.
+        ws.send_json(envelope("screen.capture", {"max_width": 640}))
+        shot = recv_until(ws, "screenshot")
+        assert shot["payload"]["mime"] == "image/jpeg"
+        # Emergency stop over WS.
+        ws.send_json(envelope("emergency_stop"))
+        assert recv_until(ws, "stopped")["payload"]["state"] == "stopped"
+
+
+def test_ws_task_events_stream(local, rstate, provider, adapter) -> None:
+    from jarvis_desktop.ai.models import AgentDecision, ProposedAction
+
+    adapter.foreground = adapter.add_window("notepad.exe").hwnd
+    provider.decisions = [
+        AgentDecision(
+            status="continue",
+            summary="typing",
+            action=ProposedAction(
+                tool="keyboard_type", args_json='{"text": "hi"}', description="Type hi"
+            ),
+        ),
+        AgentDecision(status="done", summary="done"),
+    ]
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": None, "boot_id": None})
+        ws.receive_json()
+        ws.send_json(
+            envelope("task.submit", {"instruction": "type hi", "source": "voice", "language": "en"})
+        )
+        seen = []
+        for _ in range(40):
+            msg = ws.receive_json()
+            seen.append(msg["type"])
+            if msg["type"] == "task_updated" and msg["payload"]["task"]["state"] == "completed":
+                break
+        assert "task_created" in seen and "step_updated" in seen
+        assert seen[-1] == "task_updated"
+    # The phone disconnected after completion: nothing to pause.
+    assert rstate.tasks.active.state == "completed"
+
+
+def test_ws_resume_replays_missed_events(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    before = rstate.seq
+    rstate.publish("control_changed", {"owner": "ai", "by": "x"})
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": before, "boot_id": str(rstate.boot_id)})
+        assert ws.receive_json()["type"] == "hello_ok"
+        replayed = ws.receive_json()
+        assert replayed["type"] == "control_changed" and replayed["seq"] == before + 1
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json(
+            {"type": "hello", "last_seq": 1, "boot_id": "00000000-0000-0000-0000-000000000000"}
+        )
+        ws.receive_json()
+        assert ws.receive_json()["type"] == "resync_required"
+
+
+def test_ws_closed_on_revoke(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        ws.receive_json()
+        local.post(f"/v1/devices/{device_id}/revoke")
+        with pytest.raises(WebSocketDisconnect):
+            for _ in range(5):
+                ws.receive_json()
+
+
+def test_revoke_closes_even_a_backlogged_socket(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        ws.receive_json()
+        conn = next(iter(rstate.hub.connections))
+        for _ in range(600):  # overflow the per-connection queue
+            conn.offer({"type": "heartbeat"})
+        local.post(f"/v1/devices/{device_id}/revoke")
+        assert conn not in rstate.hub.connections
+        with pytest.raises(WebSocketDisconnect):
+            for _ in range(700):
+                ws.receive_json()
+
+
+def test_connection_limit_per_device(local) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    h = ws_headers(device_id, secret)
+    with c.websocket_connect(WS_URL, headers=h) as a, c.websocket_connect(WS_URL, headers=h) as b:
+        for ws in (a, b):
+            ws.send_json({"type": "hello"})
+            ws.receive_json()
+        with c.websocket_connect(WS_URL, headers=h) as third:
+            third.send_json({"type": "hello"})
+            third.receive_json()
+            with pytest.raises(WebSocketDisconnect), c.websocket_connect(WS_URL, headers=h) as w4:
+                w4.receive_json()
+
+
+def test_deeply_nested_json_is_rejected_cleanly(local) -> None:
+    deep = "[" * 100000 + "]" * 100000
+    r = local.post("/v1/commands", content=deep, headers={"Content-Type": "application/json"})
+    assert r.status_code in (400, 413)
+
+
+def test_host_header_case_insensitive(local) -> None:
+    c = TestClient(
+        local.app,
+        base_url=f"https://{PUBLIC.upper()}",
+        headers={"Authorization": f"Bearer {TOKEN}"},
+    )
+    assert c.get("/v1/status").status_code == 200
