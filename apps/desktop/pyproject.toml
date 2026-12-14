@@ -11,6 +11,8 @@ dependencies = [
     "fastapi==0.168.1",
     "uvicorn==0.57.0",
     "pydantic==2.14.4",
+    "google-genai==3.9.0",
+    "websockets==17.4",
 ]
 
 [project.optional-dependencies]
@@ -18,6 +20,10 @@ dependencies = [
 windows = [
     "mss==10.2.0",
     "pillow==13.0.0",
+    "keyring==25.7.0",
+]
+packaging = [
+    "pyinstaller==6.22.3",
 ]
 dev = [
     "pytest==9.2.0",
@@ -60,7 +66,7 @@ packages = ["jarvis_desktop"]
 platform = "win32"
 
 [[tool.mypy.overrides]]
-module = ["mss", "mss.*"]
+module = ["mss", "mss.*", "keyring", "keyring.*"]
 ignore_missing_imports = true
 
 [tool.ruff.lint.isort]
