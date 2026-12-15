@@ -54,3 +54,16 @@ jobs:
         run: npm run typecheck
       - name: Tests
         run: npm test -- --ci
+
+  secrets:
+    # Fails the build if a key, token or password pattern appears anywhere in
+    # the git history of this branch.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"
