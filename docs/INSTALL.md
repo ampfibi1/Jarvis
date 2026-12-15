@@ -2,7 +2,7 @@
 
 You need a Windows 10/11 PC, an Android phone, and a Google account. It takes about 10 minutes. After that, the phone controls the PC from anywhere (home Wi-Fi, mobile data, a different city). Only phones you pair can control it.
 
-> These are personal, unsigned builds. Windows and Android will warn you before installing; that is expected. They have not yet been tested on a real PC or phone, so please report anything that goes wrong.
+> These are personal, unsigned builds. Windows and Android will warn you before installing; that is expected. Please report anything that goes wrong.
 
 Downloads: **https://github.com/ampfibi1/Jarvis/releases/latest**
 
@@ -11,16 +11,17 @@ Downloads: **https://github.com/ampfibi1/Jarvis/releases/latest**
 1. Download **JARVIS-Setup.exe** and double-click it.
    - If Windows says *"Windows protected your PC"*: click **More info → Run anyway**.
    - It installs for your user only (no admin needed) and opens JARVIS when done. JARVIS also starts by itself when you sign in to Windows.
-2. In the JARVIS window:
-   - **1. Gemini API key**: click *Get a free key*, sign in with Google, click **Create API key**, copy it, paste it into JARVIS, and press **Save**.
-   - **2. Internet connection**: press **Connect**.
+2. The JARVIS window walks you through three steps (the bar at the top shows where you are):
+   - **Gemini key**: click *Get a free key*, sign in with Google, click **Create API key**, copy it, paste it into JARVIS, and press **Save key**.
+   - **Connect**: press **Connect**.
      - If Tailscale is not installed, JARVIS downloads it (only if it is signed by Tailscale) and starts the installer: click **Yes** when Windows asks.
      - A browser page opens: sign in to Tailscale (Google is fine). Use the **same account on the phone** later.
      - If a page asks you to enable HTTPS or Serve, click to approve, then press **Connect** again.
-     - When it shows **✓ Phone address: https://…ts.net**, the PC is ready.
-   - **3. Phone**: press **Pair a phone**. A QR code appears for 2 minutes.
+     - JARVIS moves on only when your phone can really reach the PC.
+   - **Phone**: a QR code appears (it works for 2 minutes; **New code** makes another).
+3. After pairing, the window becomes a dashboard: status, **STOP / Resume**, your phones (**Remove**, **+ Add another phone**) and settings.
 
-Keep the JARVIS window open (minimizing is fine). Closing it stops JARVIS.
+When you close the window, JARVIS asks whether to keep running in the background (choose **Yes** so your phone keeps working). It also starts by itself when you sign in to Windows.
 
 ## On the phone
 
@@ -35,15 +36,18 @@ Done. The phone shows **Online**. If it says it can't reach the PC, it shows a b
 
 - **Hold the mic** and speak in English, Bangla or Banglish (*"open Edge and search weather in Dhaka"*, *"notepad khulo ar likho ami bhalo achi"*). Check the text, tap **Send**.
 - JARVIS asks you to **Approve** before it clicks, presses Enter, or opens a website.
-- **Screen** shows the PC. **Take control** lets you tap, type and scroll yourself.
+- **PC screen** shows the PC live (refreshes every second). **Take control** lets you click (or double-click / right-click), scroll, type, use arrow keys, Esc, Tab, and Copy/Paste/Undo yourself. The AI pauses while you have control.
 - **STOP** (red) is on every screen. On the PC: the STOP button in the window, or **Ctrl+Alt+Shift+S**.
 
 ## If something goes wrong
 
 | Problem | Fix |
 |---|---|
-| Phone says *Can't reach your PC* | Open Tailscale on the phone: Connected, same account as the PC? Is the JARVIS window open on the PC? |
-| QR code expired | Press **Pair a phone** again (codes last 2 minutes). |
+| Phone says *Can't reach your PC* | Open Tailscale on the phone: Connected, same account as the PC? Is JARVIS running on the PC, and does its window show the dashboard (not the Connect step)? |
+| PC window is back on the **Connect** step | Phone access was turned off in Tailscale. Press **Connect**. |
+| QR code expired | Press **New code** (codes last 2 minutes). |
+| Phone went back to the pairing screen | It was removed on the PC, or JARVIS was reinstalled. Pair again. |
+| Commands fail with a clock message | Turn on automatic date & time on the phone and the PC. |
 | AI tasks fail | Paste the Gemini key again and press Save. Free keys have per-minute limits; wait a minute and retry. |
 | Lost or old phone | In the JARVIS window, press **Remove** next to it. |
 | Uninstall | Windows Settings → Apps → JARVIS → Uninstall. |
