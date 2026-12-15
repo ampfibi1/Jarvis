@@ -105,4 +105,4 @@ The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an inst
 
 ## 5. Deliberately deferred
 
-UI Automation tree (better targeting than pixels), browser automation via Playwright/CDP, Gemini Computer Use, a global stop hotkey, a real on-screen overlay (only the console title today), iOS app, code signing, secret scanning in CI, live video streaming.
+UI Automation tree (better targeting than pixels), browser automation via Playwright/CDP, Gemini Computer Use, a real on-screen overlay (only the console title today), iOS app, code signing, secret scanning in CI, live video streaming.

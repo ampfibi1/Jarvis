@@ -1074,3 +1074,11 @@ computer-control bot.**
 **Known risks.** Every paired phone is fully trusted (can approve and clear a stop). Screenshots go to Google on each AI step (free tier data use). Prompt injection from on-screen content is mitigated by fencing and approval gates, not eliminated. `expected_process` matches the exe name, not the path (Phase 1 L4). The indicator is the console title only. The build is unsigned.
 
 **Next milestone.** Run `docs/TEST_REPORT.md` manual scripts (steps 1–38) on the user's PC and phone, record results, fix what breaks. Then: UI Automation targeting, a global stop hotkey, a real on-screen overlay.
+
+## 2026-12-15: hardening follow-ups
+
+- Review finding L4 fixed: app windows must match the image name **and** have a full image path under Program Files, Windows or LocalAppData; unknown paths fail closed; the path is never sent out.
+- Global emergency-stop hotkey **Ctrl+Alt+Shift+S** (Win32 `RegisterHotKey` on its own thread; stop only, never resume).
+- CI: gitleaks secret scan over the full history.
+- Desktop tests: 247 passed on Linux. Hotkey and path matching on real Windows are unverified (manual steps 39–40 in `docs/TEST_REPORT.md`).
+- Still open: real on-screen overlay (console title only), UI Automation targeting, code signing, and every real-device check.

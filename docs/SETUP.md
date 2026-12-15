@@ -33,7 +33,7 @@ Free-tier notes: requests per minute and per day are limited, so long tasks may 
 .venv\Scripts\jarvis-desktop serve
 ```
 
-The console title changes to show when the AI is acting. Ctrl+C stops cleanly. `jarvis-desktop stop` (or STOP on the phone) is a latched emergency stop.
+The console title changes to show when the AI is acting. Ctrl+C stops cleanly. **Ctrl+Alt+Shift+S** anywhere on the PC, `jarvis-desktop stop`, or STOP on the phone is a latched emergency stop (resume with `jarvis-desktop resume` or from the phone).
 
 Try a task from a second terminal before involving the phone:
 

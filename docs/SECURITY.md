@@ -20,6 +20,8 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | Coordinates inside virtual screen and on a real monitor | `tools/registry.py` | `test_coordinates_out_of_bounds`, `test_edge_coordinates` |
 | Input refused when foreground is missing, not the `expected_process`, elevated, or of unknown elevation | `tools/registry.py` | `test_input_refused_without_foreground_window`, `test_elevated_or_unknown_target_refused`, `test_expected_process_mismatch` |
 | Agent refuses to run as Administrator | `main.py` | Windows only, manual |
+| Window matching uses image name **and** full image path under Program Files / Windows / LocalAppData; the path is never sent to clients or the model | `security/apps.py::is_trusted_image`, `tools/registry.py` | `test_same_named_exe_outside_trusted_roots_is_not_the_app`, `test_unknown_image_path_fails_closed`, `test_trusted_image_paths` |
+| Global stop hotkey **Ctrl+Alt+Shift+S** latches the emergency stop from any app; it can only stop, never resume | `tools/win32.py::StopHotkey`, `api/app.py::stop_from_thread` | `test_stop_from_another_thread_cancels_task`; hotkey itself Windows only, manual |
 | Latched emergency stop, checked between input chunks; releases modifiers; timeouts trip it; resume refused while an aborted worker is alive | `killswitch.py`, `executor.py`, adapters | `test_emergency_stop_blocks_until_resume`, `test_stop_mid_action_aborts`, `test_tool_timeout_latches_stop`, `test_resume_refused_while_timed_out_worker_alive` |
 | Audit log: JSONL, rotated; only allowlisted arg keys verbatim, typed text as length, unvalidated args as key names only; titles truncated; no screenshots | `storage/audit.py` | `test_audit_log_has_no_sensitive_payload`, `test_unvalidated_args_never_audited` |
 | Screenshots in memory only (the agent never writes them), not kept in the event buffer | `registry.py`, `api/app.py` | `test_event_ring_buffer_drops_screenshots` |
@@ -61,7 +63,7 @@ Phase 1, from `docs/research/security-code-review-phase1.md` (no Critical/High):
 | L1 auth backoff ineffective | **Fixed**: per-failure delay plus limiter. |
 | L2 unauthenticated requests could flush the event buffer | **Fixed**: pre-auth errors not recorded. |
 | L3 421 for bad Host, JSON content type | **Fixed.** |
-| L4 allowlist too broad | **Partly fixed**: shells/script hosts and Temp/WindowsApps refused. **Open:** `expected_process`/`focus_window` compare the image file name, not the full path, so a same-named exe elsewhere would match. |
+| L4 allowlist too broad | **Fixed**: shells/script hosts and Temp/WindowsApps refused; `expected_process`, `focus_window` and `open_application` also require the window's full image path to be under a trusted root (unknown path fails closed). |
 | L5 redaction only on message | **Fixed**: whole line scrubbed. |
 | L6 `/v1/resume` without envelope | **Fixed**: removed; resume needs a fresh envelope. |
 
@@ -90,7 +92,8 @@ Phases 2–5, from `docs/research/security-code-review-phases2-5.md` (no Critica
 - Prompt injection: a web page or document the AI is looking at can try to steer it. Mitigations are the fence, the approval gates and the allowlists; with `JARVIS_AI_CLICK_APPROVAL=risky` the click gate is weaker.
 - Screenshots go to Google on every AI step (free tier data may be used to improve products). Do not run AI tasks with sensitive content on screen, or set `JARVIS_PLANNER_SEND_SCREENSHOT=false`.
 - The packaged `.exe` is unsigned.
-- No global stop hotkey yet: stop is via `jarvis-desktop stop`, `POST /v1/stop`, or Ctrl+C in the agent console.
+- The stop hotkey is not registered if another app already owns Ctrl+Alt+Shift+S (a warning is logged); stop then works via the phone, `jarvis-desktop stop` or Ctrl+C.
+- LocalAppData is a trusted root (per-user Chrome lives there) but is writable by the user, so a same-named exe placed under it would still match.
 - Closing the console window with X (instead of Ctrl+C) may skip cleanup; the token is rotated at next start anyway.
 
 ## Remote-control gate (from Phase 1), status
@@ -103,5 +106,5 @@ Phases 2–5, from `docs/research/security-code-review-phases2-5.md` (no Critica
 | Remote and local stop tested | Done (fake adapter) |
 | Prompt-injection tests | Done (fence and approval-gate tests) |
 | On-screen "AI is controlling" indicator | Console title only; a proper overlay is still open |
-| Secret scanning in CI | Not done (no secrets in repo; add gitleaks when CI runs) |
+| Secret scanning in CI | Done (gitleaks over full history) |
 | No open Critical/High findings | Done |
