@@ -68,6 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     p_cancel.add_argument("task_id")
     sub.add_parser("set-api-key", help="store the Gemini API key in Windows Credential Manager")
     sub.add_parser("check-gemini", help="verify the API key and configured model ids")
+    sub.add_parser("check-keyring", help="show which secret store the Gemini key would use")
     p_shot = sub.add_parser("screenshot", help="capture and save a PNG you choose")
     p_shot.add_argument("--out", required=True, type=Path)
     p_shot.add_argument("--monitor", type=int, default=0)
@@ -107,6 +108,8 @@ def main(argv: list[str] | None = None) -> int:
         return _set_api_key()
     if ns.cmd == "check-gemini":
         return _check_gemini(settings)
+    if ns.cmd == "check-keyring":
+        return _check_keyring()
 
     from jarvis_desktop.client import AgentClient
 
@@ -185,6 +188,21 @@ def _set_api_key() -> int:
         return 1
     print("Stored in the OS credential store. Restart the agent to use it.")
     return 0
+
+
+def _check_keyring() -> int:
+    """Exit 0 when a real secret store is available (Credential Manager on Windows)."""
+    try:
+        import keyring
+    except ImportError:
+        print("keyring is not installed", file=sys.stderr)
+        return 1
+    backend = keyring.get_keyring()
+    name = f"{type(backend).__module__}.{type(backend).__name__}"
+    print(name)
+    if sys.platform == "win32":
+        return 0 if "Windows" in name else 1
+    return 1 if "fail" in name.lower() else 0
 
 
 def _check_gemini(settings: Settings) -> int:
