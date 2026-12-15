@@ -7,7 +7,7 @@
 # No secrets are bundled: the Gemini key lives in Windows Credential Manager or
 # the environment, the session token is created at runtime.
 # ruff: noqa
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
 hidden = (
     collect_submodules("uvicorn")
@@ -16,10 +16,15 @@ hidden = (
     + ["keyring.backends.Windows"]
 )
 
+# keyring finds its Windows backend through package entry points, and some
+# libraries read their own version from metadata: ship that metadata.
+datas = copy_metadata("keyring") + copy_metadata("google-genai")
+
 a = Analysis(
     ["../apps/desktop/src/jarvis_desktop/main.py"],
     pathex=["../apps/desktop/src"],
     hiddenimports=hidden,
+    datas=datas,
     excludes=["tkinter", "pytest", "mypy", "ruff"],
 )
 pyz = PYZ(a.pure)
