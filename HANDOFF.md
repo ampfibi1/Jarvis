@@ -1095,3 +1095,11 @@ computer-control bot.**
 
 - Builds were green but the release step failed with 403 "Resource not accessible by integration". GitHub does not let the workflow token create a tag on a commit whose workflow files changed since the previous tag (GitHub changelog, 2023-11-02). Only `v0.1.0` existed.
 - Now: a new version on main creates a **draft** release with `JARVIS-Setup.exe` and `JARVIS-Android.apk`. The owner clicks **Publish release** on the draft, which creates the tag; that tag push refreshes the files on the published release.
+
+## 2026-12-15: v0.2.2 Tailscale detection fix (found on the user's real PC)
+
+- Real-PC report: Tailscale installed, signed in and connected, but the JARVIS window said "Tailscale is not installed yet".
+- Cause 1: `find_tailscale` read `ProgramFiles` from a plain dict copy of `os.environ`, whose names are upper-cased on Windows, so the Program Files check never ran; PATH was stale because JARVIS started before Tailscale was installed. Now: case-insensitive lookup, the Tailscale service's own path from the registry, ProgramW6432, LocalAppData and `C:\Program Files` as fallbacks.
+- Cause 2: the installer signature check passed the file path as a `powershell -Command` argument, which PowerShell does not expose as `$args`, so the check always failed. Now the path goes in by environment variable; a Windows CI test checks a real Microsoft-signed file passes and an unsigned file fails.
+- Connect now shows the specific failure reason instead of always "not installed".
+- Tests: desktop 267 passed + 1 Windows-only (runs on the Windows CI job).
