@@ -15,6 +15,7 @@ Nothing here runs anything chosen by the AI or the phone: the commands are fixed
 
 from __future__ import annotations
 
+import os
 import re
 import subprocess
 import sys
@@ -50,14 +51,22 @@ def first_url(text: str) -> str | None:
     return m.group(0).rstrip(".,)") if m else None
 
 
-def _signature_ok(path: Path) -> bool:  # pragma: no cover - Windows only
-    """Authenticode check via PowerShell (no extra dependencies)."""
+def signature_ok(path: Path, org: str = TAILSCALE_SIGNER) -> bool:
+    """Authenticode check via PowerShell (no extra dependencies).
+
+    The path goes in through an environment variable: ``powershell -Command``
+    does not pass extra arguments as ``$args``, it pastes them into the command.
+    """
     script = (
-        "$s = Get-AuthenticodeSignature -LiteralPath $args[0]; "
-        "if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match 'O=\"?Tailscale Inc') "
+        "$s = Get-AuthenticodeSignature -LiteralPath $env:JARVIS_VERIFY_PATH; "
+        "$org = [regex]::Escape($env:JARVIS_VERIFY_ORG); "
+        "if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match ('O=\"?' + $org)) "
         "{ exit 0 } else { exit 1 }"
     )
-    r = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script, str(path)])
+    env = dict(os.environ)
+    env["JARVIS_VERIFY_PATH"] = str(path)
+    env["JARVIS_VERIFY_ORG"] = org
+    r = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env)
     return r is not None and r.returncode == 0
 
 
@@ -74,7 +83,7 @@ def install_tailscale(report: Report, wait_s: float = 900) -> bool:  # pragma: n
     except OSError:
         report("Download failed. Check the internet connection and try again.")
         return False
-    if not _signature_ok(target):
+    if not signature_ok(target):
         target.unlink(missing_ok=True)
         report("The download was not signed by Tailscale, so it was deleted.")
         return False
@@ -151,10 +160,18 @@ def enable_serve(exe: Path, port: int) -> ConnectResult:
 
 
 def connect(port: int, report: Report) -> ConnectResult:
+    last: list[str] = []
+
+    def _report(text: str) -> None:
+        last.append(text)
+        report(text)
+
     exe = find_tailscale()
     if exe is None:
-        if not install_tailscale(report):
-            return ConnectResult(False, message="Tailscale is not installed yet.")
+        if not install_tailscale(_report):
+            # Keep the specific reason (download failed, bad signature, ...).
+            reason = last[-1] if last else "Tailscale is not installed yet."
+            return ConnectResult(False, message=reason)
         exe = find_tailscale()
         if exe is None:
             return ConnectResult(False, message="Tailscale is not installed yet.")

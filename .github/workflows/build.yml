@@ -114,9 +114,12 @@ jobs:
           retention-days: 30
 
   release:
-    # Publishes a GitHub Release when main carries a version that has no
-    # release yet (version comes from apps/desktop/src/jarvis_desktop/__init__.py),
-    # or when a v* tag is pushed. Bump the version to publish a new release.
+    # Main carrying a new version (apps/desktop/src/jarvis_desktop/__init__.py)
+    # creates a DRAFT release with both files. GitHub refuses to let the
+    # workflow token create the tag itself when workflow files changed since
+    # the previous tag, so a person clicks "Publish release" on the draft,
+    # which creates the tag. That tag push re-runs this job and refreshes the
+    # files on the now-published release.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: [windows, android]
     runs-on: ubuntu-latest
@@ -128,15 +131,22 @@ jobs:
           fetch-depth: 0
       - name: Version
         id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           ver=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' apps/desktop/src/jarvis_desktop/__init__.py)
           [ -n "$ver" ] || { echo "could not read __version__"; exit 1; }
           echo "tag=v$ver" >> "$GITHUB_OUTPUT"
-          if git rev-parse -q --verify "refs/tags/v$ver" >/dev/null && [ "${GITHUB_REF}" != "refs/tags/v$ver" ]; then
+          if [ "${GITHUB_REF}" = "refs/tags/v$ver" ]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "draft=false" >> "$GITHUB_OUTPUT"
+          elif git rev-parse -q --verify "refs/tags/v$ver" >/dev/null \
+               || gh release view "v$ver" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
-            echo "v$ver already released; bump __version__ to publish again"
+            echo "v$ver already has a release or draft; bump __version__ for a new one"
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
+            echo "draft=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/download-artifact@v4
         if: steps.v.outputs.publish == 'true'
@@ -148,6 +158,7 @@ jobs:
         with:
           tag_name: ${{ steps.v.outputs.tag }}
           target_commitish: ${{ github.sha }}
+          draft: ${{ steps.v.outputs.draft == 'true' }}
           name: JARVIS ${{ steps.v.outputs.tag }}
           files: |
             out/JARVIS-Setup.exe

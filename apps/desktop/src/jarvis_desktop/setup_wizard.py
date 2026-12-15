@@ -14,7 +14,7 @@ import shutil
 import subprocess
 import sys
 from collections.abc import Callable
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from jarvis_desktop.config import (
     ConfigError,
@@ -36,25 +36,91 @@ def parse_tailscale_name(status_json: str) -> str | None:
         return None
 
 
-def find_tailscale(env: dict[str, str] | None = None) -> Path | None:
-    env = dict(os.environ) if env is None else env
-    found = shutil.which("tailscale")
-    if found:
-        return Path(found)
-    for var in ("ProgramFiles", "ProgramFiles(x86)"):
-        base = env.get(var)
-        if base:
-            candidate = Path(base) / "Tailscale" / "tailscale.exe"
-            if candidate.is_file():
-                return candidate
+def _env_get(env: dict[str, str], name: str) -> str | None:
+    # Windows env names are case-insensitive, but a plain dict copy of
+    # os.environ holds them upper-cased ("PROGRAMFILES"), so match either way.
+    want = name.upper()
+    for key, value in env.items():
+        if key.upper() == want and value:
+            return value
     return None
 
 
-def _run(argv: list[str]) -> subprocess.CompletedProcess[str] | None:
+def _service_dir() -> Path | None:  # pragma: no cover - Windows only
+    """Folder of the installed Tailscale service (tailscaled.exe), from the registry."""
+    if sys.platform != "win32":
+        return None
+    import winreg
+
     try:
-        # Fixed argv, no shell. Only ever runs the Tailscale CLI.
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Services\Tailscale"
+        ) as key:
+            image, _ = winreg.QueryValueEx(key, "ImagePath")
+    except OSError:
+        return None
+    return tailscale_dir_from_image_path(str(image))
+
+
+def tailscale_dir_from_image_path(image: str) -> Path | None:
+    """``"C:\\Program Files\\Tailscale\\tailscaled.exe" args`` -> its folder."""
+    image = image.strip()
+    if image.startswith('"'):
+        exe = image[1:].split('"', 1)[0]
+    else:
+        lower = image.lower()
+        idx = lower.find(".exe")
+        exe = image[: idx + 4] if idx >= 0 else image
+    if not exe.lower().endswith("tailscaled.exe"):
+        return None
+    return Path(str(PureWindowsPath(exe).parent))
+
+
+def tailscale_candidates(env: dict[str, str]) -> list[Path]:
+    dirs: list[Path] = []
+    for var in ("ProgramFiles", "ProgramW6432", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = _env_get(env, var)
+        if base:
+            dirs.append(Path(base) / "Tailscale")
+    drive = _env_get(env, "SystemDrive") or "C:"
+    dirs.append(Path(drive + "\\") / "Program Files" / "Tailscale")
+    out: list[Path] = []
+    for d in dirs:
+        exe = d / "tailscale.exe"
+        if exe not in out:
+            out.append(exe)
+    return out
+
+
+def find_tailscale(env: dict[str, str] | None = None) -> Path | None:
+    env = dict(os.environ) if env is None else env
+    # PATH first, but it is stale if Tailscale was installed after JARVIS started.
+    found = shutil.which("tailscale", path=_env_get(env, "PATH"))
+    if found:
+        return Path(found)
+    candidates = tailscale_candidates(env)
+    service = _service_dir()
+    if service is not None:
+        candidates.insert(0, service / "tailscale.exe")
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _run(
+    argv: list[str], env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str] | None:
+    try:
+        # Fixed argv, no shell: the Tailscale CLI, or the fixed signature check.
         return subprocess.run(  # noqa: S603
-            argv, capture_output=True, text=True, timeout=15, check=False
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+            env=env,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except subprocess.TimeoutExpired as e:
         # e.g. Serve waits for you to enable it in the admin console and prints
