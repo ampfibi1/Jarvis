@@ -1103,3 +1103,7 @@ computer-control bot.**
 - Cause 2: the installer signature check passed the file path as a `powershell -Command` argument, which PowerShell does not expose as `$args`, so the check always failed. Now the path goes in by environment variable; a Windows CI test checks a real Microsoft-signed file passes and an unsigned file fails.
 - Connect now shows the specific failure reason instead of always "not installed".
 - Tests: desktop 267 passed + 1 Windows-only (runs on the Windows CI job).
+
+## 2026-12-15: v0.2.3 installer signature check fix
+
+- The v0.2.2 signature check still failed on the Windows CI runner even for a Microsoft-signed file. PowerShell now only prints the status and signer subject; Python checks status `Valid` and the exact `O=` organisation. Unit tests cover the matching; a Windows CI test runs it on a real signed file.

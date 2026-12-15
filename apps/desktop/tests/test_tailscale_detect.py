@@ -57,14 +57,34 @@ def test_service_image_path(image: str, folder: str | None) -> None:
     assert (str(PureWindowsPath(got)) if got else None) == folder
 
 
+@pytest.mark.parametrize(
+    ("output", "org", "ok"),
+    [
+        ("Valid\nCN=Tailscale Inc., O=Tailscale Inc., L=Toronto, C=CA\n", "Tailscale Inc.", True),
+        ('Valid\r\nCN=x, O="Tailscale Inc.", C=CA\r\n', "Tailscale Inc.", True),
+        ("NotSigned\n\n", "Tailscale Inc.", False),
+        ("HashMismatch\nCN=Tailscale Inc., O=Tailscale Inc.\n", "Tailscale Inc.", False),
+        ("Valid\nCN=Evil, O=Tailscale Inc. Fake, C=US\n", "Tailscale Inc.", False),
+        ("Valid\nCN=Tailscale Inc., O=Evil Corp\n", "Tailscale Inc.", False),
+        ("", "Tailscale Inc.", False),
+    ],
+)
+def test_signature_verdict(output: str, org: str, ok: bool) -> None:
+    from jarvis_desktop.connect import signature_verdict
+
+    assert signature_verdict(output, org) is ok
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="Authenticode is Windows only")
 def test_signature_check_really_runs(tmp_path: Path) -> None:
-    from jarvis_desktop.connect import signature_ok
+    from jarvis_desktop.connect import read_signature, signature_verdict
 
     system_root = os.environ.get("SYSTEMROOT", r"C:\Windows")
     signed = Path(system_root) / "explorer.exe"
-    assert signature_ok(signed, org="Microsoft Corporation")
-    assert not signature_ok(signed)  # not signed by Tailscale
+    out = read_signature(signed)
+    assert out.splitlines()[0].strip() == "Valid", out
+    assert signature_verdict(out, "Microsoft Corporation"), out
+    assert not signature_verdict(out), out  # not signed by Tailscale
     unsigned = tmp_path / "x.exe"
     unsigned.write_bytes(b"MZ")
-    assert not signature_ok(unsigned, org="Microsoft Corporation")
+    assert not signature_verdict(read_signature(unsigned), "Microsoft Corporation")

@@ -31,7 +31,7 @@ from pathlib import Path
 from jarvis_desktop.setup_wizard import _run, detect_tailscale_name, find_tailscale
 
 INSTALLER_URL = "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe"
-TAILSCALE_SIGNER = "Tailscale Inc."
+TAILSCALE_SIGNER = "Tailscale Inc."  # O= of the signing certificate
 PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
 _URL_RE = re.compile(r"https://[^\s\"'<>]+")
 
@@ -51,23 +51,34 @@ def first_url(text: str) -> str | None:
     return m.group(0).rstrip(".,)") if m else None
 
 
-def signature_ok(path: Path, org: str = TAILSCALE_SIGNER) -> bool:
-    """Authenticode check via PowerShell (no extra dependencies).
+def signature_verdict(output: str, org: str = TAILSCALE_SIGNER) -> bool:
+    """Read ``<status>\\n<signer subject>`` from :func:`read_signature`."""
+    lines = [ln.strip() for ln in (output or "").splitlines() if ln.strip()]
+    if len(lines) < 2 or lines[0] != "Valid":
+        return False
+    m = re.search(r'(?:^|,\s*)O="?([^",]+)', lines[1])
+    return m is not None and m.group(1).strip() == org.strip()
+
+
+def read_signature(path: Path) -> str:  # pragma: no cover - Windows only
+    """Authenticode status and signer via PowerShell (no extra dependencies).
 
     The path goes in through an environment variable: ``powershell -Command``
     does not pass extra arguments as ``$args``, it pastes them into the command.
     """
     script = (
         "$s = Get-AuthenticodeSignature -LiteralPath $env:JARVIS_VERIFY_PATH; "
-        "$org = [regex]::Escape($env:JARVIS_VERIFY_ORG); "
-        "if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match ('O=\"?' + $org)) "
-        "{ exit 0 } else { exit 1 }"
+        "Write-Output ([string]$s.Status); "
+        "Write-Output ([string]$s.SignerCertificate.Subject)"
     )
     env = dict(os.environ)
     env["JARVIS_VERIFY_PATH"] = str(path)
-    env["JARVIS_VERIFY_ORG"] = org
     r = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env)
-    return r is not None and r.returncode == 0
+    return "" if r is None else (r.stdout or "")
+
+
+def signature_ok(path: Path, org: str = TAILSCALE_SIGNER) -> bool:  # pragma: no cover
+    return signature_verdict(read_signature(path), org)
 
 
 def install_tailscale(report: Report, wait_s: float = 900) -> bool:  # pragma: no cover
