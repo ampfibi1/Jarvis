@@ -72,9 +72,17 @@ def read_signature(path: Path) -> str:  # pragma: no cover - Windows only
         "Write-Output ([string]$s.SignerCertificate.Subject)"
     )
     env = dict(os.environ)
+    # A PSModulePath inherited from PowerShell 7 stops Windows PowerShell 5.1
+    # loading its own Security module, and then the check returns nothing.
+    for key in [k for k in env if k.upper() == "PSMODULEPATH"]:
+        del env[key]
     env["JARVIS_VERIFY_PATH"] = str(path)
-    r = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env)
-    return "" if r is None else (r.stdout or "")
+    root = next((v for k, v in env.items() if k.upper() == "SYSTEMROOT"), r"C:\Windows")
+    ps = Path(root) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
+    r = _run([str(ps), "-NoProfile", "-NonInteractive", "-Command", script], env=env)
+    if r is None:
+        return ""
+    return (r.stdout or "") + ("\n" + r.stderr if r.stderr else "")
 
 
 def signature_ok(path: Path, org: str = TAILSCALE_SIGNER) -> bool:  # pragma: no cover
