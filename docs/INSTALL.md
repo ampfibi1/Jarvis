@@ -24,11 +24,12 @@ Keep the JARVIS window open (minimizing is fine). Closing it stops JARVIS.
 
 ## On the phone
 
-1. Install **Tailscale** from the Play Store, open it, and sign in with the **same account** as the PC. Leave it Connected.
-2. Download **JARVIS-Android.apk** from the releases page and open it. Allow *Install unknown apps* if asked; if Play Protect warns, tap **More details → Install anyway**.
-3. Open JARVIS → **Scan QR code** → point at the QR code on the PC → **Pair**.
+1. Download **JARVIS-Android.apk** from the releases page and open it. Allow *Install unknown apps* if asked; if Play Protect warns, tap **More details → Install anyway**.
+2. Open JARVIS. It walks you through two steps:
+   - **Step 1, Tailscale:** tap **Install or open Tailscale**, install it, sign in with the **same account** as the PC, and turn it on until it says Connected. Come back and tap **Done**.
+   - **Step 2:** tap **Scan QR code**, point at the QR code on the PC, check it says **✓ PC found**, and tap **Pair**.
 
-Done. The phone shows **Online**.
+Done. The phone shows **Online**. If it says it can't reach the PC, it shows a button to open Tailscale and a **Check again** button.
 
 ## Using it
 
