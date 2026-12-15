@@ -79,3 +79,49 @@ def test_default_data_dir_posix(monkeypatch) -> None:
 
     monkeypatch.setattr(config.sys, "platform", "linux")
     assert config.default_data_dir({"XDG_STATE_HOME": "/s"}) == Path("/s/jarvis")
+
+
+def test_settings_file_is_read_and_env_wins(tmp_path) -> None:
+    from jarvis_desktop.config import SETTINGS_FILE_NAME, write_setting
+
+    write_setting(tmp_path, "JARVIS_PUBLIC_HOSTNAMES", "pc.tail1234.ts.net")
+    write_setting(tmp_path, "JARVIS_MAX_TASK_STEPS", "10")
+    write_setting(tmp_path, "JARVIS_MAX_TASK_STEPS", "12")  # replaces, not duplicates
+    text = (tmp_path / SETTINGS_FILE_NAME).read_text()
+    assert text.count("JARVIS_MAX_TASK_STEPS") == 1
+    s = Settings.from_env({"JARVIS_DATA_DIR": str(tmp_path)})
+    assert s.public_hostnames == ("pc.tail1234.ts.net",) and s.max_task_steps == 12
+    s = Settings.from_env({"JARVIS_DATA_DIR": str(tmp_path), "JARVIS_MAX_TASK_STEPS": "7"})
+    assert s.max_task_steps == 7
+
+
+@pytest.mark.parametrize(
+    "line",
+    ["GEMINI_API_KEY=abc", "JARVIS_DATA_DIR=C:/x", "JARVIS_ALLOW_SHELL=true", "nonsense"],
+)
+def test_settings_file_rejects_secrets_and_unknown_keys(tmp_path, line) -> None:
+    from jarvis_desktop.config import SETTINGS_FILE_NAME
+
+    (tmp_path / SETTINGS_FILE_NAME).write_text(f"# comment\n{line}\n")
+    with pytest.raises(ConfigError):
+        Settings.from_env({"JARVIS_DATA_DIR": str(tmp_path)})
+
+
+def test_settings_file_cannot_widen_the_bind(tmp_path) -> None:
+    from jarvis_desktop.config import write_setting
+
+    with pytest.raises(ConfigError):
+        write_setting(tmp_path, "JARVIS_BIND_HOST", "0.0.0.0")
+    with pytest.raises(ConfigError):
+        write_setting(tmp_path, "JARVIS_PUBLIC_HOSTNAMES", "a\nJARVIS_PORT=1")
+
+
+def test_parse_tailscale_name() -> None:
+    from jarvis_desktop.setup_wizard import parse_tailscale_name
+
+    ok = '{"Self": {"DNSName": "My-PC.tail1234.ts.net."}}'
+    assert parse_tailscale_name(ok) == "my-pc.tail1234.ts.net"
+    assert parse_tailscale_name('{"Self": {"DNSName": "evil.example.com."}}') is None
+    assert parse_tailscale_name('{"Self": {}}') is None
+    assert parse_tailscale_name("not json") is None
+    assert parse_tailscale_name('{"Self": {"DNSName": "bad name.ts.net"}}') is None

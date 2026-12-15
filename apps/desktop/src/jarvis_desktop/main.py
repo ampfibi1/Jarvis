@@ -175,8 +175,12 @@ def _print(status: int, body: Any) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="jarvis-desktop")
-    sub = parser.add_subparsers(dest="cmd", required=True)
+    parser = argparse.ArgumentParser(
+        prog="jarvis-desktop",
+        description="With no command (e.g. double-clicked): first-run setup, then serve.",
+    )
+    sub = parser.add_subparsers(dest="cmd")
+    sub.add_parser("setup", help="Gemini key, Tailscale name, Tailscale Serve (interactive)")
     p_serve = sub.add_parser("serve", help="run the local agent")
     p_serve.add_argument("--fake", action="store_true", help="use the in-memory fake desktop")
     sub.add_parser("status")
@@ -217,9 +221,25 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     configure_logging(settings.log_level)
 
-    if ns.cmd == "serve":
+    if ns.cmd in (None, "setup"):
+        from jarvis_desktop.security.secrets import get_api_key
+        from jarvis_desktop.setup_wizard import run_setup
+
         try:
-            return serve(settings, ns.fake)
+            if ns.cmd == "setup" or not get_api_key() or not settings.public_hostnames:
+                settings = run_setup(settings, force=ns.cmd == "setup")
+        except ConfigError as e:
+            print(f"config error: {e}", file=sys.stderr)
+            return 2
+        except (EOFError, KeyboardInterrupt):
+            print("\nsetup cancelled", file=sys.stderr)
+            return 1
+        if ns.cmd == "setup":
+            return 0
+
+    if ns.cmd in (None, "serve"):
+        try:
+            return serve(settings, getattr(ns, "fake", False))
         except ConfigError as e:
             print(f"config error: {e}", file=sys.stderr)
             return 2
@@ -259,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
         if settings.public_hostnames:
             print(f"PC address for the phone: https://{settings.public_hostnames[0]}")
         else:
-            print("Set JARVIS_PUBLIC_HOSTNAMES to your Tailscale name; see docs/REMOTE_ACCESS.md")
+            print("No Tailscale name yet: run 'jarvis-desktop setup' (see INSTALL.md)")
         return 0
     if ns.cmd == "devices":
         if ns.action == "revoke":

@@ -25,6 +25,61 @@ def default_data_dir(env: Mapping[str, str]) -> Path:
     return Path(base) / "jarvis"
 
 
+SETTINGS_FILE_NAME = "settings.env"
+# Keys the settings file may set. Never secrets: the Gemini key lives in
+# Windows Credential Manager; the data dir cannot point at itself.
+FILE_KEYS = frozenset(
+    {
+        "JARVIS_PUBLIC_HOSTNAMES",
+        "JARVIS_PORT",
+        "JARVIS_LOG_LEVEL",
+        "JARVIS_APPS_FILE",
+        "JARVIS_SCREENSHOT_MAX_WIDTH",
+        "JARVIS_TOOL_TIMEOUT_S",
+        "JARVIS_AUDIT_VERBOSE",
+        "GEMINI_TEXT_MODEL",
+        "GEMINI_TRANSCRIBE_MODEL",
+        "JARVIS_PLANNER_SEND_SCREENSHOT",
+        "JARVIS_MAX_TASK_STEPS",
+        "JARVIS_APPROVAL_TIMEOUT_S",
+        "JARVIS_AI_CLICK_APPROVAL",
+        "JARVIS_AI_URL_ALLOWLIST",
+    }
+)
+
+
+def read_settings_file(path: Path) -> dict[str, str]:
+    """Parse KEY=VALUE lines (``#`` comments). Unknown keys are an error."""
+    if not path.is_file():
+        return {}
+    values: dict[str, str] = {}
+    for n, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, sep, value = line.partition("=")
+        key = key.strip()
+        if not sep or key not in FILE_KEYS:
+            raise ConfigError(f"{path.name} line {n}: unsupported setting {key!r}")
+        values[key] = value.strip().strip('"')
+    return values
+
+
+def write_setting(data_dir: Path, key: str, value: str) -> Path:
+    """Set one key in the settings file, keeping the other lines."""
+    if key not in FILE_KEYS:
+        raise ConfigError(f"unsupported setting {key!r}")
+    if "\n" in value or "\r" in value:
+        raise ConfigError("setting values must be one line")
+    path = data_dir / SETTINGS_FILE_NAME
+    data_dir.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
+    out = [ln for ln in lines if ln.partition("=")[0].strip() != key]
+    out.append(f"{key}={value}")
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    return path
+
+
 def validate_bind_host(host: str) -> str:
     """Return the host if it is a literal loopback IP, else raise ConfigError.
 
@@ -133,11 +188,16 @@ class Settings:
         return self.data_dir / "logs" / "audit.jsonl"
 
     @classmethod
-    def from_env(cls, env: Mapping[str, str] | None = None) -> Settings:
+    def from_env(
+        cls, env: Mapping[str, str] | None = None, *, settings_file: bool = True
+    ) -> Settings:
+        """Settings from <data dir>/settings.env, overridden by environment variables."""
         env = os.environ if env is None else env
         data_dir = (
             Path(env["JARVIS_DATA_DIR"]) if env.get("JARVIS_DATA_DIR") else default_data_dir(env)
         )
+        if settings_file:
+            env = {**read_settings_file(data_dir / SETTINGS_FILE_NAME), **env}
         apps_file_raw = env.get("JARVIS_APPS_FILE")
         apps_file = Path(apps_file_raw) if apps_file_raw else data_dir / "apps.toml"
         level = env.get("JARVIS_LOG_LEVEL", "INFO").upper()
