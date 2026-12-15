@@ -1107,3 +1107,10 @@ computer-control bot.**
 ## 2026-12-15: v0.2.3 installer signature check fix
 
 - The v0.2.2 signature check still failed on the Windows CI runner even for a Microsoft-signed file. PowerShell now only prints the status and signer subject; Python checks status `Valid` and the exact `O=` organisation. Unit tests cover the matching; a Windows CI test runs it on a real signed file.
+
+## 2026-12-15: v0.2.4 phone access check and redesigned PC window
+
+- Real-PC diagnosis: Tailscale 1.106.6 installed, signed in, HTTPS certificates on, Android phone online in the tailnet, but `tailscale serve status` was empty. The window still showed "✓ Phone address" and told the user to pair, because it treated "knows the Tailscale name" as "connected". A phone could never reach the PC.
+- Now the window reads `tailscale serve status --json` and calls phone access ready only when HTTPS on 443 really proxies to JARVIS's loopback port. Connect checks Serve again after `tailscale serve --bg` instead of trusting the exit code, and shows Tailscale's own message when it fails. The hostname is saved only after Serve is confirmed.
+- PC window redesigned: step cards with done badges, live status pill, one "next step" banner, Copy address, the QR code in its own dialog that closes itself when a phone pairs, text that wraps, DPI-aware sizes.
+- Tests no longer find the real Tailscale install on a developer PC. Desktop 283 passed (12 new Serve tests); mobile tsc clean, 104 passed.

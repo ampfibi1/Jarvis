@@ -27,7 +27,13 @@ def test_candidates_include_default_without_env() -> None:
     assert got == [r"C:\Program Files\Tailscale\tailscale.exe"]
 
 
-def test_find_tailscale_in_program_files_with_stale_path(tmp_path: Path) -> None:
+@pytest.fixture
+def no_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Ignore a real Tailscale service on the machine running the tests."""
+    monkeypatch.setattr("jarvis_desktop.setup_wizard._service_dir", lambda: None)
+
+
+def test_find_tailscale_in_program_files_with_stale_path(tmp_path: Path, no_service: None) -> None:
     exe = tmp_path / "Tailscale" / "tailscale.exe"
     exe.parent.mkdir()
     exe.write_bytes(b"")
@@ -35,10 +41,8 @@ def test_find_tailscale_in_program_files_with_stale_path(tmp_path: Path) -> None
     assert find_tailscale(env) == exe
 
 
-def test_find_tailscale_none(tmp_path: Path) -> None:
+def test_find_tailscale_none(tmp_path: Path, no_service: None) -> None:
     env = {"PROGRAMFILES": str(tmp_path), "PATH": str(tmp_path), "SystemDrive": str(tmp_path)}
-    if sys.platform == "win32":
-        pytest.skip("a real Tailscale install on the runner could be found")
     assert find_tailscale(env) is None
 
 

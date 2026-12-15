@@ -140,6 +140,39 @@ def detect_tailscale_name(exe: Path) -> str | None:
     return parse_tailscale_name(result.stdout)
 
 
+def serve_forwards_to(serve_json: str, port: int) -> bool:
+    """True if ``tailscale serve status --json`` proxies HTTPS to JARVIS's loopback port.
+
+    ``{}`` means Serve is off. A working setup looks like
+    ``{"Web": {"pc.tail1.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8765"}}}}}``.
+    """
+    try:
+        data = json.loads(serve_json or "{}")
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    web = data.get("Web") or {}
+    if not isinstance(web, dict):
+        return False
+    wanted = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", f"127.0.0.1:{port}"}
+    for host_port, cfg in web.items():
+        if not str(host_port).endswith(":443") or not isinstance(cfg, dict):
+            continue
+        handlers = cfg.get("Handlers") or {}
+        root = handlers.get("/") if isinstance(handlers, dict) else None
+        if isinstance(root, dict) and str(root.get("Proxy", "")).rstrip("/") in wanted:
+            return True
+    return False
+
+
+def serve_is_on(exe: Path, port: int) -> bool:
+    result = _run([str(exe), "serve", "status", "--json"])
+    if result is None or result.returncode != 0:
+        return False
+    return serve_forwards_to(result.stdout, port)
+
+
 def _yes(answer: str) -> bool:
     return answer.strip().lower() in {"y", "yes", "ha", "haan", "হ্যাঁ"}
 

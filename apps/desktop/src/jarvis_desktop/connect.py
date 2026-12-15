@@ -28,7 +28,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from jarvis_desktop.setup_wizard import _run, detect_tailscale_name, find_tailscale
+from jarvis_desktop.setup_wizard import (
+    _run,
+    detect_tailscale_name,
+    find_tailscale,
+    serve_is_on,
+)
 
 INSTALLER_URL = "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe"
 TAILSCALE_SIGNER = "Tailscale Inc."  # O= of the signing certificate
@@ -163,19 +168,57 @@ def ensure_signed_in(exe: Path, report: Report, wait_s: float = 600) -> str | No
             proc.terminate()
 
 
+def tailscale_message(output: str, limit: int = 300) -> str:
+    """Tailscale's own words, one line, trimmed, for showing in the window."""
+    text = " ".join((output or "").split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def enable_serve(exe: Path, port: int) -> ConnectResult:
-    r = _run([str(exe), "serve", "--bg", f"http://127.0.0.1:{port}"])
-    if r is not None and r.returncode == 0:
+    if serve_is_on(exe, port):
         return ConnectResult(True)
+    r = _run([str(exe), "serve", "--bg", f"http://127.0.0.1:{port}"])
     out = "" if r is None else (r.stdout or "") + (r.stderr or "")
+    # Trust what Tailscale reports afterwards, not only the exit code.
+    if serve_is_on(exe, port):
+        return ConnectResult(True)
     link = first_url(out)
+    if link:
+        return ConnectResult(
+            False,
+            message="Tailscale needs one more click: approve HTTPS on the page that opened, "
+            "then press Connect again.",
+            link=link,
+        )
+    if "access denied" in out.lower() or "permission" in out.lower():
+        return ConnectResult(
+            False,
+            message="Tailscale refused the change from this Windows account. Open the "
+            "Tailscale icon in the taskbar, make sure you are signed in on this PC, then "
+            "press Connect again.",
+        )
+    detail = tailscale_message(out)
     return ConnectResult(
         False,
-        message="Tailscale needs one more click: open the page, approve, then press Connect again."
-        if link
-        else "Could not turn on Tailscale Serve.",
-        link=link,
+        message="Could not turn on Tailscale Serve."
+        + (f" Tailscale said: {detail}" if detail else " Press Connect to try again."),
     )
+
+
+@dataclass
+class RemoteStatus:
+    installed: bool
+    hostname: str | None
+    serving: bool
+
+
+def remote_status(port: int) -> RemoteStatus:
+    """Read-only check used by the window: can the phone reach this PC right now?"""
+    exe = find_tailscale()
+    if exe is None:
+        return RemoteStatus(False, None, False)
+    name = detect_tailscale_name(exe)
+    return RemoteStatus(True, name, bool(name) and serve_is_on(exe, port))
 
 
 def connect(port: int, report: Report) -> ConnectResult:
