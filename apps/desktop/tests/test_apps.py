@@ -121,3 +121,19 @@ def test_temp_folder_is_not_an_allowed_location(tmp_path: Path) -> None:
 def test_example_allowlist_file_is_valid() -> None:
     example = Path(__file__).resolve().parents[3] / "docs" / "examples" / "apps.example.toml"
     assert set(load_apps(example)) == {"notepad", "edge"}
+
+
+def test_trusted_image_paths(fake_windows_env, tmp_path) -> None:
+    lad = tmp_path / "Local"
+    env = {**fake_windows_env, "LOCALAPPDATA": str(lad)}
+    r = AppResolver(DEFAULT_APPS, env=env)
+    pf = fake_windows_env["ProgramFiles"]
+    assert r.is_trusted_image(f"{pf}/Microsoft/Edge/Application/msedge.exe")
+    assert r.is_trusted_image(f"{pf}/WindowsApps/Microsoft.WindowsNotepad_1/Notepad/Notepad.exe")
+    assert not r.is_trusted_image(str(tmp_path / "Downloads" / "notepad.exe"))
+    assert not r.is_trusted_image(str(lad / "Temp" / "notepad.exe"))
+    assert not r.is_trusted_image(str(lad / "Microsoft" / "WindowsApps" / "notepad.exe"))
+    assert not r.is_trusted_image(f"{pf}/x/cmd.exe")
+    assert not r.is_trusted_image(None)
+    assert not r.is_trusted_image("")
+    assert not r.is_trusted_image("relative/notepad.exe")

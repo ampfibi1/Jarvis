@@ -40,8 +40,8 @@ def kill() -> KillSwitch:
 
 
 @pytest.fixture
-def adapter(kill: KillSwitch) -> FakeDesktopAdapter:
-    a = FakeDesktopAdapter(abort=kill.event)
+def adapter(kill: KillSwitch, fake_windows_env: dict[str, str]) -> FakeDesktopAdapter:
+    a = FakeDesktopAdapter(abort=kill.event, image_root=fake_windows_env["ProgramFiles"])
     a.launch_creates = {"notepad.exe": "notepad.exe", "msedge.exe": "msedge.exe"}
     return a
 

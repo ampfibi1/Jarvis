@@ -65,6 +65,7 @@ class ToolSpec:
 def window_dict(w: WindowInfo) -> dict[str, Any]:
     d = asdict(w)
     d["rect"] = asdict(w.rect)
+    d.pop("image_path", None)
     return d
 
 
@@ -85,7 +86,11 @@ def _check_input_target(ctx: ToolContext, args: InputTargetArgs) -> None:
         # No foreground window (focus change in progress, secure desktop, lock
         # screen): we cannot tell where input would land, so refuse.
         raise ToolError(ErrorCode.FOCUS_MISMATCH, "no foreground window to receive input")
-    if args.expected_process is not None and (win.process_name != args.expected_process.lower()):
+    if args.expected_process is not None and (
+        win.process_name != args.expected_process.lower()
+        or not ctx.apps.is_trusted_image(win.image_path)
+    ):
+        # Name alone is not enough: a same-named exe in Downloads would match.
         raise ToolError(ErrorCode.FOCUS_MISMATCH, "foreground window is not the expected process")
     if win.is_elevated is not False:
         # Windows (UIPI) silently drops input to elevated windows; refuse up
@@ -129,8 +134,18 @@ def list_open_windows(ctx: ToolContext, args: NoArgs) -> dict[str, Any]:
     return {"windows": [window_dict(w) for w in ctx.adapter.list_windows()]}
 
 
+def _app_windows(ctx: ToolContext, process_name: str) -> list[WindowInfo]:
+    """Windows of an allowlisted app: same image name AND a trusted image path."""
+    return [
+        w
+        for w in ctx.adapter.list_windows()
+        if w.process_name == process_name and ctx.apps.is_trusted_image(w.image_path)
+    ]
+
+
 def _find_app_window(ctx: ToolContext, process_name: str) -> WindowInfo | None:
-    return next((w for w in ctx.adapter.list_windows() if w.process_name == process_name), None)
+    wins = _app_windows(ctx, process_name)
+    return wins[0] if wins else None
 
 
 def _focus(ctx: ToolContext, win: WindowInfo) -> dict[str, Any]:
@@ -155,12 +170,12 @@ def open_application(ctx: ToolContext, args: AppArgs) -> dict[str, Any]:
         exe = ctx.apps.resolve_executable(args.app)
     except AppNotFoundError:
         raise ToolError(ErrorCode.APP_NOT_FOUND, "allowlisted app is not installed") from None
-    before = {w.hwnd for w in ctx.adapter.list_windows() if w.process_name == entry.process_name}
+    before = {w.hwnd for w in _app_windows(ctx, entry.process_name)}
     pid = ctx.adapter.launch(exe)
     deadline = time.monotonic() + ctx.launch_wait_s
     while True:
         _check_abort(ctx)
-        wins = [w for w in ctx.adapter.list_windows() if w.process_name == entry.process_name]
+        wins = _app_windows(ctx, entry.process_name)
         new = [w for w in wins if w.hwnd not in before]
         target = new[0] if new else (wins[0] if wins else None)
         if target is not None:

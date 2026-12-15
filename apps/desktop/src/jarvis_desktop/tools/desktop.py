@@ -46,6 +46,10 @@ class WindowInfo:
     # True/False when known; None when the agent could not query the process
     # token (treated as "possibly elevated" by the executor).
     is_elevated: bool | None
+    # Full image path of the owning process, or None if it could not be read.
+    # Used to tell an allowlisted app from a same-named exe elsewhere. Never sent
+    # to clients or the model (it can contain the Windows user name).
+    image_path: str | None = None
 
 
 @dataclass(frozen=True)

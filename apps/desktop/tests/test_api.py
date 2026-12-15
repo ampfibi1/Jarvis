@@ -254,6 +254,35 @@ def test_expected_process_mismatch(invoke, adapter) -> None:
     assert not [c for c in adapter.calls if c[0] == "type_text"]
 
 
+def test_same_named_exe_outside_trusted_roots_is_not_the_app(
+    invoke, adapter, tmp_path
+) -> None:
+    # A "notepad.exe" dropped in Downloads must not count as the allowlisted
+    # Notepad: not for expected_process, focus_window or open_application.
+    fake = str(tmp_path / "Users" / "me" / "Downloads" / "notepad.exe")
+    w = adapter.add_window("notepad.exe", image_path=fake)
+    adapter.foreground = w.hwnd
+    r = invoke("keyboard_type", {"text": "hi", "expected_process": "notepad.exe"})
+    assert code(r) == "FOCUS_MISMATCH"
+    assert code(invoke("focus_window", {"app": "notepad"})) == "TOOL_FAILED"
+    assert not [c for c in adapter.calls if c[0] == "type_text"]
+
+
+def test_unknown_image_path_fails_closed(invoke, adapter) -> None:
+    adapter.image_root = None
+    w = adapter.add_window("notepad.exe")
+    adapter.foreground = w.hwnd
+    r = invoke("keyboard_type", {"text": "hi", "expected_process": "notepad.exe"})
+    assert code(r) == "FOCUS_MISMATCH"
+
+
+def test_image_path_is_never_returned(invoke, adapter) -> None:
+    _focus_notepad(adapter)
+    body = invoke("list_open_windows").json()
+    assert "image_path" not in json.dumps(body)
+    assert "FakeApps" not in json.dumps(body)
+
+
 def test_elevated_or_unknown_target_refused(invoke, adapter) -> None:
     _focus_notepad(adapter, elevated=True)
     assert code(invoke("keyboard_type", {"text": "hi"})) == "TARGET_ELEVATED"

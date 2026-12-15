@@ -199,6 +199,22 @@ class AppResolver:
                     dirs.append((Path(v) / sub.replace("\\", os.sep)).resolve())
         return dirs
 
+    def is_trusted_image(self, image_path: str | None) -> bool:
+        """True if a running process image lives where allowlisted apps may live.
+
+        Same rule as for launching: under an allowed root (Program Files,
+        Windows, LocalAppData), not in Temp/WindowsApps stubs, not a shell.
+        Unknown paths fail closed.
+        """
+        if not image_path or not _is_absolute(image_path):
+            return False
+        real = Path(image_path.replace("\\", os.sep)).resolve()
+        if real.name.lower() in BLOCKED_EXECUTABLES:
+            return False
+        if not any(real.is_relative_to(root) for root in self._allowed_roots()):
+            return False
+        return not any(real.is_relative_to(b) for b in self._blocked_dirs())
+
     def resolve_executable(self, app_id: str) -> Path:
         entry = self.entry(app_id)
         roots = self._allowed_roots()

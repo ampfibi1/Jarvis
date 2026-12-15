@@ -228,17 +228,19 @@ def is_process_elevated() -> bool:  # pragma: no cover - Windows only
     return bool(ctypes.windll.shell32.IsUserAnAdmin())
 
 
-def _process_info(pid: int) -> tuple[str, bool | None]:  # pragma: no cover
-    """Return (lower-case image basename, elevated?) for a pid."""
+def _process_info(pid: int) -> tuple[str, bool | None, str | None]:  # pragma: no cover
+    """Return (lower-case image basename, elevated?, full image path) for a pid."""
     handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
     if not handle:
-        return "", None
+        return "", None, None
     try:
         size = wintypes.DWORD(1024)
         buf = ctypes.create_unicode_buffer(size.value)
         name = ""
+        image_path: str | None = None
         if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
-            name = Path(buf.value).name.lower()
+            image_path = buf.value
+            name = Path(image_path).name.lower()
         token = wintypes.HANDLE()
         elevated: bool | None = None
         if advapi32.OpenProcessToken(handle, TOKEN_QUERY, ctypes.byref(token)):
@@ -255,7 +257,7 @@ def _process_info(pid: int) -> tuple[str, bool | None]:  # pragma: no cover
                     elevated = bool(value.value)
             finally:
                 kernel32.CloseHandle(token)
-        return name, elevated
+        return name, elevated, image_path
     finally:
         kernel32.CloseHandle(handle)
 
@@ -291,7 +293,7 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         user32.GetWindowRect(hwnd, ctypes.byref(rect))
         pid = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-        proc, elevated = _process_info(pid.value)
+        proc, elevated, image_path = _process_info(pid.value)
         return WindowInfo(
             hwnd=int(hwnd),
             title=tbuf.value,
@@ -300,6 +302,7 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
             process_name=proc,
             rect=Rect(rect.left, rect.top, rect.right, rect.bottom),
             is_elevated=elevated,
+            image_path=image_path,
         )
 
     def _is_listable(self, hwnd: int) -> bool:

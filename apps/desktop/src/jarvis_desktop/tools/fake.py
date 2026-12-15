@@ -43,6 +43,9 @@ class FakeDesktopAdapter:
     # Map exe basename -> process name of the window that appears after launch.
     launch_creates: dict[str, str] = field(default_factory=dict)
     focus_succeeds: bool = True
+    # Folder used to build a plausible image path for windows added without one
+    # (tests point it at the fake %ProgramFiles%). None -> image path unknown.
+    image_root: str | None = None
     indicator: str | None = None
     name: str = "fake"
     _next_hwnd: int = 1000
@@ -50,8 +53,14 @@ class FakeDesktopAdapter:
 
     # --- helpers for tests -------------------------------------------------
     def add_window(
-        self, process_name: str, title: str = "Untitled", elevated: bool | None = False
+        self,
+        process_name: str,
+        title: str = "Untitled",
+        elevated: bool | None = False,
+        image_path: str | None = None,
     ) -> WindowInfo:
+        if image_path is None and self.image_root is not None:
+            image_path = str(Path(self.image_root) / "FakeApps" / process_name.lower())
         self._next_hwnd += 1
         self._next_pid += 1
         win = WindowInfo(
@@ -62,6 +71,7 @@ class FakeDesktopAdapter:
             process_name=process_name.lower(),
             rect=Rect(100, 100, 900, 700),
             is_elevated=elevated,
+            image_path=image_path,
         )
         self.windows.append(win)
         return win
@@ -122,7 +132,7 @@ class FakeDesktopAdapter:
         self.calls.append(("launch", str(exe)) if url is None else ("launch", (str(exe), url)))
         proc = self.launch_creates.get(exe.name.lower())
         if proc:
-            self.add_window(proc, title=f"{proc} window")
+            self.add_window(proc, title=f"{proc} window", image_path=str(exe))
         self._next_pid += 1
         return self._next_pid
 
