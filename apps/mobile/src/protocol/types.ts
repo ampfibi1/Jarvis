@@ -1,0 +1,370 @@
+/**
+ * TypeScript mirror of the JARVIS protocol v1 (packages/protocol/*.json) plus the
+ * "Protocol v1 additions for Phases 2–5" in docs/API_PROTOCOL.md.
+ *
+ * Keep this file in sync with the desktop Pydantic models; the JSON Schemas are
+ * the source of truth.
+ */
+
+export const PROTOCOL_VERSION = 1 as const;
+
+/** Envelope TTL the phone uses (protocol allows ≤ 60 s). */
+export const ENVELOPE_TTL_MS = 30_000;
+
+// ---------------------------------------------------------------------------
+// Error codes (errors.schema.json + Phase 2–5 additions)
+// ---------------------------------------------------------------------------
+
+export const ERROR_CODES = [
+  'UNAUTHORIZED',
+  'FORBIDDEN',
+  'INVALID_ENVELOPE',
+  'UNSUPPORTED_PROTOCOL',
+  'PAYLOAD_TOO_LARGE',
+  'EXPIRED',
+  'CLOCK_SKEW',
+  'DUPLICATE_REQUEST',
+  'UNKNOWN_COMMAND',
+  'UNKNOWN_TOOL',
+  'INVALID_ARGS',
+  'POLICY_DENIED',
+  'APPROVAL_REQUIRED',
+  'APP_NOT_ALLOWED',
+  'APP_NOT_FOUND',
+  'OUT_OF_BOUNDS',
+  'FOCUS_MISMATCH',
+  'FOCUS_FAILED',
+  'TARGET_ELEVATED',
+  'AGENT_STOPPED',
+  'BUSY',
+  'RATE_LIMITED',
+  'TOOL_TIMEOUT',
+  'TOOL_FAILED',
+  'INTERNAL',
+  // Phase 2–5
+  'CONTROL_HELD_BY_HUMAN',
+  'NOT_IN_CONTROL',
+  'TASK_NOT_FOUND',
+  'APPROVAL_NOT_FOUND',
+  'APPROVAL_MISMATCH',
+  'PAIRING_FAILED',
+  'PLANNER_UNAVAILABLE',
+  'PLANNER_ERROR',
+  'UNSUPPORTED_MEDIA',
+] as const;
+export type ErrorCode = (typeof ERROR_CODES)[number];
+
+export interface ErrorPayload {
+  code: ErrorCode;
+  message: string;
+}
+
+// ---------------------------------------------------------------------------
+// Commands (client -> agent)
+// ---------------------------------------------------------------------------
+
+export type Language = 'en' | 'bn' | 'banglish' | 'mixed';
+export type TaskSource = 'text' | 'voice';
+
+export type ManualTool =
+  | 'mouse_move'
+  | 'mouse_click'
+  | 'mouse_scroll'
+  | 'keyboard_type'
+  | 'keyboard_press'
+  | 'keyboard_hotkey';
+
+export interface MouseMoveArgs {
+  x: number;
+  y: number;
+  expected_process?: string | null;
+}
+export interface MouseClickArgs {
+  x: number;
+  y: number;
+  button?: 'left' | 'right' | 'middle';
+  count?: 1 | 2;
+  expected_process?: string | null;
+}
+export interface MouseScrollArgs {
+  x: number;
+  y: number;
+  /** -20..20, positive = up (Windows wheel convention). */
+  notches: number;
+  expected_process?: string | null;
+}
+export interface KeyboardTypeArgs {
+  /** 1..500 chars, no control characters. */
+  text: string;
+  expected_process?: string | null;
+}
+export interface KeyboardPressArgs {
+  key: string;
+  expected_process?: string | null;
+}
+export interface KeyboardHotkeyArgs {
+  /** 2..3 keys. */
+  keys: string[];
+  expected_process?: string | null;
+}
+
+export interface ManualToolArgs {
+  mouse_move: MouseMoveArgs;
+  mouse_click: MouseClickArgs;
+  mouse_scroll: MouseScrollArgs;
+  keyboard_type: KeyboardTypeArgs;
+  keyboard_press: KeyboardPressArgs;
+  keyboard_hotkey: KeyboardHotkeyArgs;
+}
+
+export type ManualInputPayload = {
+  [K in ManualTool]: { tool: K; args: ManualToolArgs[K] };
+}[ManualTool];
+
+/** Map of command type -> payload shape. */
+export interface CommandPayloads {
+  'tool.invoke': { tool: string; args?: Record<string, unknown> };
+  'status.get': Record<string, never>;
+  emergency_stop: Record<string, never>;
+  resume: Record<string, never>;
+  'task.submit': { instruction: string; source: TaskSource; language: Language | null };
+  'task.cancel': { task_id: string };
+  'task.pause': { task_id: string };
+  'task.resume': { task_id: string };
+  'task.answer': { task_id: string; answer: string };
+  'approval.respond': {
+    approval_id: string;
+    decision: 'approve' | 'reject';
+    step_hash: string;
+  };
+  'control.take': Record<string, never>;
+  'control.release': Record<string, never>;
+  'manual.input': ManualInputPayload;
+  'screen.capture': { monitor: number; max_width: number };
+}
+
+export type CommandType = keyof CommandPayloads;
+
+export interface CommandEnvelope<T extends CommandType = CommandType> {
+  protocol: typeof PROTOCOL_VERSION;
+  request_id: string;
+  issued_at: string;
+  expires_at: string;
+  type: T;
+  task_id: string | null;
+  payload: CommandPayloads[T];
+}
+
+/** First frame on the WebSocket (not an envelope). */
+export interface HelloFrame {
+  type: 'hello';
+  last_seq: number | null;
+  boot_id: string | null;
+}
+
+// Limits from the protocol
+export const MAX_INSTRUCTION_LEN = 2000;
+export const MAX_ANSWER_LEN = 500;
+export const MAX_KEYBOARD_TYPE_LEN = 500;
+export const SCREEN_MAX_WIDTH_MIN = 320;
+export const SCREEN_MAX_WIDTH_MAX = 1600;
+export const MAX_AUDIO_BYTES = 4 * 1024 * 1024;
+export const MAX_AUDIO_SECONDS = 60;
+
+// ---------------------------------------------------------------------------
+// Domain objects
+// ---------------------------------------------------------------------------
+
+export type TaskState =
+  | 'created'
+  | 'planning'
+  | 'executing'
+  | 'awaiting_approval'
+  | 'verifying'
+  | 'paused'
+  | 'needs_user_input'
+  | 'completed'
+  | 'failed'
+  | 'cancelled'
+  | 'connection_lost';
+
+export const TERMINAL_TASK_STATES: readonly TaskState[] = [
+  'completed',
+  'failed',
+  'cancelled',
+];
+
+export type StepState =
+  | 'pending'
+  | 'awaiting_approval'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'rejected'
+  | 'skipped';
+
+export interface Step {
+  step_id: string;
+  index: number;
+  description: string;
+  tool: string;
+  args_preview: Record<string, unknown>;
+  state: StepState;
+  error_code: ErrorCode | string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface Task {
+  task_id: string;
+  instruction: string;
+  source: TaskSource;
+  state: TaskState;
+  created_at: string;
+  updated_at: string;
+  steps: Step[];
+  message: string | null;
+  question: string | null;
+  origin_device: string | null;
+}
+
+export interface Approval {
+  approval_id: string;
+  task_id: string;
+  step_id: string;
+  description: string;
+  tool: string;
+  args: Record<string, unknown>;
+  step_hash: string;
+  reason: string;
+  expires_at: string;
+  /** Captured by the PC agent (not the model): the window that will receive the action. */
+  target_window?: { hwnd: number; process: string; title: string | null } | null;
+  /** For clicks: a JPEG crop around the click point, with the point marked by point_x/point_y. */
+  preview?: {
+    mime: string;
+    image_base64: string;
+    width: number;
+    height: number;
+    point_x: number;
+    point_y: number;
+  } | null;
+}
+
+export type ControlOwner = 'ai' | 'human';
+
+/** Phase 1 status payload (api/app.py `_status_payload`). Extra keys tolerated. */
+export interface StatusPayload {
+  version?: string;
+  platform?: string;
+  adapter?: string;
+  state?: 'ready' | 'stopped' | string;
+  stop_reason?: string | null;
+  busy?: boolean;
+  uptime_s?: number;
+  tools?: string[];
+  apps?: string[];
+  [key: string]: unknown;
+}
+
+export interface ScreenshotPayload {
+  mime: 'image/jpeg' | string;
+  image_base64: string;
+  width: number;
+  height: number;
+  origin_x: number;
+  origin_y: number;
+  /** screen_px = image_px / scale + origin */
+  scale: number;
+  monitor: number;
+}
+
+// ---------------------------------------------------------------------------
+// Events (agent -> client)
+// ---------------------------------------------------------------------------
+
+export interface EventPayloads {
+  tool_result: { tool: string; result: Record<string, unknown> };
+  error: ErrorPayload;
+  status: StatusPayload;
+  stopped: StatusPayload;
+  resumed: StatusPayload;
+  hello_ok: StatusPayload & { control_owner: ControlOwner };
+  heartbeat: Record<string, never>;
+  resync_required: Record<string, never>;
+  task_created: { task: Task };
+  task_updated: { task: Task };
+  step_updated: { task_id: string; step: Step };
+  approval_requested: { approval: Approval };
+  approval_resolved: {
+    approval_id: string;
+    decision: 'approved' | 'rejected' | 'expired';
+  };
+  control_changed: { owner: ControlOwner; by: string | null };
+  screenshot: ScreenshotPayload;
+}
+
+export type EventType = keyof EventPayloads;
+
+export interface EventEnvelopeOf<T extends EventType> {
+  protocol: typeof PROTOCOL_VERSION;
+  event_id: string;
+  seq: number;
+  boot_id: string;
+  ts: string;
+  type: T;
+  request_id: string | null;
+  task_id: string | null;
+  payload: EventPayloads[T];
+}
+
+/** Discriminated union over all event types. */
+export type AgentEvent = { [K in EventType]: EventEnvelopeOf<K> }[EventType];
+
+/** Which event type answers which command (docs/API_PROTOCOL.md). `error` is always possible. */
+export const RESPONSE_EVENT: { [K in CommandType]: EventType } = {
+  'tool.invoke': 'tool_result',
+  'status.get': 'status',
+  emergency_stop: 'stopped',
+  resume: 'resumed',
+  'task.submit': 'task_created',
+  'task.cancel': 'task_updated',
+  'task.pause': 'task_updated',
+  'task.resume': 'task_updated',
+  'task.answer': 'task_updated',
+  'approval.respond': 'approval_resolved',
+  'control.take': 'control_changed',
+  'control.release': 'control_changed',
+  'manual.input': 'tool_result',
+  'screen.capture': 'screenshot',
+};
+
+// ---------------------------------------------------------------------------
+// HTTP bodies
+// ---------------------------------------------------------------------------
+
+export interface PairRequest {
+  code: string;
+  device_name: string;
+}
+export interface PairResponse {
+  device_id: string;
+  device_secret: string;
+  agent_name: string;
+}
+export interface TranscribeResponse {
+  text: string;
+  language: Language;
+}
+
+/** Minimal runtime check for something that looks like an event envelope. */
+export function isEventEnvelope(v: unknown): v is AgentEvent {
+  if (typeof v !== 'object' || v === null) return false;
+  const o = v as Record<string, unknown>;
+  return (
+    typeof o.type === 'string' &&
+    typeof o.event_id === 'string' &&
+    typeof o.seq === 'number' &&
+    typeof o.boot_id === 'string'
+  );
+}

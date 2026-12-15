@@ -1,0 +1,117 @@
+name: build
+
+# Builds the downloadable Windows app (zip) and Android app (APK).
+# - Every PR / push to main: builds and attaches them to the workflow run
+#   (Actions tab -> run -> "Artifacts", 30 days).
+# - Pushing a tag like v0.1.0: also publishes them on a GitHub Release.
+# No secrets are used or bundled. The APK is signed with the default debug
+# key, so it is for sideloading (personal use), not for the Play Store.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install ".[windows,packaging]"
+      - name: Build (PyInstaller, one folder)
+        run: pyinstaller ..\..\packaging\jarvis-desktop.spec --noconfirm --distpath dist --workpath build
+      - name: Add launchers and guide
+        shell: pwsh
+        run: |
+          $out = "dist\jarvis-desktop"
+          Copy-Item ..\..\packaging\windows\*.bat $out
+          Copy-Item ..\..\scripts\windows\install-startup.ps1 $out
+          Copy-Item ..\..\docs\INSTALL.md $out
+      - name: Smoke test the packaged exe (fake desktop, loopback only)
+        shell: pwsh
+        run: |
+          $exe = Resolve-Path "dist\jarvis-desktop\jarvis-desktop.exe"
+          & $exe --help
+          if ($LASTEXITCODE -ne 0) { throw "--help failed" }
+          $env:JARVIS_DATA_DIR = "$env:RUNNER_TEMP\jarvis-smoke"
+          $p = Start-Process -FilePath $exe -ArgumentList "serve","--fake" -PassThru -NoNewWindow
+          $ok = $false
+          for ($i = 0; $i -lt 30; $i++) {
+            Start-Sleep -Seconds 1
+            & $exe status
+            if ($LASTEXITCODE -eq 0) { $ok = $true; break }
+          }
+          Stop-Process -Id $p.Id -Force
+          if (-not $ok) { throw "packaged agent did not answer 'status'" }
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\jarvis-desktop\* -DestinationPath dist\JARVIS-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Windows
+          path: apps/desktop/dist/JARVIS-Windows.zip
+          retention-days: 30
+
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/mobile
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install
+        run: npm ci
+      - name: Generate native Android project
+        run: npx expo prebuild --platform android --no-install --clean
+      - name: Build release APK
+        working-directory: apps/mobile/android
+        run: ./gradlew assembleRelease --no-daemon
+      - name: Rename
+        run: cp android/app/build/outputs/apk/release/app-release.apk JARVIS-Android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Android
+          path: apps/mobile/JARVIS-Android.apk
+          retention-days: 30
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            out/JARVIS-Windows.zip
+            out/JARVIS-Android.apk
+          body: |
+            Download **JARVIS-Windows.zip** for your PC and **JARVIS-Android.apk** for your phone.
+            Setup steps: INSTALL.md (also inside the zip).
+            Unsigned personal build: Windows SmartScreen and Android will warn before installing.

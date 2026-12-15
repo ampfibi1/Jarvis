@@ -1,0 +1,792 @@
+"""Agent API: HTTP + WebSocket, loopback-only.
+
+Request pipeline: Host/Origin check -> credential (local token or paired
+device) -> size/content-type -> envelope schema -> freshness/replay ->
+dispatch. Every desktop action then goes through the Executor (validation +
+policy + guards). The phone reaches this API only through a private tunnel
+(Tailscale Serve) that forwards to 127.0.0.1.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import collections
+import contextlib
+import json
+import logging
+import sys
+import time
+import uuid
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any, cast
+
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
+
+from jarvis_desktop import __version__
+from jarvis_desktop.ai.provider import AgentProvider, ProviderError
+from jarvis_desktop.orchestration.approvals import ApprovalManager
+from jarvis_desktop.orchestration.executor import Executor, Origin
+from jarvis_desktop.orchestration.tasks import TaskManager, screenshot_payload
+from jarvis_desktop.protocol.envelopes import (
+    HTTP_STATUS,
+    PROTOCOL_VERSION,
+    ApprovalRespondPayload,
+    CommandEnvelope,
+    ErrorCode,
+    EventEnvelope,
+    EventType,
+    ManualInputPayload,
+    ScreenCapturePayload,
+    TaskAnswerPayload,
+    TaskRefPayload,
+    TaskSubmitPayload,
+    ToolInvokePayload,
+)
+from jarvis_desktop.security.auth import token_matches
+from jarvis_desktop.security.devices import LOCAL, DeviceRegistry, PairingError, Principal
+from jarvis_desktop.security.ratelimit import TokenBucket
+from jarvis_desktop.security.replay import FreshnessError, ReplayGuard
+from jarvis_desktop.storage.audit import redact_args
+from jarvis_desktop.storage.database import Database
+from jarvis_desktop.tools.registry import TOOLS, ToolError
+
+log = logging.getLogger(__name__)
+
+MAX_BODY_BYTES = 64 * 1024
+MAX_AUDIO_BYTES = 4 * 1024 * 1024
+AUDIO_TYPES = frozenset(
+    {
+        "audio/mp4",
+        "audio/m4a",
+        "audio/x-m4a",
+        "audio/aac",
+        "audio/wav",
+        "audio/x-wav",
+        "audio/webm",
+        "audio/ogg",
+        "audio/mpeg",
+    }
+)
+HEARTBEAT_S = 15.0
+HELLO_TIMEOUT_S = 10.0
+MAX_CONNECTIONS_PER_PRINCIPAL = 3
+
+
+class PairRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    code: str = Field(min_length=4, max_length=20)
+    device_name: str = Field(min_length=1, max_length=40)
+
+
+# --------------------------------------------------------------------------
+# WebSocket fan-out
+# --------------------------------------------------------------------------
+
+
+@dataclass(eq=False)
+class Connection:
+    ws: WebSocket
+    principal: Principal
+    queue: asyncio.Queue[dict[str, Any] | None] = field(
+        default_factory=lambda: asyncio.Queue(maxsize=500)
+    )
+
+    def offer(self, event: dict[str, Any] | None) -> None:
+        try:
+            self.queue.put_nowait(event)
+        except asyncio.QueueFull:
+            # Slow client: disconnect it (it reconnects and resyncs).
+            self.close_soon(revoked=False)
+
+    def close_soon(self, revoked: bool) -> None:
+        """Drop anything queued and make the writer close the socket next."""
+        while not self.queue.empty():
+            self.queue.get_nowait()
+        self.queue.put_nowait({"__close__": True} if revoked else None)
+
+
+class Hub:
+    def __init__(self) -> None:
+        self.connections: set[Connection] = set()
+
+    def broadcast(self, event: dict[str, Any]) -> None:
+        for conn in list(self.connections):
+            conn.offer(event)
+
+    def device_connected(self, device_id: str) -> bool:
+        return any(c.principal.device_id == device_id for c in self.connections)
+
+    def close_device(self, device_id: str) -> None:
+        for conn in list(self.connections):
+            if conn.principal.device_id == device_id:
+                self.connections.discard(conn)  # no further broadcasts
+                conn.close_soon(revoked=True)
+
+    def count_for(self, principal: Principal) -> int:
+        return sum(1 for c in self.connections if c.principal == principal)
+
+
+# --------------------------------------------------------------------------
+# State
+# --------------------------------------------------------------------------
+
+
+@dataclass
+class AgentState:
+    token: str
+    port: int
+    executor: Executor
+    db: Database | None = None
+    provider_factory: Callable[[], AgentProvider | None] = field(default=lambda: None)
+    public_hostnames: tuple[str, ...] = ()
+    max_task_steps: int = 25
+    send_screenshot: bool = True
+    click_approval: str = "always"
+    ai_url_allowlist: tuple[str, ...] = ("www.google.com", "google.com")
+    approval_timeout_s: float = 120
+    boot_time: datetime = field(default_factory=lambda: datetime.now(UTC))
+    boot_id: uuid.UUID = field(default_factory=uuid.uuid4)
+    seq: int = 0
+    events: collections.deque[dict[str, Any]] = field(
+        default_factory=lambda: collections.deque(maxlen=256)
+    )
+    auth_failures: TokenBucket = field(default_factory=lambda: TokenBucket(0.2, 10))
+    screen_shots: TokenBucket = field(default_factory=lambda: TokenBucket(2, 4))
+    transcribe_bucket: TokenBucket = field(default_factory=lambda: TokenBucket(0.5, 5))
+    clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
+    auth_failure_delay_s: float = 0.25
+    settle_s: float = 0.4
+    replay: ReplayGuard = field(init=False)
+    devices: DeviceRegistry = field(init=False)
+    approvals: ApprovalManager = field(init=False)
+    tasks: TaskManager = field(init=False)
+    hub: Hub = field(init=False)
+    # Event loop serving the API; set at startup so OS threads (the global stop
+    # hotkey) can hand work to it safely.
+    loop: asyncio.AbstractEventLoop | None = field(default=None, init=False)
+
+    def __post_init__(self) -> None:
+        self.replay = ReplayGuard(self.boot_time)
+        if self.db is None:
+            self.db = Database(None)
+        self.devices = DeviceRegistry(self.db)
+        self.hub = Hub()
+        self.approvals = ApprovalManager(self.publish, self.approval_timeout_s)
+        self.tasks = TaskManager(
+            self.executor,
+            self.approvals,
+            self.db,
+            self.publish,
+            self.provider_factory,
+            max_steps=self.max_task_steps,
+            send_screenshot=self.send_screenshot,
+            click_approval=self.click_approval,
+            url_allowlist=self.ai_url_allowlist,
+            settle_s=self.settle_s,
+        )
+
+    def stop_from_thread(self, source: str) -> None:
+        """Emergency stop requested from a non-async thread (e.g. a hotkey).
+
+        Trips the kill switch at once (thread-safe), then lets the event loop
+        cancel the task and notify phones.
+        """
+        self.executor.trip(f"stop:{source}")
+        loop = self.loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(do_stop, self, source, None)
+
+    # --- hosts / origins ------------------------------------------------------
+    def allowed_hosts(self) -> set[str]:
+        hosts = {f"{h}:{self.port}" for h in ("127.0.0.1", "localhost", "[::1]")}
+        for name in self.public_hostnames:
+            hosts |= {name, f"{name}:443"}
+        return hosts
+
+    def allowed_origins(self) -> set[str]:
+        # Only our own origins (React Native's Android WebSocket adds an Origin
+        # equal to the target). Any web page elsewhere is refused.
+        origins = {f"http://{h}" for h in self.allowed_hosts() if h.endswith(f":{self.port}")}
+        for name in self.public_hostnames:
+            origins |= {f"https://{name}", f"https://{name}:443", f"wss://{name}"}
+        return origins
+
+    def check_transport(self, headers: Any) -> tuple[ErrorCode, str, int] | None:
+        if headers.get("host", "").lower() not in self.allowed_hosts():
+            return ErrorCode.FORBIDDEN, "invalid Host header", 421
+        origin = headers.get("origin")
+        if origin is not None and origin.lower().rstrip("/") not in self.allowed_origins():
+            return ErrorCode.FORBIDDEN, "browser-originated requests are refused", 403
+        return None
+
+    def authenticate(self, authorization: str | None) -> Principal | None:
+        if token_matches(self.token, authorization):
+            return LOCAL
+        if authorization:
+            scheme, _, cred = authorization.partition(" ")
+            if scheme.lower() == "bearer" and cred.strip():
+                return self.devices.authenticate(cred.strip())
+        return None
+
+    # --- events ---------------------------------------------------------------
+    def event(
+        self,
+        type_: EventType,
+        payload: dict[str, Any],
+        request_id: uuid.UUID | str | None = None,
+        task_id: uuid.UUID | str | None = None,
+        record: bool = False,
+    ) -> dict[str, Any]:
+        """Build an event. Only broadcast events are recorded (for reconnect
+        replay); command responses go to the requester alone."""
+        self.seq += 1
+        env = EventEnvelope.model_validate(
+            {
+                "event_id": uuid.uuid4(),
+                "seq": self.seq,
+                "boot_id": self.boot_id,
+                "ts": self.clock(),
+                "type": type_,
+                "request_id": request_id,
+                "task_id": task_id,
+                "payload": payload,
+            }
+        ).model_dump(mode="json")
+        if record:
+            self.events.append({**env, "payload": _redact_for_buffer(env["payload"])})
+        return env
+
+    def publish(self, type_: str, payload: dict[str, Any], task_id: str | None = None) -> None:
+        """Asynchronous event to every connected client (task progress etc.)."""
+        # The envelope model validates type_ against EventType at runtime.
+        env = self.event(cast(EventType, type_), payload, None, task_id, record=True)
+        self.hub.broadcast(env)
+
+
+def _strip_images(value: Any) -> Any:
+    if isinstance(value, dict):
+        return {k: _strip_images(v) for k, v in value.items() if k != "image_base64"}
+    return value
+
+
+def _redact_for_buffer(payload: dict[str, Any]) -> dict[str, Any]:
+    """The replay buffer never keeps images or approval arguments (which may
+    contain the exact text to be sent)."""
+    out = _strip_images(payload)
+    approval = out.get("approval")
+    if isinstance(approval, dict) and "args" in approval:
+        out["approval"] = {
+            **approval,
+            "args": redact_args(approval.get("tool", ""), approval["args"]),
+        }
+    return dict(out)
+
+
+def _err_event(
+    state: AgentState,
+    code: ErrorCode,
+    message: str,
+    request_id: Any = None,
+    task_id: Any = None,
+    *,
+    record: bool = True,
+) -> dict[str, Any]:
+    return state.event(
+        "error", {"code": code.value, "message": message}, request_id, task_id, record=record
+    )
+
+
+def _error(
+    state: AgentState,
+    code: ErrorCode,
+    message: str,
+    request_id: Any = None,
+    task_id: Any = None,
+    *,
+    record: bool = True,
+    status: int | None = None,
+) -> JSONResponse:
+    body = _err_event(state, code, message, request_id, task_id, record=record)
+    return JSONResponse(body, status_code=status or HTTP_STATUS[code])
+
+
+# --------------------------------------------------------------------------
+# Command dispatch (shared by HTTP and WebSocket)
+# --------------------------------------------------------------------------
+
+
+async def dispatch(state: AgentState, principal: Principal, raw: Any) -> tuple[int, dict[str, Any]]:
+    """Validate and run one command envelope. Returns (http_status, event)."""
+    if isinstance(raw, dict) and raw.get("protocol") not in (None, PROTOCOL_VERSION):
+        code = ErrorCode.UNSUPPORTED_PROTOCOL
+        return HTTP_STATUS[code], _err_event(state, code, "unsupported protocol version")
+    try:
+        cmd = CommandEnvelope.model_validate(raw)
+    except RecursionError:
+        code = ErrorCode.INVALID_ENVELOPE
+        return HTTP_STATUS[code], _err_event(state, code, "envelope too deeply nested")
+    except ValidationError as e:
+        fields = ", ".join(
+            ".".join(str(p) for p in err["loc"]) or "(root)"
+            for err in e.errors(include_url=False, include_input=False)
+        )
+        code = ErrorCode.INVALID_ENVELOPE
+        return HTTP_STATUS[code], _err_event(state, code, f"invalid fields: {fields}"[:300])
+
+    rid, tid = cmd.request_id, cmd.task_id
+    # Emergency stop is honoured before freshness checks: a late or duplicated
+    # stop is still a stop. It can never *start* an action.
+    if cmd.type == "emergency_stop":
+        return 200, do_stop(state, f"command:{principal.name}", rid, tid)
+    try:
+        state.replay.check(str(rid), cmd.issued_at, cmd.expires_at, state.clock())
+    except FreshnessError as e:
+        code = ErrorCode(e.code)
+        return HTTP_STATUS[code], _err_event(state, code, e.message, rid, tid)
+    try:
+        return 200, await _run_command(state, principal, cmd)
+    except ToolError as e:
+        return HTTP_STATUS[e.code], _err_event(state, e.code, e.message, rid, tid)
+    except (ValidationError, RecursionError):
+        code = ErrorCode.INVALID_ENVELOPE
+        return HTTP_STATUS[code], _err_event(state, code, f"invalid {cmd.type} payload", rid, tid)
+    except Exception:
+        log.exception("command failed", extra={"fields": {"type": cmd.type}})
+        code = ErrorCode.INTERNAL
+        return HTTP_STATUS[code], _err_event(state, code, "internal error", rid, tid)
+
+
+async def _run_command(
+    state: AgentState, principal: Principal, cmd: CommandEnvelope
+) -> dict[str, Any]:
+    rid, tid = cmd.request_id, cmd.task_id
+    ex = state.executor
+    tasks = state.tasks
+    t = cmd.type
+
+    if t == "status.get":
+        return state.event("status", status_payload(state), rid, tid)
+    if t == "resume":
+        ex.resume()
+        return state.event("resumed", status_payload(state), rid, tid)
+
+    if t in ("tool.invoke", "manual.input"):
+        tool: str
+        args: dict[str, Any]
+        if t == "manual.input":
+            manual = ManualInputPayload.model_validate(cmd.payload)
+            tool, args = manual.tool, manual.args
+        else:
+            invoke = ToolInvokePayload.model_validate(cmd.payload)
+            tool, args = invoke.tool, invoke.args
+        origin: Origin = "local" if (principal.kind == "local" and t == "tool.invoke") else "human"
+        result = await ex.invoke(tool, args, str(rid), origin=origin, actor=principal.name)
+        return state.event("tool_result", {"tool": tool, "result": result}, rid, tid)
+
+    if t == "task.submit":
+        sub = TaskSubmitPayload.model_validate(cmd.payload)
+        task = await tasks.submit(
+            sub.instruction, sub.source, sub.language, principal.device_id, principal.name
+        )
+        return state.event("task_created", {"task": task.to_dict()}, rid, task.task_id)
+    if t in ("task.cancel", "task.pause", "task.resume"):
+        ref = TaskRefPayload.model_validate(cmd.payload)
+        task_id = str(ref.task_id)
+        if t == "task.cancel":
+            task = tasks.cancel(task_id)
+        elif t == "task.pause":
+            task = tasks.pause(task_id, "paused", f"Paused by {principal.name}.")
+        else:
+            task = tasks.resume(task_id)
+        ex.audit.write(t.replace(".", "_"), task_id=task_id, actor=principal.name)
+        return state.event("task_updated", {"task": task.to_dict()}, rid, task_id)
+    if t == "task.answer":
+        ans = TaskAnswerPayload.model_validate(cmd.payload)
+        task = tasks.answer(str(ans.task_id), ans.answer)
+        return state.event("task_updated", {"task": task.to_dict()}, rid, str(ans.task_id))
+    if t == "approval.respond":
+        resp = ApprovalRespondPayload.model_validate(cmd.payload)
+        if ex.control.owner == "human" and resp.decision == "approve":
+            raise ToolError(
+                ErrorCode.CONTROL_HELD_BY_HUMAN, "give control back before approving an AI step"
+            )
+        state.approvals.respond(
+            str(resp.approval_id), resp.decision, resp.step_hash, principal.name
+        )
+        ex.audit.write(
+            "approval",
+            approval_id=str(resp.approval_id),
+            decision=resp.decision,
+            actor=principal.name,
+        )
+        decision = "approved" if resp.decision == "approve" else "rejected"
+        return state.event(
+            "approval_resolved",
+            {"approval_id": str(resp.approval_id), "decision": decision},
+            rid,
+            tid,
+        )
+
+    if t == "control.take":
+        ex.control.owner, ex.control.by = "human", principal.name
+        ex.ctx.adapter.release_all()
+        tasks.on_control_taken(principal.name)
+        ex.audit.write("control_take", actor=principal.name)
+        payload = {"owner": "human", "by": principal.name}
+        state.hub.broadcast(state.event("control_changed", payload))
+        return state.event("control_changed", payload, rid, tid)
+    if t == "control.release":
+        if ex.control.owner == "human":
+            ex.ctx.adapter.release_all()
+        ex.control.owner, ex.control.by = "ai", None
+        tasks.on_control_released()
+        ex.audit.write("control_release", actor=principal.name)
+        payload = {"owner": "ai", "by": principal.name}
+        state.hub.broadcast(state.event("control_changed", payload))
+        return state.event("control_changed", payload, rid, tid)
+
+    if t == "screen.capture":
+        cap = ScreenCapturePayload.model_validate(cmd.payload)
+        if not state.screen_shots.try_take():
+            raise ToolError(ErrorCode.RATE_LIMITED, "too many screenshots")
+        adapter = ex.ctx.adapter
+        if cap.monitor > len(adapter.monitors()):
+            raise ToolError(ErrorCode.INVALID_ARGS, "no such monitor")
+        try:
+            shot = await asyncio.to_thread(adapter.capture, cap.monitor, cap.max_width, "jpeg")
+        except Exception:
+            raise ToolError(ErrorCode.TOOL_FAILED, "screen capture failed") from None
+        ex.audit.write("screen_view", actor=principal.name, width=shot.width)
+        return state.event("screenshot", screenshot_payload(shot), rid, tid)
+
+    raise ToolError(ErrorCode.UNKNOWN_COMMAND, "unsupported command")
+
+
+def do_stop(state: AgentState, source: str, rid: Any, tid: Any = None) -> dict[str, Any]:
+    state.executor.trip(f"stop:{source}")
+    state.tasks.on_emergency_stop()
+    env = state.event("stopped", status_payload(state), rid, tid)
+    state.hub.broadcast({**env, "request_id": None})
+    return env
+
+
+def status_payload(state: AgentState) -> dict[str, Any]:
+    ex = state.executor
+    kill = ex.kill
+    active = state.tasks.active
+    return {
+        "version": __version__,
+        "platform": sys.platform,
+        "adapter": ex.ctx.adapter.name,
+        "state": "stopped" if kill.tripped else "ready",
+        "stop_reason": kill.reason,
+        "busy": ex.busy,
+        "uptime_s": round(time.time() - state.boot_time.timestamp()),
+        "tools": sorted(TOOLS),
+        "apps": ex.ctx.apps.ids(),
+        "control_owner": ex.control.owner,
+        "control_by": ex.control.by,
+        "planner": "configured" if state.provider_factory() is not None else "not_configured",
+        "active_task": active.to_dict() if active is not None else None,
+        "pending_approvals": state.approvals.pending(),
+    }
+
+
+# --------------------------------------------------------------------------
+# App
+# --------------------------------------------------------------------------
+
+PUBLIC_PATHS = ("/v1/healthz", "/v1/pair")
+LOCAL_ONLY_PATHS = ("/v1/pairing/start", "/v1/devices")
+
+
+def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> Any:
+        state.loop = asyncio.get_running_loop()
+        try:
+            yield
+        finally:
+            state.loop = None
+
+    app = FastAPI(
+        lifespan=lifespan,
+        title="JARVIS desktop agent",
+        version=__version__,
+        docs_url="/docs" if dev_mode else None,
+        redoc_url=None,
+        openapi_url="/openapi.json" if dev_mode else None,
+    )
+    app.state.agent = state
+
+    @app.middleware("http")
+    async def guard(
+        request: Request, call_next: Callable[[Request], Awaitable[Response]]
+    ) -> Response:
+        bad = state.check_transport(request.headers)
+        if bad is not None:
+            code, message, status = bad
+            return _error(state, code, message, record=False, status=status)
+        path = request.url.path
+        if path in PUBLIC_PATHS or (dev_mode and path in ("/docs", "/openapi.json")):
+            return await call_next(request)
+        principal = state.authenticate(request.headers.get("authorization"))
+        if principal is None:
+            await asyncio.sleep(state.auth_failure_delay_s)  # slows guessing
+            state.executor.audit.write("auth_failed", path=path[:64])
+            if not state.auth_failures.try_take():
+                return _error(
+                    state, ErrorCode.RATE_LIMITED, "too many failed authentications", record=False
+                )
+            return _error(
+                state, ErrorCode.UNAUTHORIZED, "missing or invalid bearer token", record=False
+            )
+        if path.startswith(LOCAL_ONLY_PATHS) and principal.kind != "local":
+            return _error(state, ErrorCode.FORBIDDEN, "only available on the PC itself")
+        request.state.principal = principal
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    async def read_body(request: Request, limit: int) -> bytes | None:
+        declared = request.headers.get("content-length")
+        if declared is not None and (not declared.isdigit() or int(declared) > limit):
+            return None
+        chunks: list[bytes] = []
+        size = 0
+        async for chunk in request.stream():
+            size += len(chunk)
+            if size > limit:
+                return None
+            chunks.append(chunk)
+        return b"".join(chunks)
+
+    def content_type(request: Request) -> str:
+        return request.headers.get("content-type", "").split(";")[0].strip().lower()
+
+    @app.get("/v1/healthz")
+    async def healthz() -> dict[str, Any]:
+        return {"ok": True}
+
+    @app.get("/v1/status")
+    async def status() -> dict[str, Any]:
+        return state.event("status", status_payload(state))
+
+    @app.get("/v1/tools")
+    async def tools() -> dict[str, Any]:
+        return {
+            "tools": [
+                {
+                    "name": s.name,
+                    "description": s.description,
+                    "args_schema": s.args_model.model_json_schema(),
+                }
+                for s in TOOLS.values()
+            ]
+        }
+
+    @app.post("/v1/stop")
+    async def stop(request: Request) -> dict[str, Any]:
+        return do_stop(state, f"api:{request.state.principal.name}", None)
+
+    @app.post("/v1/commands")
+    async def commands(request: Request) -> Response:
+        if content_type(request) != "application/json":
+            return _error(
+                state, ErrorCode.INVALID_ENVELOPE, "Content-Type must be application/json"
+            )
+        body = await read_body(request, MAX_BODY_BYTES)
+        if body is None:
+            return _error(state, ErrorCode.PAYLOAD_TOO_LARGE, "body too large")
+        try:
+            raw = json.loads(body)
+        except (ValueError, UnicodeDecodeError, RecursionError):
+            return _error(state, ErrorCode.INVALID_ENVELOPE, "body is not valid JSON")
+        status_code, event = await dispatch(state, request.state.principal, raw)
+        return JSONResponse(event, status_code=status_code)
+
+    @app.get("/v1/tasks")
+    async def task_history(limit: int = 20) -> dict[str, Any]:
+        return {"tasks": state.tasks.history(max(1, min(limit, 100)))}
+
+    @app.get("/v1/approvals")
+    async def approvals() -> dict[str, Any]:
+        return {"approvals": state.approvals.pending()}
+
+    # --- pairing / devices -----------------------------------------------------
+    @app.post("/v1/pairing/start")
+    async def pairing_start() -> dict[str, Any]:
+        code, ttl = state.devices.start_pairing()
+        state.executor.audit.write("pairing_started")
+        return {"code": code, "expires_in_s": ttl}
+
+    @app.post("/v1/pair")
+    async def pair(request: Request) -> Response:
+        if content_type(request) != "application/json":
+            return _error(
+                state,
+                ErrorCode.INVALID_ENVELOPE,
+                "Content-Type must be application/json",
+                record=False,
+            )
+        body = await read_body(request, 4096)
+        try:
+            req = PairRequest.model_validate_json(body or b"")
+            device_id, secret, name = state.devices.pair(req.code, req.device_name)
+        except (ValidationError, PairingError):
+            await asyncio.sleep(state.auth_failure_delay_s)
+            state.executor.audit.write("pairing_failed")
+            return _error(state, ErrorCode.PAIRING_FAILED, "pairing failed", record=False)
+        state.executor.audit.write("device_paired", device_id=device_id, name=name)
+        return JSONResponse(
+            {"device_id": device_id, "device_secret": secret, "agent_name": "JARVIS desktop"},
+            headers={"Cache-Control": "no-store"},
+        )
+
+    @app.get("/v1/devices")
+    async def devices() -> dict[str, Any]:
+        return {"devices": state.devices.list_devices()}
+
+    @app.post("/v1/devices/{device_id}/revoke")
+    async def revoke(device_id: str) -> Response:
+        if not state.devices.revoke(device_id):
+            return _error(state, ErrorCode.INVALID_ARGS, "no active device with this id")
+        state.hub.close_device(device_id)
+        state.executor.audit.write("device_revoked", device_id=device_id)
+        return JSONResponse({"revoked": device_id})
+
+    # --- voice -------------------------------------------------------------------
+    @app.post("/v1/transcribe")
+    async def transcribe(request: Request) -> Response:
+        mime = content_type(request)
+        if mime not in AUDIO_TYPES:
+            return _error(state, ErrorCode.UNSUPPORTED_MEDIA, "unsupported audio type")
+        body = await read_body(request, MAX_AUDIO_BYTES)
+        if body is None:
+            return _error(state, ErrorCode.PAYLOAD_TOO_LARGE, "audio too large (max 4 MB)")
+        if not body:
+            return _error(state, ErrorCode.INVALID_ARGS, "empty audio")
+        if not state.transcribe_bucket.try_take():
+            return _error(state, ErrorCode.RATE_LIMITED, "too many transcriptions")
+        provider = state.provider_factory()
+        if provider is None:
+            return _error(state, ErrorCode.PLANNER_UNAVAILABLE, "Gemini is not configured")
+        try:
+            result = await provider.transcribe(body, "audio/mp4" if mime == "audio/m4a" else mime)
+        except ProviderError as e:
+            code = ErrorCode.PLANNER_UNAVAILABLE if e.unavailable else ErrorCode.PLANNER_ERROR
+            return _error(state, code, str(e))
+        except Exception:
+            log.exception("transcription failed")
+            return _error(state, ErrorCode.PLANNER_ERROR, "transcription failed")
+        state.executor.audit.write(
+            "transcribed", bytes=len(body), language=result.language, text_len=len(result.text)
+        )
+        return JSONResponse({"text": result.text, "language": result.language})
+
+    # --- WebSocket ---------------------------------------------------------------
+    @app.websocket("/v1/ws")
+    async def ws_endpoint(ws: WebSocket) -> None:
+        bad = state.check_transport(ws.headers)
+        principal = None if bad else state.authenticate(ws.headers.get("authorization"))
+        if principal is None:
+            if not bad:
+                await asyncio.sleep(state.auth_failure_delay_s)
+                state.executor.audit.write("auth_failed", path="/v1/ws")
+            await ws.close(code=1008)
+            return
+        if state.hub.count_for(principal) >= MAX_CONNECTIONS_PER_PRINCIPAL:
+            await ws.close(code=1008)
+            return
+        await ws.accept()
+        conn = Connection(ws, principal)
+        try:
+            hello = json.loads(await asyncio.wait_for(ws.receive_text(), HELLO_TIMEOUT_S))
+            if not isinstance(hello, dict) or hello.get("type") != "hello":
+                raise ValueError
+        except (TimeoutError, ValueError, WebSocketDisconnect):
+            with contextlib.suppress(Exception):
+                await ws.close(code=1002)
+            return
+        await ws.send_json(state.event("hello_ok", status_payload(state), record=False))
+        _replay(state, conn, hello)
+        state.hub.connections.add(conn)
+        state.executor.audit.write("ws_connected", actor=principal.name)
+        writer = asyncio.create_task(_writer(conn))
+        beat = asyncio.create_task(_heartbeat(state, conn))
+        try:
+            while True:
+                text = await ws.receive_text()
+                if len(text) > MAX_BODY_BYTES:
+                    conn.offer(_err_event(state, ErrorCode.PAYLOAD_TOO_LARGE, "frame too large"))
+                    continue
+                # Re-check the credential on every command (revocation).
+                if principal.kind == "device" and not _still_valid(state, principal):
+                    break
+                try:
+                    raw = json.loads(text)
+                except (ValueError, RecursionError):
+                    conn.offer(_err_event(state, ErrorCode.INVALID_ENVELOPE, "invalid JSON"))
+                    continue
+                _, event = await dispatch(state, principal, raw)
+                conn.offer(event)
+        except WebSocketDisconnect:
+            pass
+        finally:
+            state.hub.connections.discard(conn)
+            beat.cancel()
+            conn.offer(None)
+            with contextlib.suppress(Exception):
+                await writer
+            state.executor.audit.write("ws_disconnected", actor=principal.name)
+            if principal.device_id and not state.hub.device_connected(principal.device_id):
+                state.tasks.on_device_disconnected(principal.device_id)
+
+    return app
+
+
+def _still_valid(state: AgentState, principal: Principal) -> bool:
+    return any(
+        d["device_id"] == principal.device_id and d["revoked_at"] is None
+        for d in state.devices.list_devices()
+    )
+
+
+def _replay(state: AgentState, conn: Connection, hello: dict[str, Any]) -> None:
+    last_seq = hello.get("last_seq")
+    boot = hello.get("boot_id")
+    if last_seq is None or not isinstance(last_seq, int):
+        return
+    if boot != str(state.boot_id):
+        conn.offer(state.event("resync_required", {}, record=False))
+        return
+    buffered = [e for e in state.events if e["seq"] > last_seq]
+    oldest = state.events[0]["seq"] if state.events else state.seq + 1
+    if oldest > last_seq + 1 and state.seq > last_seq:
+        conn.offer(state.event("resync_required", {}, record=False))
+        return
+    for e in buffered:
+        conn.offer(e)
+
+
+async def _writer(conn: Connection) -> None:
+    while True:
+        event = await conn.queue.get()
+        if event is None or event.get("__close__"):
+            with contextlib.suppress(Exception):
+                await conn.ws.close(code=1008 if event else 1000)
+            return
+        try:
+            await conn.ws.send_json(event)
+        except Exception:
+            return
+
+
+async def _heartbeat(state: AgentState, conn: Connection) -> None:
+    while True:
+        await asyncio.sleep(HEARTBEAT_S)
+        conn.offer(state.event("heartbeat", {}, record=False))

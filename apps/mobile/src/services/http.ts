@@ -1,0 +1,173 @@
+import type { PairResponse, Task, TranscribeResponse, Language } from '../protocol/types';
+import { MAX_AUDIO_BYTES } from '../protocol/types';
+
+export class HttpError extends Error {
+  readonly status: number;
+  readonly code: string | null;
+  constructor(status: number, code: string | null, message: string) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+const TIMEOUT_MS = 20_000;
+
+async function fetchWithTimeout(
+  f: FetchLike,
+  url: string,
+  init: RequestInit,
+  timeoutMs = TIMEOUT_MS,
+): Promise<Response> {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    return await f(url, { ...init, signal: ctrl.signal });
+  } catch (e) {
+    if (ctrl.signal.aborted) throw new HttpError(0, 'TIMEOUT', 'The PC did not answer in time');
+    throw new HttpError(
+      0,
+      'NETWORK',
+      'Cannot reach the PC. Is Tailscale connected on this phone and is JARVIS running?',
+    );
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+/**
+ * Agent errors come back as an `error` event envelope ({payload:{code,message}});
+ * tolerate a bare {code,message} or FastAPI {detail} too.
+ */
+async function toHttpError(res: Response): Promise<HttpError> {
+  let code: string | null = null;
+  let message = `HTTP ${res.status}`;
+  try {
+    const body = (await res.json()) as Record<string, unknown>;
+    const p = (body.payload ?? body) as Record<string, unknown>;
+    if (typeof p.code === 'string') code = p.code;
+    if (typeof p.message === 'string') message = p.message;
+    else if (typeof body.detail === 'string') message = body.detail;
+  } catch {
+    /* non-JSON body */
+  }
+  return new HttpError(res.status, code, message);
+}
+
+export interface HttpClientOptions {
+  baseUrl: string;
+  /** `Bearer <device_id>.<secret>`; omitted for /v1/pair. */
+  authorization?: string;
+  fetchImpl?: FetchLike;
+}
+
+export async function pair(
+  baseUrl: string,
+  code: string,
+  deviceName: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<PairResponse> {
+  const res = await fetchWithTimeout(fetchImpl, `${baseUrl}/v1/pair`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+    body: JSON.stringify({ code, device_name: deviceName }),
+  });
+  if (!res.ok) throw await toHttpError(res);
+  const body = (await res.json()) as Partial<PairResponse>;
+  if (typeof body.device_id !== 'string' || typeof body.device_secret !== 'string') {
+    throw new HttpError(res.status, 'INVALID_RESPONSE', 'Unexpected pairing response');
+  }
+  return {
+    device_id: body.device_id,
+    device_secret: body.device_secret,
+    agent_name: typeof body.agent_name === 'string' ? body.agent_name : 'JARVIS',
+  };
+}
+
+/** GET /v1/tasks?limit=N. Accepts `{tasks:[...]}`, a bare array, or an event with payload.tasks. */
+export async function listTasks(opts: HttpClientOptions, limit = 20): Promise<Task[]> {
+  const f = opts.fetchImpl ?? fetch;
+  const res = await fetchWithTimeout(f, `${opts.baseUrl}/v1/tasks?limit=${limit}`, {
+    method: 'GET',
+    headers: { Accept: 'application/json', Authorization: opts.authorization ?? '' },
+  });
+  if (!res.ok) throw await toHttpError(res);
+  return extractTasks(await res.json());
+}
+
+export function extractTasks(body: unknown): Task[] {
+  if (Array.isArray(body)) return body as Task[];
+  if (body && typeof body === 'object') {
+    const o = body as Record<string, unknown>;
+    if (Array.isArray(o.tasks)) return o.tasks as Task[];
+    const p = o.payload as Record<string, unknown> | undefined;
+    if (p && Array.isArray(p.tasks)) return p.tasks as Task[];
+  }
+  return [];
+}
+
+/** POST /v1/stop: the HTTP fallback for emergency stop when the socket is down. */
+export async function httpStop(opts: HttpClientOptions): Promise<void> {
+  const f = opts.fetchImpl ?? fetch;
+  const res = await fetchWithTimeout(
+    f,
+    `${opts.baseUrl}/v1/stop`,
+    { method: 'POST', headers: { Authorization: opts.authorization ?? '' } },
+    8_000,
+  );
+  if (!res.ok) throw await toHttpError(res);
+}
+
+export const TRANSCRIBE_MIME = 'audio/mp4';
+
+/** Uploader abstraction so the RN file upload can be swapped in tests. */
+export type RawUploader = (
+  url: string,
+  fileUri: string,
+  headers: Record<string, string>,
+) => Promise<{ status: number; body: string }>;
+
+/**
+ * POST /v1/transcribe with the raw m4a bytes as the body (Content-Type: audio/mp4).
+ */
+export async function transcribe(
+  opts: HttpClientOptions,
+  fileUri: string,
+  fileSize: number | null,
+  upload: RawUploader,
+): Promise<TranscribeResponse> {
+  if (fileSize !== null && fileSize > MAX_AUDIO_BYTES) {
+    throw new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Recording is larger than 4 MB');
+  }
+  let r: { status: number; body: string };
+  try {
+    r = await upload(`${opts.baseUrl}/v1/transcribe`, fileUri, {
+      'Content-Type': TRANSCRIBE_MIME,
+      Accept: 'application/json',
+      Authorization: opts.authorization ?? '',
+    });
+  } catch {
+    throw new HttpError(0, 'NETWORK', 'Could not upload the recording to the PC');
+  }
+  let body: Record<string, unknown> = {};
+  try {
+    body = JSON.parse(r.body) as Record<string, unknown>;
+  } catch {
+    /* ignore */
+  }
+  if (r.status < 200 || r.status >= 300) {
+    const p = (body.payload ?? body) as Record<string, unknown>;
+    throw new HttpError(
+      r.status,
+      typeof p.code === 'string' ? p.code : null,
+      typeof p.message === 'string' ? p.message : `Transcription failed (HTTP ${r.status})`,
+    );
+  }
+  const lang = body.language;
+  const language: Language =
+    lang === 'en' || lang === 'bn' || lang === 'banglish' || lang === 'mixed' ? lang : 'mixed';
+  return { text: typeof body.text === 'string' ? body.text : '', language };
+}

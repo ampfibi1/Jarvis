@@ -1,0 +1,73 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "jarvis-desktop"
+version = "0.1.0"
+description = "JARVIS Windows desktop agent (Phase 1: local-only, allowlisted desktop tools)"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi==0.168.1",
+    "uvicorn==0.57.0",
+    "pydantic==2.14.4",
+    "google-genai==3.9.0",
+    "websockets==17.4",
+]
+
+[project.optional-dependencies]
+# Real desktop backend. Only usable on Windows; the fake adapter needs neither.
+windows = [
+    "mss==10.2.0",
+    "pillow==13.0.0",
+    "keyring==25.7.0",
+]
+packaging = [
+    "pyinstaller==6.22.3",
+]
+dev = [
+    "pytest==9.2.0",
+    "httpx==0.29.0",
+    "jsonschema==4.26.0",
+    "ruff==0.17.7",
+    "mypy==2.4.1",
+]
+
+[project.scripts]
+jarvis-desktop = "jarvis_desktop.main:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/jarvis_desktop"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "windows: needs a real interactive Windows desktop (skipped elsewhere)",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "SIM", "RUF"]
+ignore = ["S101"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["S104", "S105", "S106", "S603"]
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+mypy_path = "src"
+packages = ["jarvis_desktop"]
+# Type-check as Windows so the Win32 adapter is fully analysed. CI also runs
+# `mypy --platform linux --exclude tools/win32.py` for the portable modules.
+platform = "win32"
+
+[[tool.mypy.overrides]]
+module = ["mss", "mss.*", "keyring", "keyring.*"]
+ignore_missing_imports = true
+
+[tool.ruff.lint.isort]
+known-first-party = ["jarvis_desktop", "conftest"]

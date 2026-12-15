@@ -1,0 +1,307 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jarvis.local/protocol/v1/tools.schema.json",
+  "title": "ToolArguments",
+  "description": "Argument schema for each Phase 1 tool, keyed by tool name.",
+  "type": "object",
+  "properties": {
+    "capture_screenshot": {
+      "additionalProperties": false,
+      "properties": {
+        "monitor": {
+          "default": 0,
+          "maximum": 16,
+          "minimum": 0,
+          "title": "Monitor",
+          "type": "integer"
+        }
+      },
+      "title": "CaptureScreenshotArgs",
+      "type": "object"
+    },
+    "focus_window": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "App",
+          "type": "string"
+        }
+      },
+      "required": [
+        "app"
+      ],
+      "title": "AppArgs",
+      "type": "object"
+    },
+    "get_active_window": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "NoArgs",
+      "type": "object"
+    },
+    "keyboard_hotkey": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "keys": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 3,
+          "minItems": 2,
+          "title": "Keys",
+          "type": "array"
+        }
+      },
+      "required": [
+        "keys"
+      ],
+      "title": "KeyboardHotkeyArgs",
+      "type": "object"
+    },
+    "keyboard_press": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key"
+      ],
+      "title": "KeyboardPressArgs",
+      "type": "object"
+    },
+    "keyboard_type": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "KeyboardTypeArgs",
+      "type": "object"
+    },
+    "list_open_windows": {
+      "additionalProperties": false,
+      "properties": {},
+      "title": "NoArgs",
+      "type": "object"
+    },
+    "mouse_click": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "x": {
+          "maximum": 32767,
+          "minimum": -32768,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "maximum": 32767,
+          "minimum": -32768,
+          "title": "Y",
+          "type": "integer"
+        },
+        "button": {
+          "default": "left",
+          "enum": [
+            "left",
+            "right",
+            "middle"
+          ],
+          "title": "Button",
+          "type": "string"
+        },
+        "count": {
+          "default": 1,
+          "maximum": 2,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "MouseClickArgs",
+      "type": "object"
+    },
+    "mouse_move": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "x": {
+          "maximum": 32767,
+          "minimum": -32768,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "maximum": 32767,
+          "minimum": -32768,
+          "title": "Y",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "PointArgs",
+      "type": "object"
+    },
+    "mouse_scroll": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "x": {
+          "maximum": 32767,
+          "minimum": -32768,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "maximum": 32767,
+          "minimum": -32768,
+          "title": "Y",
+          "type": "integer"
+        },
+        "notches": {
+          "maximum": 20,
+          "minimum": -20,
+          "title": "Notches",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "notches"
+      ],
+      "title": "MouseScrollArgs",
+      "type": "object"
+    },
+    "open_application": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "App",
+          "type": "string"
+        }
+      },
+      "required": [
+        "app"
+      ],
+      "title": "AppArgs",
+      "type": "object"
+    },
+    "open_url": {
+      "additionalProperties": false,
+      "properties": {
+        "app": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "App",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2048,
+          "minLength": 9,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "app",
+        "url"
+      ],
+      "title": "OpenUrlArgs",
+      "type": "object"
+    }
+  }
+}

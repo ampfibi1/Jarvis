@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://jarvis.local/protocol/v1/tool.invoke.payload.schema.json",
+  "additionalProperties": false,
+  "properties": {
+    "tool": {
+      "pattern": "^[a-z][a-z0-9_]{0,63}$",
+      "title": "Tool",
+      "type": "string"
+    },
+    "args": {
+      "additionalProperties": true,
+      "title": "Args",
+      "type": "object"
+    }
+  },
+  "required": [
+    "tool"
+  ],
+  "title": "ToolInvokePayload",
+  "type": "object"
+}

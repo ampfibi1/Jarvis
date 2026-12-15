@@ -1,0 +1,167 @@
+# Local API and message protocol (v1)
+
+Source of truth: the Pydantic models in `apps/desktop/src/jarvis_desktop/protocol/envelopes.py`, published as JSON Schema (draft 2020-12) in `packages/protocol/`. A test fails if the published schemas drift from the models.
+
+## Transport (Phase 1)
+
+Plain HTTP on `127.0.0.1:8765` (loopback only). Every route except `/v1/healthz` needs `Authorization: Bearer <token>`; the token is in `%LOCALAPPDATA%\Jarvis\session.token` and changes on every start. Requests with an `Origin` header, or a `Host` other than `127.0.0.1|localhost|[::1]:<port>`, are refused. Phase 3 adds `GET /v1/ws` (WSS) carrying the same envelopes.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/healthz` | liveness, no auth, no data |
+| POST | `/v1/commands` | any command envelope (`Content-Type: application/json`, ≤64 KiB) |
+| GET | `/v1/status` | status event |
+| GET | `/v1/tools` | tool names, descriptions, argument JSON Schemas |
+| POST | `/v1/stop` | emergency stop (latched). No body needed so it always works. |
+
+## Command envelope (client → agent)
+
+```json
+{
+  "protocol": 1,
+  "request_id": "6f1c…-uuid",
+  "issued_at": "2026-12-14T19:00:00Z",
+  "expires_at": "2026-12-14T19:00:30Z",
+  "type": "tool.invoke",
+  "task_id": null,
+  "payload": {"tool": "keyboard_type", "args": {"text": "Hello", "expected_process": "notepad.exe"}}
+}
+```
+
+- `type`: `tool.invoke` | `status.get` | `emergency_stop` | `resume`.
+- Timestamps must include a timezone. `expires_at - issued_at` ≤ 60 s; ±30 s clock skew; requests issued before the agent started are refused.
+- `request_id` is single-use: a repeat gets `409 DUPLICATE_REQUEST` and is **never** re-executed.
+- `emergency_stop` is honoured even if stale or duplicated. `resume` requires a fresh envelope and fails with `BUSY` while an aborted action is still winding down.
+
+Check order: Host/Origin → auth → content type and size → JSON → protocol version → schema → freshness/replay → tool exists → args valid → policy → stopped? → rate limit → busy → execute.
+
+## Event envelope (agent → client)
+
+Every response body is an event:
+
+```json
+{
+  "protocol": 1, "event_id": "uuid", "seq": 42, "boot_id": "uuid",
+  "ts": "2026-12-14T19:00:01Z", "type": "tool_result",
+  "request_id": "uuid", "task_id": null,
+  "payload": {"tool": "keyboard_type", "result": {"typed_chars": 5}}
+}
+```
+
+`type`: `tool_result` | `error` | `status` | `stopped` | `resumed`. `seq` increases per boot; the last 256 authenticated events are kept in memory (screenshots stripped) for Phase 3 resume.
+
+Error payload: `{"code": "<ErrorCode>", "message": "<safe text>"}`. Messages never echo submitted values.
+
+## Error codes
+
+| Code | HTTP | Meaning |
+|---|---|---|
+| UNAUTHORIZED | 401 | missing/wrong token |
+| FORBIDDEN | 403 / 421 | Origin present (403) or bad Host (421) |
+| INVALID_ENVELOPE | 400 | bad JSON, schema, content type |
+| UNSUPPORTED_PROTOCOL | 400 | `protocol` ≠ 1 |
+| PAYLOAD_TOO_LARGE | 413 | body > 64 KiB |
+| EXPIRED / CLOCK_SKEW | 400 | freshness checks |
+| DUPLICATE_REQUEST | 409 | replayed `request_id` |
+| UNKNOWN_COMMAND / UNKNOWN_TOOL | 400 | not registered |
+| INVALID_ARGS | 422 | argument validation |
+| POLICY_DENIED | 403 | denied by policy |
+| APPROVAL_REQUIRED | 403 | needs approval (not available in Phase 1) |
+| APP_NOT_ALLOWED / APP_NOT_FOUND | 403 / 404 | allowlist / not installed |
+| OUT_OF_BOUNDS | 422 | point not on a monitor |
+| FOCUS_MISMATCH / FOCUS_FAILED | 409 | foreground guard / could not focus |
+| TARGET_ELEVATED | 403 | foreground is admin or unknown |
+| AGENT_STOPPED | 423 | emergency stop latched |
+| BUSY | 409 | an action is running |
+| RATE_LIMITED | 429 | |
+| TOOL_TIMEOUT | 504 | action exceeded timeout (stop is latched) |
+| TOOL_FAILED / INTERNAL | 500 | adapter error / unexpected |
+
+---
+
+# Protocol v1 additions for Phases 2–5 (phone ↔ PC)
+
+The envelope format above is unchanged (`protocol: 1`). These are additional command types, events and routes.
+
+## Remote reachability
+
+The agent still listens only on `127.0.0.1`. To reach it from the phone, use Tailscale on both devices and publish the local port to your tailnet over HTTPS:
+
+```
+tailscale serve --bg http://127.0.0.1:8765
+```
+
+Then set `JARVIS_PUBLIC_HOSTNAMES=<pc-name>.<tailnet>.ts.net` so the Host check accepts that name. The phone uses `https://<pc-name>.<tailnet>.ts.net` and `wss://…/v1/ws`. Nothing is exposed to the public internet.
+
+## Credentials
+
+- **Local token**: as in Phase 1 (`session.token`), for the CLI on the PC.
+- **Device credential** (phone): `Authorization: Bearer <device_id>.<secret>`. Issued once by pairing; only `sha256(secret)` is stored on the PC. Revocable (`jarvis-desktop devices revoke <id>`).
+
+## Routes
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/v1/pairing/start` | local token only | create a one-time pairing code (8 chars, 120 s, 5 attempts) |
+| POST | `/v1/pair` | none (the code is the credential); rate-limited | `{"code","device_name"}` → `{"device_id","device_secret","agent_name"}` |
+| GET | `/v1/devices` | local token only | list paired devices |
+| POST | `/v1/devices/{id}/revoke` | local token only | revoke a device (closes its sockets) |
+| POST | `/v1/transcribe` | local or device | body = audio bytes (`audio/mp4`, `audio/m4a`, `audio/aac`, `audio/wav`, `audio/webm`, `audio/ogg`; ≤ 4 MB, ≤ 60 s) → `{"text","language"}`; `language` is `en`, `bn`, `banglish`, or `mixed` |
+| GET | `/v1/ws` | local or device (header) | WebSocket carrying command envelopes up and event envelopes down |
+| GET | `/v1/tasks` | local or device | recent task history (`?limit=20`) |
+
+## WebSocket
+
+1. Connect with `Authorization: Bearer …`. (React Native's `WebSocket(url, null, {headers})` supports this on Android/iOS.)
+2. First client frame: `{"type":"hello","last_seq":<int or null>,"boot_id":"<uuid or null>"}`.
+3. Server replies `hello_ok` event with status + control owner, then replays buffered events with `seq > last_seq` if `boot_id` matches; otherwise sends `resync_required` and the client should fetch `/v1/tasks`.
+4. Every later client frame is a command envelope. Each command gets exactly one response event with the same `request_id` (an `error` or a type-specific event); asynchronous events (task progress etc.) have `request_id: null`.
+5. Server sends `heartbeat` every 15 s. Client should reconnect with backoff (1, 2, 5, 10, 30 s) if nothing arrives for 45 s.
+6. **Commands are never replayed by the server on reconnect**, and a client must not resend an un-acknowledged command with the same `request_id` expecting it to run again (it will get `DUPLICATE_REQUEST`).
+
+## Command types (in addition to Phase 1)
+
+| `type` | `payload` | Response event |
+|---|---|---|
+| `task.submit` | `{"instruction": str ≤ 2000, "source": "text"|"voice", "language": "en"|"bn"|"banglish"|"mixed"|null}` | `task_created` |
+| `task.cancel` | `{"task_id"}` | `task_updated` |
+| `task.pause` | `{"task_id"}` | `task_updated` |
+| `task.resume` | `{"task_id"}` | `task_updated` |
+| `task.answer` | `{"task_id", "answer": str ≤ 500}` (reply to `needs_user_input`) | `task_updated` |
+| `approval.respond` | `{"approval_id", "decision": "approve"|"reject", "step_hash"}` | `approval_resolved` |
+| `control.take` | `{}` (human takes over; AI pauses) | `control_changed` |
+| `control.release` | `{}` | `control_changed` |
+| `manual.input` | `{"tool": one of mouse_move/mouse_click/mouse_scroll/keyboard_type/keyboard_press/keyboard_hotkey, "args": {...}}` only while the human owns control | `tool_result` |
+| `screen.capture` | `{"monitor": 0, "max_width": 320–1600 (default 1280)}` | `screenshot` |
+
+`tool.invoke` from a device is treated like `manual.input` (requires human control); AI actions only come from tasks.
+
+## Events
+
+| `type` | `payload` |
+|---|---|
+| `hello_ok` | status payload + `"control_owner"` |
+| `heartbeat` | `{}` |
+| `resync_required` | `{}` |
+| `task_created`, `task_updated` | `{"task": Task}` |
+| `step_updated` | `{"task_id", "step": Step}` |
+| `approval_requested` | `{"approval": Approval}` |
+| `approval_resolved` | `{"approval_id", "decision": "approved"|"rejected"|"expired"}` |
+| `control_changed` | `{"owner": "ai"|"human", "by": device name}` |
+| `screenshot` | `{"mime":"image/jpeg","image_base64","width","height","origin_x","origin_y","scale","monitor"}` |
+
+```text
+Task     = {task_id, instruction, source, state, created_at, updated_at, steps: [Step], message: str|null,
+            question: str|null, origin_device: str|null}
+state    = created | planning | executing | awaiting_approval | verifying | paused | needs_user_input
+           | completed | failed | cancelled | connection_lost
+Step     = {step_id, index, description, tool, args_preview, state, error_code|null, started_at, finished_at}
+           state = pending | awaiting_approval | running | succeeded | failed | rejected | skipped
+Approval = {approval_id, task_id, step_id, description, tool, args, step_hash, reason, expires_at}
+```
+
+`args_preview` redacts typed text to its length; `Approval.args` shows the full arguments to the authenticated user so they can see exactly what will be sent.
+
+## New error codes
+
+`CONTROL_HELD_BY_HUMAN` (409, AI action while human has control), `NOT_IN_CONTROL` (409, manual input without taking control), `TASK_NOT_FOUND` (404), `APPROVAL_NOT_FOUND` (404), `APPROVAL_MISMATCH` (409, wrong `step_hash` or expired), `PAIRING_FAILED` (401), `PLANNER_UNAVAILABLE` (503, no API key / model), `PLANNER_ERROR` (502), `UNSUPPORTED_MEDIA` (415).
