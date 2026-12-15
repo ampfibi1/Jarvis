@@ -1,4 +1,6 @@
-# Setup: PC agent, Gemini key, phone app
+# Setup from source: PC agent, Gemini key, phone app
+
+Just want to download and click? Use [`INSTALL.md`](INSTALL.md). This page is for running from the source code.
 
 This is the end-to-end guide for one person, one Windows PC and one Android phone. The agent on the PC does all the work; the phone is a remote control. The Gemini API key stays on the PC.
 
