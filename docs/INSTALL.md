@@ -34,10 +34,11 @@ Done. The phone shows **Online**. If it says it can't reach the PC, it shows a b
 
 ## Using it
 
-- **Hold the mic** and speak in English, Bangla or Banglish (*"open Edge and search weather in Dhaka"*, *"notepad khulo ar likho ami bhalo achi"*). Check the text, tap **Send**.
-- JARVIS asks you to **Approve** before it clicks, presses Enter, or opens a website.
-- **PC screen** shows the PC live (refreshes every second). **Take control** lets you click (or double-click / right-click), scroll, type, use arrow keys, Esc, Tab, and Copy/Paste/Undo yourself. The AI pauses while you have control.
-- **STOP** (red) is on every screen. On the PC: the STOP button in the window, or **Ctrl+Alt+Shift+S**.
+- **Tap the round button and just talk** (English, Bangla or Banglish), e.g. *"open Edge and search weather in Dhaka"*, *"notepad khulo ar likho ami bhalo achi"*. When you stop speaking, JARVIS does it on the PC while you watch the screen on your phone, then says what it did and listens again. Tap the button again to end; it also stops listening after 15 seconds of silence.
+- JARVIS says *"I need your OK"* and shows an **Approve** card before it sends, submits, deletes or opens a website. Nothing like that happens without your tap.
+- **⌨️** lets you type an instruction instead.
+- **Tap the PC screen** (or **Remote control**) to drive the PC yourself, like AnyDesk: tap to click (or double-click / right-click), scroll, type, arrow keys, Esc, Tab, Copy/Paste/Undo. The AI pauses while you have control.
+- **STOP** (red) is always on screen. On the PC: the STOP button in the window, or **Ctrl+Alt+Shift+S**. Saying *"stop"* or *"থামো"* also works.
 
 ## If something goes wrong
 

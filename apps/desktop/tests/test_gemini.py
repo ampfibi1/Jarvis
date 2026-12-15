@@ -120,3 +120,21 @@ def test_api_key_lookup_prefers_env(monkeypatch) -> None:
     from jarvis_desktop.security import secrets
 
     assert secrets.get_api_key({"GEMINI_API_KEY": " k "}) == "k"
+
+
+def test_low_thinking_requested(monkeypatch) -> None:
+    p, stub = provider_with(['{"status":"done","summary":"ok"}'], monkeypatch)
+    asyncio.run(p.decide("prompt", None))
+    assert stub.calls[0]["config"].thinking_config.thinking_level.value == "LOW"
+
+
+def test_thinking_level_rejected_falls_back(monkeypatch) -> None:
+    p, stub = provider_with(
+        [errors.APIError(400, {}), '{"status":"done","summary":"ok"}'], monkeypatch
+    )
+    assert asyncio.run(p.decide("prompt", None)).status == "done"
+    assert stub.calls[1]["config"].thinking_config is None
+    # Remembered for later requests.
+    stub.outcomes.append('{"status":"done","summary":"ok"}')
+    asyncio.run(p.decide("prompt", None))
+    assert stub.calls[2]["config"].thinking_config is None

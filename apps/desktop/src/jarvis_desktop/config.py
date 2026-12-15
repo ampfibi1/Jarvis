@@ -166,7 +166,7 @@ class Settings:
     apps_file: Path | None = None
     dev_mode: bool = False
     audit_verbose: bool = False
-    screenshot_max_width: int = 1600
+    screenshot_max_width: int = 1280
     tool_timeout_s: int = 30
     # Extra Host header values accepted (e.g. the Tailscale Serve name). These
     # never change what the agent binds to: it always listens on loopback.
@@ -240,6 +240,6 @@ class Settings:
             apps_file=apps_file,
             dev_mode=_bool(env, "JARVIS_DEV_MODE", False),
             audit_verbose=_bool(env, "JARVIS_AUDIT_VERBOSE", False),
-            screenshot_max_width=_int(env, "JARVIS_SCREENSHOT_MAX_WIDTH", 1600, 320, 7680),
+            screenshot_max_width=_int(env, "JARVIS_SCREENSHOT_MAX_WIDTH", 1280, 320, 7680),
             tool_timeout_s=_int(env, "JARVIS_TOOL_TIMEOUT_S", 30, 1, 120),
         )

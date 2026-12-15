@@ -38,6 +38,7 @@ class GeminiProvider:
         self._client = genai.Client(api_key=api_key)
         self.text_model = text_model
         self.transcribe_model = transcribe_model
+        self._thinking_ok = True  # cleared if the model rejects a thinking level
 
     async def check(self) -> dict[str, Any]:
         """Verify the configured models exist for this key (no tokens spent)."""
@@ -51,16 +52,31 @@ class GeminiProvider:
         return out
 
     async def _generate(
-        self, model: str, contents: list[Any], schema: dict[str, Any], system: str
+        self,
+        model: str,
+        contents: list[Any],
+        schema: dict[str, Any],
+        system: str,
+        thinking_level: str | None = None,
     ) -> str:
         from google.genai import errors, types
 
-        config = types.GenerateContentConfig(
-            system_instruction=system,
-            response_mime_type="application/json",
-            response_json_schema=schema,
-            temperature=0.1,
-        )
+        def make_config(thinking: bool) -> Any:
+            return types.GenerateContentConfig(
+                system_instruction=system,
+                response_mime_type="application/json",
+                response_json_schema=schema,
+                temperature=0.1,
+                # Long "thinking" made every step slow; one desktop action at a
+                # time needs little of it.
+                thinking_config=types.ThinkingConfig(
+                    thinking_level=types.ThinkingLevel(thinking_level)
+                )
+                if thinking and thinking_level
+                else None,
+            )
+
+        config = make_config(self._thinking_ok)
         delay = 2.0
         for attempt in range(1, MAX_ATTEMPTS + 1):
             try:
@@ -81,6 +97,12 @@ class GeminiProvider:
                     raise ProviderError("Gemini rejected the API key", unavailable=True) from None
                 if code == 404:
                     raise ProviderError(f"model {model!r} not found", unavailable=True) from None
+                if code == 400 and self._thinking_ok and thinking_level:
+                    # This model does not accept a thinking level: retry without it.
+                    log.warning("gemini thinking_level rejected; retrying without it")
+                    self._thinking_ok = False
+                    config = make_config(False)
+                    continue
                 if not retryable or attempt == MAX_ATTEMPTS:
                     raise ProviderError(
                         "Gemini rate limit reached (free tier?)"
@@ -103,7 +125,7 @@ class GeminiProvider:
         if screenshot_jpeg:
             contents.append(types.Part.from_bytes(data=screenshot_jpeg, mime_type="image/jpeg"))
         raw = await self._generate(
-            self.text_model, contents, DECISION_RESPONSE_SCHEMA, SYSTEM_INSTRUCTION
+            self.text_model, contents, DECISION_RESPONSE_SCHEMA, SYSTEM_INSTRUCTION, "LOW"
         )
         try:
             return AgentDecision.model_validate_json(raw)
@@ -118,7 +140,11 @@ class GeminiProvider:
             "Transcribe this audio.",
         ]
         raw = await self._generate(
-            self.transcribe_model, contents, TRANSCRIPT_RESPONSE_SCHEMA, TRANSCRIBE_INSTRUCTION
+            self.transcribe_model,
+            contents,
+            TRANSCRIPT_RESPONSE_SCHEMA,
+            TRANSCRIBE_INSTRUCTION,
+            "MINIMAL",
         )
         try:
             return Transcript.model_validate_json(raw)

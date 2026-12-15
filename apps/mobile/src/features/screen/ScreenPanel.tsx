@@ -1,5 +1,4 @@
-import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -11,7 +10,6 @@ import {
 
 import { MAX_KEYBOARD_TYPE_LEN, type ManualInputPayload } from '../../protocol/types';
 import {
-  captureScreen,
   describeError,
   manualInput,
   releaseControl,
@@ -21,9 +19,9 @@ import { useAppState } from '../../state/store';
 import { Button, Card, ErrorText, Input, Muted, styles } from '../../ui/components';
 import { colors } from '../../ui/theme';
 import { screenCenter, viewToScreen } from './coords';
+import { useLiveScreen } from './useLiveScreen';
 
-export const SCREEN_MAX_WIDTH = 1280;
-export const REFRESH_MS = 1000;
+export { REFRESH_MS, SCREEN_MAX_WIDTH } from './useLiveScreen';
 const SCROLL_NOTCHES = 3;
 
 type TapMode = 'click' | 'double' | 'right';
@@ -64,35 +62,12 @@ export function ScreenPanel() {
   const [text, setText] = useState('');
   const [lastTap, setLastTap] = useState<{ x: number; y: number } | null>(null);
   const [tapMode, setTapMode] = useState<TapMode>('click');
-  const inFlight = useRef(false);
   const inControl = owner === 'human';
 
-  const refresh = useCallback(async () => {
-    if (inFlight.current) return; // never stack captures
-    inFlight.current = true;
-    try {
-      await captureScreen(SCREEN_MAX_WIDTH);
-      setError(null);
-    } catch (e) {
-      setError(describeError(e));
-    } finally {
-      inFlight.current = false;
-    }
-  }, []);
-
-  // Auto-refresh only while this screen is focused and the socket is online.
-  useFocusEffect(
-    useCallback(() => {
-      if (!auto || !online) return undefined;
-      void refresh();
-      const t = setInterval(() => void refresh(), REFRESH_MS);
-      return () => clearInterval(t);
-    }, [auto, online, refresh]),
-  );
-
+  const { refresh, error: screenError } = useLiveScreen(auto);
   useEffect(() => {
-    if (!online) inFlight.current = false;
-  }, [online]);
+    if (screenError) setError(screenError);
+  }, [screenError]);
 
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
