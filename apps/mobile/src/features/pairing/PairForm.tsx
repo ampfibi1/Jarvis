@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Linking, Text, View } from 'react-native';
 
 import { saveCredential } from '../../services/credentials';
-import { HttpError, pair } from '../../services/http';
+import { HttpError, checkReachable, pair } from '../../services/http';
 import { startSession } from '../../services/session';
 import { normalizeBaseUrl } from '../../services/url';
 import { Button, Card, ErrorText, Input, Label, Muted, styles } from '../../ui/components';
@@ -16,8 +16,15 @@ export { PAIR_CODE_LEN, cleanPairCode };
 const TAILSCALE_PLAY = 'market://details?id=com.tailscale.ipn';
 const TAILSCALE_WEB = 'https://play.google.com/store/apps/details?id=com.tailscale.ipn';
 
+/** Play Store page: shows Install, or Open when Tailscale is already installed. */
+function openTailscale() {
+  void Linking.openURL(TAILSCALE_PLAY).catch(() => Linking.openURL(TAILSCALE_WEB));
+}
+
+type Reach = 'checking' | 'ok' | 'unreachable';
+
 export function friendlyPairError(e: unknown): { text: string; tailscaleHint: boolean } {
-  if (e instanceof HttpError) {
+  if (e instanceof HttpError && e.status !== 0) {
     if (e.status === 401 || e.code === 'PAIRING_FAILED') {
       return { text: 'The code was wrong or expired. Press "Pair a phone" on the PC again.', tailscaleHint: false };
     }
@@ -49,6 +56,16 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [tailscaleHint, setTailscaleHint] = useState(false);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [reach, setReach] = useState<Reach>('checking');
+
+  const probe = (baseUrl: string) => {
+    setReach('checking');
+    void checkReachable(baseUrl).then((ok) => setReach(ok ? 'ok' : 'unreachable'));
+  };
+  useEffect(() => {
+    if (target) probe(target.baseUrl);
+  }, [target]);
 
   const doPair = async (baseUrl: string, c: string) => {
     setError(null);
@@ -94,11 +111,7 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
   };
 
   const hint = tailscaleHint ? (
-    <Button
-      title="Get Tailscale"
-      variant="secondary"
-      onPress={() => void Linking.openURL(TAILSCALE_PLAY).catch(() => Linking.openURL(TAILSCALE_WEB))}
-    />
+    <Button title="Open Tailscale" variant="secondary" onPress={openTailscale} />
   ) : null;
 
   if (scanning) {
@@ -120,7 +133,26 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
         <Card>
           <Text style={[styles.text, { fontWeight: "700", fontSize: 18 }]}>Pair with this PC?</Text>
           <Muted selectable>{host}</Muted>
+          <Text style={[styles.text, { marginTop: 8 }]}>
+            {reach === 'checking'
+              ? 'Checking the connection…'
+              : reach === 'ok'
+                ? '✓ PC found'
+                : "✗ Can't reach the PC yet"}
+          </Text>
+          {reach === 'unreachable' ? (
+            <Muted>
+              Open Tailscale on this phone, sign in with the same account as the PC, and turn it
+              on until it says Connected. Then press Check again.
+            </Muted>
+          ) : null}
         </Card>
+        {reach === 'unreachable' ? (
+          <View style={{ gap: 12 }}>
+            <Button title="Open Tailscale" variant="secondary" onPress={openTailscale} />
+            <Button title="Check again" variant="secondary" onPress={() => probe(target.baseUrl)} />
+          </View>
+        ) : null}
         <Label>This phone's name</Label>
         <Input value={name} onChangeText={setName} maxLength={40} />
         <ErrorText>{error}</ErrorText>
@@ -133,14 +165,32 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
 
   return (
     <View style={{ gap: 12 }}>
+      <Text style={[styles.text, { fontSize: 20, fontWeight: '700' }]}>Set up JARVIS</Text>
       <Card>
+        <Text style={[styles.text, { fontWeight: '700' }]}>
+          {step === 1 ? 'Step 1 of 2: ' : '✓ Step 1: '}Tailscale on this phone
+        </Text>
         <Muted>
-          1. On this phone, install Tailscale and sign in with the same account as the PC.{'\n'}
-          2. On the PC, open JARVIS and press "Pair a phone".{'\n'}
-          3. Scan the QR code it shows.
+          Tailscale is the private, encrypted link between this phone and your PC, so it works on
+          any Wi-Fi or mobile data. Install it, open it, sign in with the same account you used on
+          the PC, and turn it on until it says Connected.
         </Muted>
+        {step === 1 ? (
+          <View style={{ gap: 12, marginTop: 12 }}>
+            <Button title="Install or open Tailscale" onPress={openTailscale} />
+            <Button title="Done, it says Connected" variant="success" onPress={() => setStep(2)} />
+          </View>
+        ) : null}
       </Card>
-      <Button title="Scan QR code" onPress={() => { setError(null); setScanning(true); }} />
+      <Card style={step === 1 ? { opacity: 0.5 } : undefined}>
+        <Text style={[styles.text, { fontWeight: '700' }]}>Step 2 of 2: Scan the QR code</Text>
+        <Muted>On the PC, open JARVIS and press "Pair a phone". Then scan the QR code it shows.</Muted>
+        {step === 2 ? (
+          <View style={{ marginTop: 12 }}>
+            <Button title="Scan QR code" onPress={() => { setError(null); setScanning(true); }} />
+          </View>
+        ) : null}
+      </Card>
       {hint}
       <ErrorText>{error}</ErrorText>
       {manual ? (

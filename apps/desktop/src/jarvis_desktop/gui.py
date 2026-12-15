@@ -45,6 +45,19 @@ def _redirect_stdio(data_dir: Path) -> None:
         sys.stderr = sys.stderr or stream
 
 
+def next_step(has_key: bool, connected: bool, has_phone: bool) -> str:
+    if not has_key:
+        return "Next: get a free Gemini key and paste it in step 1."
+    if not connected:
+        return "Next: press Connect in step 2 and follow the browser."
+    if not has_phone:
+        return (
+            "Next: on your phone install Tailscale (same account) and the JARVIS app, "
+            "then press 'Pair a phone' here and scan the QR code."
+        )
+    return "✓ All set. Give JARVIS instructions from your phone."
+
+
 def _opener(url: str) -> Callable[[Any], None]:
     def handler(_event: Any) -> None:
         webbrowser.open(url)
@@ -69,6 +82,16 @@ class JarvisWindow:
         ttk.Label(top, text="JARVIS", font=("Segoe UI", 18, "bold")).pack(side="left")
         self.state_lbl = tk.Label(top, text="Starting…", font=("Segoe UI", 11))
         self.state_lbl.pack(side="right")
+        # One line telling the user what to do next (see next_step()).
+        self.next_lbl = tk.Label(
+            root,
+            text="",
+            font=("Segoe UI", 11, "bold"),
+            fg="#1565c0",
+            wraplength=430,
+            justify="left",
+        )
+        self.next_lbl.pack(fill="x", padx=12)
 
         # 1. Gemini key
         f1 = ttk.LabelFrame(root, text="1. Gemini API key")
@@ -270,6 +293,9 @@ class JarvisWindow:
             self.state_lbl.config(text=text, fg=GREEN)
 
     def show_devices(self, devices: list[dict[str, Any]]) -> None:
+        self.next_lbl.config(
+            text=next_step(self.c.has_api_key(), self.c.public_url is not None, bool(devices))
+        )
         for w in self.devices_box.winfo_children():
             w.destroy()
         if not devices:
