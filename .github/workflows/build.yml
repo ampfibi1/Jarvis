@@ -88,9 +88,14 @@ jobs:
         run: npm ci
       - name: Generate native Android project
         run: npx expo prebuild --platform android --no-install --clean
+      # Caches Gradle and its plugins between runs, so a brief outage of the
+      # Gradle plugin portal no longer breaks the build.
+      - uses: gradle/actions/setup-gradle@v4
       - name: Build release APK
         working-directory: apps/mobile/android
-        run: ./gradlew assembleRelease --no-daemon
+        # One automatic retry: plugin downloads from plugins.gradle.org
+        # occasionally fail ("foojay-resolver-convention ... was not found").
+        run: ./gradlew assembleRelease --no-daemon || { echo "retrying once in 60 s"; sleep 60; ./gradlew assembleRelease --no-daemon; }
       - name: Rename
         run: cp android/app/build/outputs/apk/release/app-release.apk JARVIS-Android.apk
       - uses: actions/upload-artifact@v4
