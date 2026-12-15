@@ -86,6 +86,16 @@ jobs:
           java-version: "17"
       - name: Install
         run: npm ci
+      - name: Drop Gradle's toolchain auto-download plugin
+        # React Native's Gradle plugin applies foojay-resolver-convention only to
+        # download a JDK when the required one (17) is missing. setup-java
+        # already provides JDK 17, and resolving that plugin from
+        # plugins.gradle.org has been failing on hosted runners, so remove it.
+        run: |
+          f=node_modules/@react-native/gradle-plugin/settings.gradle.kts
+          grep -q 'foojay-resolver-convention' "$f"
+          sed -i '/foojay-resolver-convention/d' "$f"
+          ! grep -q 'foojay' "$f"
       - name: Generate native Android project
         run: npx expo prebuild --platform android --no-install --clean
       # Caches Gradle and its plugins between runs, so a brief outage of the
@@ -93,8 +103,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Build release APK
         working-directory: apps/mobile/android
-        # One automatic retry: plugin downloads from plugins.gradle.org
-        # occasionally fail ("foojay-resolver-convention ... was not found").
+        # One automatic retry for other transient download failures.
         run: ./gradlew assembleRelease --no-daemon || { echo "retrying once in 60 s"; sleep 60; ./gradlew assembleRelease --no-daemon; }
       - name: Rename
         run: cp android/app/build/outputs/apk/release/app-release.apk JARVIS-Android.apk
