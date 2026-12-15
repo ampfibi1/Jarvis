@@ -1,15 +1,47 @@
+import { File } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import type { RawUploader } from './http';
 
-/** Native raw-body upload (no multipart): the file bytes are the request body. */
+/**
+ * Raw-body upload (no multipart): the file bytes are the request body.
+ *
+ * Reads the file and POSTs it with fetch. The old native background upload
+ * failed on real phones ("Could not upload the recording to the PC"); it is
+ * kept only as a fallback, in the foreground.
+ */
 export const nativeUploader: RawUploader = async (url, fileUri, headers) => {
-  const r = await FileSystem.uploadAsync(url, fileUri, {
-    httpMethod: 'POST',
-    uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
-    headers,
-  });
-  return { status: r.status, body: r.body };
+  let firstError: unknown = null;
+  try {
+    const data = await new File(fileUri).arrayBuffer();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 60_000);
+    try {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: new Uint8Array(data),
+        signal: ctrl.signal,
+      });
+      return { status: res.status, body: await res.text() };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (e) {
+    firstError = e;
+  }
+  try {
+    const r = await FileSystem.uploadAsync(url, fileUri, {
+      httpMethod: 'POST',
+      uploadType: FileSystem.FileSystemUploadType.BINARY_CONTENT,
+      sessionType: FileSystem.FileSystemSessionType.FOREGROUND,
+      headers,
+    });
+    return { status: r.status, body: r.body };
+  } catch (e) {
+    const why = (x: unknown) => (x instanceof Error ? x.message : String(x));
+    throw new Error(`${why(firstError)} / ${why(e)}`);
+  }
 };
 
 export async function fileSize(uri: string): Promise<number | null> {

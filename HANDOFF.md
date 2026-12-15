@@ -1140,3 +1140,14 @@ computer-control bot.**
 - **Speed:** Gemini thinking level LOW for planning and MINIMAL for transcription (falls back automatically if a model rejects it); planning screenshots 1280 px wide instead of 1600.
 - **Gemini key stays on the PC only.** The phone sends audio to its own PC, which calls Gemini. Putting the key on the phone too would add a second place to steal it from and would not make it faster: the slow parts were the edit step and model thinking time, both removed.
 - Tests: desktop 290 (+2 Gemini thinking tests), mobile 115 (+VAD and spoken-reply tests). Not yet run on the real phone.
+
+## 2026-12-15: v0.5.0 touchpad, full screen, voice upload fix
+
+**User feedback from the real phone:** voice failed with "Could not upload the recording to the PC"; they want a laptop-style touchpad under the live screen with click buttons, a keyboard, live two-finger scrolling, all existing actions kept, and a full-screen view of only the PC screen.
+
+- **Voice upload:** the recording is now read with the new `expo-file-system` `File` API and posted with `fetch` (60 s timeout); if that fails, it falls back to the legacy `uploadAsync` in foreground mode. The error now includes the underlying reason, so the next report says why. The root cause on the user's phone is not confirmed yet.
+- **Touchpad (Screen page, while in control):** one finger moves the cursor (relative, with light acceleration), tap = left click, two-finger tap = right click, two-finger drag = scroll (24 dp per wheel notch, natural direction). An orange dot shows where JARVIS put the cursor. Left click / Double / Right click buttons under the pad. The page doesn't scroll while a finger is on the pad. All earlier controls are kept (tap-on-picture with Click/Double/Right-click mode, scroll buttons, type, Enter, Backspace, keys, hotkeys).
+- **Input queue:** one request in flight; moves merge into the newest position, scrolls add up, clicks and keys keep order and are retried on BUSY/RATE_LIMITED. A screenshot is requested right after each click, key or scroll, so the result shows within about a third of a second.
+- **Agent:** screenshot rate limit raised from 2/s to 4/s (actions stay at 10/s) so scrolling looks live.
+- **Full screen:** a modal with only the PC screen, live, rotated sideways by default (Rotate toggles). While in control the whole picture is the touchpad, with Left/Double/Right chips.
+- Tests: mobile 127 (+touchpad math, input queue, rotation). Checked in a web build with Playwright: pad drag moves the cursor dot by the expected amount, full screen opens and rotates. Not yet run on the real phone.

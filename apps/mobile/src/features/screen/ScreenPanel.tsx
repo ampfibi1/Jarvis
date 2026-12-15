@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Image,
   Pressable,
@@ -18,7 +18,10 @@ import {
 import { useAppState } from '../../state/store';
 import { Button, Card, ErrorText, Input, Muted, styles } from '../../ui/components';
 import { colors } from '../../ui/theme';
-import { screenCenter, viewToScreen } from './coords';
+import { movePointer, screenCenter, screenToView, scrollNotches, viewToScreen } from './coords';
+import { CursorMarker, FullScreen } from './FullScreen';
+import { InputQueue } from './inputQueue';
+import { Touchpad, type TouchpadHandlers } from './Touchpad';
 import { useLiveScreen } from './useLiveScreen';
 
 export { REFRESH_MS, SCREEN_MAX_WIDTH } from './useLiveScreen';
@@ -51,7 +54,12 @@ const HOTKEYS: Array<{ keys: string[]; label: string }> = [
  * Live-ish screen preview (pull model: screen.capture every 2 s while the
  * screen is focused) plus manual control while the human owns control.
  */
-export function ScreenPanel() {
+export function ScreenPanel({
+  onTouchpadActive,
+}: {
+  /** Lets the page stop scrolling while a finger is on the touchpad. */
+  onTouchpadActive?: (active: boolean) => void;
+} = {}) {
   const shot = useAppState((s) => s.screenshot);
   const owner = useAppState((s) => s.controlOwner);
   const online = useAppState((s) => s.connection === 'online');
@@ -62,9 +70,73 @@ export function ScreenPanel() {
   const [text, setText] = useState('');
   const [lastTap, setLastTap] = useState<{ x: number; y: number } | null>(null);
   const [tapMode, setTapMode] = useState<TapMode>('click');
+  const [full, setFull] = useState(false);
+  const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  const cursorRef = useRef<{ x: number; y: number } | null>(null);
+  const scrollRest = useRef(0);
+  const shotRef = useRef(shot);
+  shotRef.current = shot;
   const inControl = owner === 'human';
 
-  const { refresh, error: screenError } = useLiveScreen(auto);
+  const { refresh, kick, error: screenError } = useLiveScreen(auto);
+
+  // Every input goes through one queue: moves are merged, clicks keep their
+  // order, and the picture refreshes right after each click, key or scroll.
+  const kickRef = useRef(kick);
+  kickRef.current = kick;
+  const queue = useMemo(
+    () =>
+      new InputQueue(
+        (p) => manualInput(p),
+        (e) => setError(describeError(e)),
+        (p) => {
+          if (p.tool !== 'mouse_move') kickRef.current(p.tool === 'mouse_scroll' ? 0 : 150);
+        },
+      ),
+    [],
+  );
+  useEffect(() => {
+    if (!inControl) queue.clear();
+  }, [inControl, queue]);
+
+  const placeCursor = (pt: { x: number; y: number }) => {
+    cursorRef.current = pt;
+    setCursor(pt);
+  };
+  const currentCursor = () => {
+    const s0 = shotRef.current;
+    if (!cursorRef.current && s0) placeCursor(screenCenter(s0));
+    return cursorRef.current;
+  };
+  const clickAtCursor = (button: 'left' | 'right', count: 1 | 2) => {
+    const pt = currentCursor();
+    if (!inControl || !pt) return;
+    setError(null);
+    queue.push({ tool: 'mouse_click', args: { x: pt.x, y: pt.y, button, count } });
+  };
+  const pad: TouchpadHandlers = {
+    onMove: (dx, dy, padWidth) => {
+      const s0 = shotRef.current;
+      const pt = currentCursor();
+      if (!inControl || !s0 || !pt) return;
+      const next = movePointer(pt, dx, dy, padWidth, s0);
+      if (next.x === pt.x && next.y === pt.y) return;
+      placeCursor(next);
+      queue.push({ tool: 'mouse_move', args: next });
+    },
+    onScroll: (_dx, dy) => {
+      const pt = currentCursor();
+      if (!inControl || !pt) return;
+      const { notches, rest } = scrollNotches(scrollRest.current + dy);
+      scrollRest.current = rest;
+      if (notches !== 0) queue.push({ tool: 'mouse_scroll', args: { x: pt.x, y: pt.y, notches } });
+    },
+    onTap: (fingers) => clickAtCursor(fingers >= 2 ? 'right' : 'left', 1),
+  };
+  const send = (p: ManualInputPayload) => {
+    setError(null);
+    queue.push(p);
+  };
   useEffect(() => {
     if (screenError) setError(screenError);
   }, [screenError]);
@@ -81,14 +153,13 @@ export function ScreenPanel() {
     }
   };
 
-  const sendInput = (p: ManualInputPayload) => act(p.tool, () => manualInput(p));
-
   const onTap = (e: GestureResponderEvent) => {
     if (!inControl || !shot) return;
     const pt = viewToScreen(e.nativeEvent.locationX, e.nativeEvent.locationY, shot, layout);
     if (!pt) return;
     setLastTap(pt);
-    void sendInput({
+    placeCursor(pt);
+    send({
       tool: 'mouse_click',
       args: {
         x: pt.x,
@@ -106,6 +177,7 @@ export function ScreenPanel() {
   };
 
   const aspect = shot ? shot.width / shot.height : 16 / 9;
+  const marker = shot && cursor ? screenToView(cursor, shot, layout) : null;
 
   return (
     <View style={{ gap: 12 }}>
@@ -135,45 +207,98 @@ export function ScreenPanel() {
         <Button title="Refresh" variant="secondary" disabled={!online} onPress={() => void refresh()} />
       </View>
 
-      <Pressable
-        onPress={onTap}
-        disabled={!inControl}
-        style={{
-          borderRadius: 8,
-          overflow: 'hidden',
-          borderWidth: 2,
-          borderColor: inControl ? colors.amber : 'transparent',
-        }}
-      >
-        {/* locationX/Y are relative to this view (the Image fills it exactly). */}
-        <View
-          onLayout={onLayout}
-          pointerEvents="box-only"
-          style={{ width: '100%', aspectRatio: aspect, backgroundColor: '#000' }}
+      <View>
+        <Pressable
+          onPress={onTap}
+          disabled={!inControl}
+          style={{
+            borderRadius: 8,
+            overflow: 'hidden',
+            borderWidth: 2,
+            borderColor: inControl ? colors.amber : 'transparent',
+          }}
         >
-          {shot ? (
-            <Image
-              source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
-              style={{ width: '100%', height: '100%' }}
-              resizeMode="contain"
-              fadeDuration={0}
-            />
-          ) : (
-            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-              <Muted>{online ? 'Loading screen…' : 'Offline'}</Muted>
-            </View>
-          )}
-        </View>
-      </Pressable>
+          {/* locationX/Y are relative to this view (the Image fills it exactly). */}
+          <View
+            onLayout={onLayout}
+            pointerEvents="box-only"
+            style={{ width: '100%', aspectRatio: aspect, backgroundColor: '#000' }}
+          >
+            {shot ? (
+              <Image
+                source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
+                style={{ width: '100%', height: '100%' }}
+                resizeMode="contain"
+                fadeDuration={0}
+              />
+            ) : (
+              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                <Muted>{online ? 'Loading screen…' : 'Offline'}</Muted>
+              </View>
+            )}
+            {marker && inControl ? <CursorMarker x={marker.x} y={marker.y} /> : null}
+          </View>
+        </Pressable>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Full screen"
+          onPress={() => setFull(true)}
+          hitSlop={8}
+          style={({ pressed }) => ({
+            position: 'absolute',
+            right: 8,
+            top: 8,
+            paddingHorizontal: 10,
+            paddingVertical: 6,
+            borderRadius: 14,
+            backgroundColor: pressed ? colors.accent : 'rgba(15,23,42,0.8)',
+          })}
+        >
+          <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>⛶ Full screen</Text>
+        </Pressable>
+      </View>
       <Muted>
         {inControl
-          ? `You have control. Tap the image to ${tapMode === 'right' ? 'right-click' : tapMode === 'double' ? 'double-click' : 'click'}.${lastTap ? ` Last: ${lastTap.x}, ${lastTap.y}` : ''}`
+          ? `You have control. Use the touchpad below, or tap the picture to ${tapMode === 'right' ? 'right-click' : tapMode === 'double' ? 'double-click' : 'click'} there.${lastTap ? ` Last: ${lastTap.x}, ${lastTap.y}` : ''}`
           : 'View only. Take control to click and type (the AI pauses).'}
       </Muted>
+
+      {inControl ? (
+        <View style={{ gap: 8 }}>
+          <Touchpad
+            {...pad}
+            onActive={onTouchpadActive}
+            style={{
+              height: 190,
+              borderRadius: 14,
+              backgroundColor: colors.cardHi,
+              borderWidth: 1,
+              borderColor: colors.border,
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Text
+              selectable={false}
+              pointerEvents="none"
+              style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}
+            >
+              {'Touchpad\nDrag to move · Tap to click\nTwo fingers: drag to scroll, tap to right-click'}
+            </Text>
+          </Touchpad>
+          <View style={{ flexDirection: 'row', gap: 6 }}>
+            <PadButton label="Left click" onPress={() => clickAtCursor('left', 1)} flex={2} />
+            <PadButton label="Double" onPress={() => clickAtCursor('left', 2)} flex={1} />
+            <PadButton label="Right click" onPress={() => clickAtCursor('right', 1)} flex={2} />
+          </View>
+        </View>
+      ) : null}
+      {/* Below the touchpad, so a message never shifts the pad under a finger. */}
       <ErrorText>{error}</ErrorText>
 
       {inControl ? (
         <Card>
+          <Muted>Tapping the picture does:</Muted>
           <View style={styles.row}>
             {TAP_MODES.map((m) => (
               <Button
@@ -193,7 +318,7 @@ export function ScreenPanel() {
               disabled={!shot}
               onPress={() =>
                 shot &&
-                void sendInput({
+                send({
                   tool: 'mouse_scroll',
                   args: { ...screenCenter(shot), notches: SCROLL_NOTCHES },
                 })
@@ -206,7 +331,7 @@ export function ScreenPanel() {
               disabled={!shot}
               onPress={() =>
                 shot &&
-                void sendInput({
+                send({
                   tool: 'mouse_scroll',
                   args: { ...screenCenter(shot), notches: -SCROLL_NOTCHES },
                 })
@@ -224,24 +349,23 @@ export function ScreenPanel() {
               title="Type"
               style={{ flex: 1 }}
               disabled={!text}
-              busy={busy === 'keyboard_type'}
-              onPress={async () => {
+              onPress={() => {
                 // Newlines would act as Enter; the agent rejects control chars.
                 const clean = text.replace(/[\r\n\t]/g, ' ');
                 if (!clean) return;
-                await sendInput({ tool: 'keyboard_type', args: { text: clean } });
+                send({ tool: 'keyboard_type', args: { text: clean } });
                 setText('');
               }}
             />
             <Button
               title="Enter"
               variant="secondary"
-              onPress={() => void sendInput({ tool: 'keyboard_press', args: { key: 'enter' } })}
+              onPress={() => send({ tool: 'keyboard_press', args: { key: 'enter' } })}
             />
             <Button
               title="Bksp"
               variant="secondary"
-              onPress={() => void sendInput({ tool: 'keyboard_press', args: { key: 'backspace' } })}
+              onPress={() => send({ tool: 'keyboard_press', args: { key: 'backspace' } })}
             />
           </View>
           <View style={[styles.row, { flexWrap: 'wrap' }]}>
@@ -251,7 +375,7 @@ export function ScreenPanel() {
                 title={k.label}
                 variant="secondary"
                 style={{ minWidth: 52, paddingHorizontal: 10 }}
-                onPress={() => void sendInput({ tool: 'keyboard_press', args: { key: k.key } })}
+                onPress={() => send({ tool: 'keyboard_press', args: { key: k.key } })}
               />
             ))}
           </View>
@@ -262,17 +386,49 @@ export function ScreenPanel() {
                 title={h.label}
                 variant="secondary"
                 style={{ flexGrow: 1 }}
-                onPress={() => void sendInput({ tool: 'keyboard_hotkey', args: { keys: h.keys } })}
+                onPress={() => send({ tool: 'keyboard_hotkey', args: { keys: h.keys } })}
               />
             ))}
           </View>
         </Card>
       ) : null}
+      <FullScreen
+        visible={full}
+        onClose={() => setFull(false)}
+        shot={shot}
+        cursor={cursor}
+        inControl={inControl}
+        handlers={pad}
+        onClick={clickAtCursor}
+      />
       {shot ? (
         <Text style={{ color: colors.muted, fontSize: 11 }}>
           Monitor {shot.monitor} · {shot.width}×{shot.height} · scale {shot.scale.toFixed(3)}
         </Text>
       ) : null}
     </View>
+  );
+}
+
+/** The wide buttons under the touchpad, like a laptop's. */
+function PadButton({ label, onPress, flex }: { label: string; onPress: () => void; flex: number }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      style={({ pressed }) => ({
+        flex,
+        height: 54,
+        borderRadius: 12,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pressed ? colors.accent : colors.card,
+        borderWidth: 1,
+        borderColor: colors.border,
+      })}
+    >
+      <Text style={{ color: colors.text, fontWeight: '700' }}>{label}</Text>
+    </Pressable>
   );
 }

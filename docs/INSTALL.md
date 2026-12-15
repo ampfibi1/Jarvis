@@ -37,7 +37,11 @@ Done. The phone shows **Online**. If it says it can't reach the PC, it shows a b
 - **Tap the round button and just talk** (English, Bangla or Banglish), e.g. *"open Edge and search weather in Dhaka"*, *"notepad khulo ar likho ami bhalo achi"*. When you stop speaking, JARVIS does it on the PC while you watch the screen on your phone, then says what it did and listens again. Tap the button again to end; it also stops listening after 15 seconds of silence.
 - JARVIS says *"I need your OK"* and shows an **Approve** card before it sends, submits, deletes or opens a website. Nothing like that happens without your tap.
 - **⌨️** lets you type an instruction instead.
-- **Tap the PC screen** (or **Remote control**) to drive the PC yourself, like AnyDesk: tap to click (or double-click / right-click), scroll, type, arrow keys, Esc, Tab, Copy/Paste/Undo. The AI pauses while you have control.
+- **Tap the PC screen** (or **Remote control**), then **Take control** to drive the PC yourself, like AnyDesk. The AI pauses while you have control.
+  - **Touchpad** under the screen, like a laptop's: drag one finger to move the mouse (an orange dot shows where it is), tap to click, tap with two fingers to right-click, drag two fingers up or down to scroll. The picture refreshes right after each click or scroll.
+  - **Left click / Double / Right click** buttons under the pad click where the orange dot is.
+  - You can still tap the picture itself to click there, use **Scroll up/down**, type text, Enter, Backspace, arrows, Esc, Tab, and Copy/Paste/Undo/Select all.
+  - **⛶ Full screen** shows only the PC screen (turned sideways; **Rotate** to change). While you have control, the whole picture works as the touchpad.
 - **STOP** (red) is always on screen. On the PC: the STOP button in the window, or **Ctrl+Alt+Shift+S**. Saying *"stop"* or *"থামো"* also works.
 
 ## If something goes wrong
@@ -49,6 +53,7 @@ Done. The phone shows **Online**. If it says it can't reach the PC, it shows a b
 | QR code expired | Press **New code** (codes last 2 minutes). |
 | Phone went back to the pairing screen | It was removed on the PC, or JARVIS was reinstalled. Pair again. |
 | Commands fail with a clock message | Turn on automatic date & time on the phone and the PC. |
+| Voice says *Could not upload the recording to the PC (…)* | The text in brackets says why. Check the phone shows **Connected**, then try again; if it keeps happening, send that text to whoever set JARVIS up. |
 | AI tasks fail | Paste the Gemini key again and press Save. Free keys have per-minute limits; wait a minute and retry. |
 | Lost or old phone | In the JARVIS window, press **Remove** next to it. |
 | Uninstall | Windows Settings → Apps → JARVIS → Uninstall. |

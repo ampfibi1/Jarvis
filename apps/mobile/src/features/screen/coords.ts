@@ -61,3 +61,62 @@ export function screenCenter(shot: ShotGeometry): { x: number; y: number } {
     y: Math.round(shot.origin_y + shot.height / shot.scale / 2),
   };
 }
+
+/** Screen bounds of the captured monitor, in screen pixels. */
+export function screenBounds(shot: ShotGeometry) {
+  return {
+    left: shot.origin_x,
+    top: shot.origin_y,
+    right: Math.round(shot.origin_x + shot.width / shot.scale) - 1,
+    bottom: Math.round(shot.origin_y + shot.height / shot.scale) - 1,
+  };
+}
+
+/**
+ * Touchpad movement → new cursor position, like a laptop touchpad:
+ * dragging across the full pad width moves about `sensitivity` monitor widths
+ * at normal speed, with a little acceleration for fast flicks.
+ */
+export function movePointer(
+  cursor: { x: number; y: number },
+  dx: number,
+  dy: number,
+  padWidth: number,
+  shot: ShotGeometry,
+  sensitivity = 1.2,
+): { x: number; y: number } {
+  const b = screenBounds(shot);
+  const monitorW = b.right - b.left + 1;
+  const base = (monitorW / Math.max(1, padWidth)) * sensitivity;
+  const speed = Math.hypot(dx, dy);
+  const accel = speed > 12 ? 1.6 : 1;
+  const x = Math.round(cursor.x + dx * base * accel);
+  const y = Math.round(cursor.y + dy * base * accel);
+  return {
+    x: Math.min(b.right, Math.max(b.left, x)),
+    y: Math.min(b.bottom, Math.max(b.top, y)),
+  };
+}
+
+/** Where to draw the cursor marker on the image view (inverse of viewToScreen). */
+export function screenToView(
+  pt: { x: number; y: number },
+  shot: ShotGeometry,
+  layout: Layout,
+): { x: number; y: number } | null {
+  if (shot.scale <= 0 || layout.viewWidth <= 0 || layout.viewHeight <= 0) return null;
+  const r = containRect(shot, layout);
+  return {
+    x: r.offsetX + (pt.x - shot.origin_x) * shot.scale * r.k,
+    y: r.offsetY + (pt.y - shot.origin_y) * shot.scale * r.k,
+  };
+}
+
+/** Two-finger vertical drag → wheel notches (positive = up), keeping the remainder. */
+export const SCROLL_PX_PER_NOTCH = 24;
+export function scrollNotches(accumDy: number): { notches: number; rest: number } {
+  // Natural scrolling: fingers moving down scroll the page up.
+  const n = Math.trunc(accumDy / SCROLL_PX_PER_NOTCH);
+  const notches = Math.max(-20, Math.min(20, n));
+  return { notches, rest: accumDy - notches * SCROLL_PX_PER_NOTCH };
+}
