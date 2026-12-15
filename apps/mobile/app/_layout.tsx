@@ -52,7 +52,10 @@ export default function RootLayout() {
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="pair" options={{ title: 'Pair with your PC', headerRight: () => null }} />
-        <Stack.Screen name="home" options={{ title: 'JARVIS', headerBackVisible: false }} />
+        <Stack.Screen
+          name="home"
+          options={{ title: 'JARVIS', headerBackVisible: false, headerRight: () => null }}
+        />
         <Stack.Screen name="task/[id]" options={{ title: 'Task' }} />
         <Stack.Screen name="screen" options={{ title: 'PC screen' }} />
         <Stack.Screen name="history" options={{ title: 'History' }} />

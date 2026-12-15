@@ -1129,3 +1129,14 @@ computer-control bot.**
 **Not done:** the APK is still signed with the standard debug key (updates install over each other, but anyone could sign an APK with the same key). Needs a private release keystore stored as a GitHub secret.
 
 **Tests:** desktop 288 passed (2 Windows-only skipped on Linux), mobile 106 passed; ruff, mypy (linux + win32), tsc clean. The window was driven through every state against a fake agent under Xvfb and screenshotted; the phone screens were rendered with Expo web and screenshotted. Not yet run on the real PC/phone.
+
+## 2026-12-15: v0.4.0 hands-free conversation (first real-phone feedback)
+
+**User feedback from the real phone:** recording failed with "prepareToRecordAsync rejected: AudioRecorder has already been prepared"; hold-to-talk plus an edit step felt slow; they want to just talk and have JARVIS act and answer, with the PC screen as the main view and steps hidden; AnyDesk-style manual control.
+
+- **Recorder bug fixed:** a quick tap released before recording left the Android recorder prepared; the next prepare failed. Now every prepare is followed by record or stop, and an "already prepared" error is recovered by stopping and preparing again.
+- **Conversation mode (new home screen):** tap once and talk. Voice-activity detection on the recorder's level meter ends the utterance after 1.2 s of silence (max 30 s, gives up after 15 s with no speech). Transcribed on the PC, sent straight as a task (no edit step), and the result, question or approval request is spoken with text-to-speech (`expo-speech`; Bangla voice if the phone has one). Then it listens again. Approvals still need a tap.
+- **Home:** live PC screen (1 s refresh) on top, short conversation (You / JARVIS / current step), round talk button, keyboard and STOP at the bottom. Tapping the screen opens remote control.
+- **Speed:** Gemini thinking level LOW for planning and MINIMAL for transcription (falls back automatically if a model rejects it); planning screenshots 1280 px wide instead of 1600.
+- **Gemini key stays on the PC only.** The phone sends audio to its own PC, which calls Gemini. Putting the key on the phone too would add a second place to steal it from and would not make it faster: the slow parts were the edit step and model thinking time, both removed.
+- Tests: desktop 290 (+2 Gemini thinking tests), mobile 115 (+VAD and spoken-reply tests). Not yet run on the real phone.

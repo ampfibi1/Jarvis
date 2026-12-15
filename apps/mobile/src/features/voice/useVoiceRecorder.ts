@@ -13,6 +13,7 @@ import { authHeader } from '../../services/credentials';
 import { transcribe } from '../../services/http';
 import { currentCredential } from '../../services/session';
 import { deleteFile, fileSize, nativeUploader } from '../../services/upload';
+import { isAlreadyPrepared } from './vad';
 
 /** Mono AAC in an MP4 (.m4a) container, 16 kHz, ~32 kbps: ~240 KB per minute. */
 export const VOICE_RECORDING: RecordingOptions = {
@@ -95,9 +96,18 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
         return;
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
-      await recorder.prepareToRecordAsync();
+      try {
+        await recorder.prepareToRecordAsync();
+      } catch (e) {
+        // A previous session was prepared but never recorded or stopped.
+        if (!isAlreadyPrepared(e)) throw e;
+        await recorder.stop().catch(() => undefined);
+        await recorder.prepareToRecordAsync();
+      }
       if (releasedRef.current) {
-        // A tap, or the first-time permission prompt: don't start a 60 s recording.
+        // A tap, or the first-time permission prompt: don't start a 60 s recording,
+        // and release the prepared session so the next prepare works.
+        await recorder.stop().catch(() => undefined);
         setError('Hold the mic button while you speak.');
         return;
       }
