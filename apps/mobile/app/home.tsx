@@ -11,8 +11,8 @@ import { useVoiceRecorder } from '../src/features/voice/useVoiceRecorder';
 import { MAX_INSTRUCTION_LEN, type Language } from '../src/protocol/types';
 import { describeError, emergencyStop, send, submitTask } from '../src/services/session';
 import { useAppState } from '../src/state/store';
-import { Button, Card, ErrorText, Input, Label, Muted, styles } from '../src/ui/components';
-import { ConnectionBadge } from '../src/ui/ConnectionBadge';
+import { Button, Card, ErrorText, Input, Label, Muted, Tile, styles } from '../src/ui/components';
+import { StatusHero } from '../src/ui/StatusHero';
 import { StopButton } from '../src/ui/StopButton';
 import { colors } from '../src/ui/theme';
 
@@ -88,31 +88,36 @@ export default function HomeScreen() {
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <ConnectionBadge />
+        <StatusHero />
 
         {stopped ? (
-          <Card style={{ borderColor: colors.red }}>
-            <Label>The agent is stopped</Label>
-            <Button
-              title="Resume agent"
-              variant="secondary"
-              disabled={!online}
-              onPress={() => void send('resume', {}).catch((e) => setError(describeError(e)))}
-            />
-          </Card>
+          <Button
+            title="Resume"
+            variant="success"
+            disabled={!online}
+            onPress={() => void send('resume', {}).catch((e) => setError(describeError(e)))}
+          />
         ) : null}
 
         {approvals.map((a) => (
           <ApprovalCard key={a.approval_id} approval={a} />
         ))}
 
+        <View style={{ paddingVertical: 8 }}>
+          <MicButton
+            phase={voice.phase}
+            startedAt={voice.startedAt}
+            onPressIn={() => void voice.start()}
+            onPressOut={() => void voice.finish()}
+            disabled={!online}
+          />
+        </View>
+
         <Card>
           <View style={[styles.row, { justifyContent: 'space-between' }]}>
-            <Label>Instruction</Label>
+            <Label>{source === 'voice' ? 'Check, then send' : 'Or type it'}</Label>
             {source === 'voice' && language ? (
-              <Text style={{ color: colors.accent, fontSize: 13 }}>
-                Voice · {LANG_LABEL[language]} (edit before sending)
-              </Text>
+              <Text style={{ color: colors.accent, fontSize: 13 }}>Voice · {LANG_LABEL[language]}</Text>
             ) : null}
           </View>
           <Input
@@ -124,30 +129,20 @@ export default function HomeScreen() {
                 setLanguage(null);
               }
             }}
-            placeholder="e.g. Open Chrome and search for NestJS authentication"
+            placeholder="e.g. Open Chrome and search for today's weather"
             multiline
             maxLength={MAX_INSTRUCTION_LEN}
           />
-          <Button title="Send" busy={busy} disabled={!text.trim()} onPress={() => void onSend()} />
+          <Button title="Send to PC" busy={busy} disabled={!text.trim() || !online} onPress={() => void onSend()} />
           <ErrorText>{error ?? voice.error}</ErrorText>
           {info ? <Muted>{info}</Muted> : null}
         </Card>
-
-        <MicButton
-          phase={voice.phase}
-          startedAt={voice.startedAt}
-          onPressIn={() => void voice.start()}
-          onPressOut={() => void voice.finish()}
-          disabled={!online}
-        />
-
-        <StopButton />
 
         {currentTask ? (
           <Link href={`/task/${currentTask.task_id}`} asChild>
             <Pressable>
               <Card>
-                <Muted>Current task</Muted>
+                <Muted>Current task · tap for details</Muted>
                 <Text style={styles.text} numberOfLines={2}>
                   {currentTask.instruction}
                 </Text>
@@ -157,10 +152,12 @@ export default function HomeScreen() {
           </Link>
         ) : null}
 
+        <StopButton />
+
         <View style={styles.row}>
-          <Button title="Screen" variant="secondary" style={{ flex: 1 }} onPress={() => router.push('/screen')} />
-          <Button title="History" variant="secondary" style={{ flex: 1 }} onPress={() => router.push('/history')} />
-          <Button title="Settings" variant="secondary" style={{ flex: 1 }} onPress={() => router.push('/settings')} />
+          <Tile icon="🖥️" title="PC screen" onPress={() => router.push('/screen')} />
+          <Tile icon="🕘" title="History" onPress={() => router.push('/history')} />
+          <Tile icon="⚙️" title="Settings" onPress={() => router.push('/settings')} />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

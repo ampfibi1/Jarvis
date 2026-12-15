@@ -24,3 +24,16 @@ export function usePairingStatus(): PairingStatus {
     () => status,
   );
 }
+
+/** A one-off message for the pairing screen (e.g. "this phone was removed on the PC"). */
+let notice: string | null = null;
+
+export function setPairingNotice(n: string | null) {
+  notice = n;
+}
+
+export function takePairingNotice(): string | null {
+  const n = notice;
+  notice = null;
+  return n;
+}

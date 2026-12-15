@@ -17,7 +17,7 @@ export default function SettingsScreen() {
   const onUnpair = () =>
     Alert.alert(
       'Unpair this phone?',
-      'The key is deleted from this phone. Also revoke it on the PC (jarvis-desktop devices revoke <id>) so it can never be used again.',
+      'The key is deleted from this phone. Also press Remove next to this phone in the JARVIS window on the PC, so it can never be used again.',
       [
         { text: 'Cancel', style: 'cancel' },
         {

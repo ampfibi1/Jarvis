@@ -1107,3 +1107,25 @@ computer-control bot.**
 ## 2026-12-15: v0.2.3 installer signature check fix
 
 - The v0.2.2 signature check still failed on the Windows CI runner even for a Microsoft-signed file. PowerShell now only prints the status and signer subject; Python checks status `Valid` and the exact `O=` organisation. Unit tests cover the matching; a Windows CI test runs it on a real signed file.
+
+## 2026-12-15: v0.3.0 polish and bug fixes
+
+**Found on the user's real PC (read-only checks):** Tailscale 1.106.6 installed, signed in and Running, HTTPS on, phone online in the tailnet, but `tailscale serve status` was empty. Older versions saved the PC address even when turning on Serve failed, so the window said "Phone address ✓" while the phone could never connect.
+
+**Desktop**
+- Window redesigned: three-step setup (Gemini key, Connect, Phone) with a progress bar, then a dashboard (status, STOP/Resume, phones with Remove and "Add another phone", settings). Closing asks whether to keep running; reopening brings the window to the front. App icon everywhere.
+- "Connected" now means Tailscale Serve really forwards HTTPS to JARVIS (`tailscale serve status --json`), checked at start and every 30 s. The address is saved only after Serve works. Tailscale's own error text is shown when Serve fails.
+- Tailscale is "signed in" only when `BackendState` is `Running` (a switched-off Tailscale used to count as connected). After a fresh install JARVIS waits for the Tailscale service and retries `tailscale up` if it exits early.
+- If the agent can't start (port in use, bad apps.toml, database), the window says so instead of failing silently.
+- Phone names with emoji or curly quotes are cleaned instead of failing pairing with "wrong code".
+- Installer stops a running JARVIS before updating.
+
+**Phone**
+- New home screen (status card with Try again, big hold-to-speak mic, typed fallback, STOP, tiles), welcome screen with logo, navy theme, launcher icon.
+- If the PC no longer accepts this phone (removed, or JARVIS reinstalled), the app notices (HTTP 401 probe while offline), forgets the credential and returns to pairing with an explanation. Before: "Offline" forever.
+- Clock difference between phone and PC is measured from `hello_ok` and corrected, so a wrong clock no longer makes every command fail; CLOCK_SKEW/EXPIRED get a plain message.
+- A quick tap on the mic (or the first-time permission prompt) no longer starts a 60-second recording.
+
+**Not done:** the APK is still signed with the standard debug key (updates install over each other, but anyone could sign an APK with the same key). Needs a private release keystore stored as a GitHub secret.
+
+**Tests:** desktop 288 passed (2 Windows-only skipped on Linux), mobile 106 passed; ruff, mypy (linux + win32), tsc clean. The window was driven through every state against a fake agent under Xvfb and screenshotted; the phone screens were rendered with Expo web and screenshotted. Not yet run on the real PC/phone.

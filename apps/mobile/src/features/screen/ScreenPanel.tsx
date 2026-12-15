@@ -23,8 +23,31 @@ import { colors } from '../../ui/theme';
 import { screenCenter, viewToScreen } from './coords';
 
 export const SCREEN_MAX_WIDTH = 1280;
-export const REFRESH_MS = 2000;
+export const REFRESH_MS = 1000;
 const SCROLL_NOTCHES = 3;
+
+type TapMode = 'click' | 'double' | 'right';
+const TAP_MODES: Array<{ mode: TapMode; label: string }> = [
+  { mode: 'click', label: 'Click' },
+  { mode: 'double', label: 'Double' },
+  { mode: 'right', label: 'Right-click' },
+];
+/** Keys and shortcuts the agent allows in manual control (see tools/keys.py, policy.py). */
+const KEYS: Array<{ key: string; label: string }> = [
+  { key: 'esc', label: 'Esc' },
+  { key: 'tab', label: 'Tab' },
+  { key: 'up', label: '↑' },
+  { key: 'down', label: '↓' },
+  { key: 'left', label: '←' },
+  { key: 'right', label: '→' },
+  { key: 'delete', label: 'Del' },
+];
+const HOTKEYS: Array<{ keys: string[]; label: string }> = [
+  { keys: ['ctrl', 'c'], label: 'Copy' },
+  { keys: ['ctrl', 'v'], label: 'Paste' },
+  { keys: ['ctrl', 'z'], label: 'Undo' },
+  { keys: ['ctrl', 'a'], label: 'Select all' },
+];
 
 /**
  * Live-ish screen preview (pull model: screen.capture every 2 s while the
@@ -40,6 +63,7 @@ export function ScreenPanel() {
   const [busy, setBusy] = useState<string | null>(null);
   const [text, setText] = useState('');
   const [lastTap, setLastTap] = useState<{ x: number; y: number } | null>(null);
+  const [tapMode, setTapMode] = useState<TapMode>('click');
   const inFlight = useRef(false);
   const inControl = owner === 'human';
 
@@ -89,7 +113,16 @@ export function ScreenPanel() {
     const pt = viewToScreen(e.nativeEvent.locationX, e.nativeEvent.locationY, shot, layout);
     if (!pt) return;
     setLastTap(pt);
-    void sendInput({ tool: 'mouse_click', args: { x: pt.x, y: pt.y, button: 'left', count: 1 } });
+    void sendInput({
+      tool: 'mouse_click',
+      args: {
+        x: pt.x,
+        y: pt.y,
+        button: tapMode === 'right' ? 'right' : 'left',
+        count: tapMode === 'double' ? 2 : 1,
+      },
+    });
+    if (tapMode !== 'click') setTapMode('click'); // one-shot, like a long-press menu
   };
 
   const onLayout = (e: LayoutChangeEvent) => {
@@ -159,13 +192,24 @@ export function ScreenPanel() {
       </Pressable>
       <Muted>
         {inControl
-          ? `You have control. Tap the image to click.${lastTap ? ` Last click: ${lastTap.x}, ${lastTap.y}` : ''}`
+          ? `You have control. Tap the image to ${tapMode === 'right' ? 'right-click' : tapMode === 'double' ? 'double-click' : 'click'}.${lastTap ? ` Last: ${lastTap.x}, ${lastTap.y}` : ''}`
           : 'View only. Take control to click and type (the AI pauses).'}
       </Muted>
       <ErrorText>{error}</ErrorText>
 
       {inControl ? (
         <Card>
+          <View style={styles.row}>
+            {TAP_MODES.map((m) => (
+              <Button
+                key={m.mode}
+                title={m.label}
+                variant={tapMode === m.mode ? 'primary' : 'secondary'}
+                style={{ flex: 1 }}
+                onPress={() => setTapMode(m.mode)}
+              />
+            ))}
+          </View>
           <View style={styles.row}>
             <Button
               title="Scroll up"
@@ -224,6 +268,28 @@ export function ScreenPanel() {
               variant="secondary"
               onPress={() => void sendInput({ tool: 'keyboard_press', args: { key: 'backspace' } })}
             />
+          </View>
+          <View style={[styles.row, { flexWrap: 'wrap' }]}>
+            {KEYS.map((k) => (
+              <Button
+                key={k.key}
+                title={k.label}
+                variant="secondary"
+                style={{ minWidth: 52, paddingHorizontal: 10 }}
+                onPress={() => void sendInput({ tool: 'keyboard_press', args: { key: k.key } })}
+              />
+            ))}
+          </View>
+          <View style={[styles.row, { flexWrap: 'wrap' }]}>
+            {HOTKEYS.map((h) => (
+              <Button
+                key={h.label}
+                title={h.label}
+                variant="secondary"
+                style={{ flexGrow: 1 }}
+                onPress={() => void sendInput({ tool: 'keyboard_hotkey', args: { keys: h.keys } })}
+              />
+            ))}
           </View>
         </Card>
       ) : null}

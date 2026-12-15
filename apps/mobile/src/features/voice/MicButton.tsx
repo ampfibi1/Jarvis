@@ -25,7 +25,9 @@ export function MicButton({
       ? `Recording… ${secs}s (release to send)`
       : phase === 'transcribing'
         ? 'Transcribing on PC…'
-        : 'Hold to talk';
+        : disabled
+          ? 'Connect to your PC to use voice'
+          : 'Hold to speak · English or বাংলা';
   return (
     <View style={{ alignItems: 'center', gap: 6 }}>
       <Pressable
@@ -42,7 +44,7 @@ export function MicButton({
           },
         ]}
       >
-        <Text style={s.icon}>{phase === 'recording' ? '●' : 'MIC'}</Text>
+        <Text style={s.icon}>{phase === 'recording' ? '■' : '🎙️'}</Text>
       </Pressable>
       <Text style={s.label}>{label}</Text>
     </View>
@@ -50,7 +52,15 @@ export function MicButton({
 }
 
 const s = StyleSheet.create({
-  mic: { width: 84, height: 84, borderRadius: 42, alignItems: 'center', justifyContent: 'center' },
-  icon: { fontSize: 20, fontWeight: '800', color: '#fff' },
-  label: { color: colors.muted, fontSize: 13 },
+  mic: {
+    width: 128,
+    height: 128,
+    borderRadius: 64,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 6,
+    borderColor: colors.accentSoft,
+  },
+  icon: { fontSize: 44, color: '#fff' },
+  label: { color: colors.muted, fontSize: 14 },
 });

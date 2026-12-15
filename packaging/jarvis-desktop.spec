@@ -21,6 +21,9 @@ hidden = (
 # keyring finds its Windows backend through package entry points, and some
 # libraries read their own version from metadata: ship that metadata.
 datas = copy_metadata("keyring") + copy_metadata("google-genai")
+# The window icon (PNG) used by the JARVIS window at runtime.
+datas += [("../apps/desktop/src/jarvis_desktop/assets", "jarvis_desktop/assets")]
+ICON = "windows/jarvis.ico"  # made by scripts/make_icon.py
 common = dict(
     pathex=["../apps/desktop/src"],
     hiddenimports=hidden,
@@ -38,6 +41,7 @@ cli_exe = EXE(
     exclude_binaries=True,
     name="jarvis-desktop",
     console=True,
+    icon=ICON,
     uac_admin=False,  # never request elevation
 )
 gui_exe = EXE(
@@ -47,6 +51,7 @@ gui_exe = EXE(
     exclude_binaries=True,
     name="JARVIS",
     console=False,
+    icon=ICON,
     uac_admin=False,
 )
 coll = COLLECT(

@@ -28,6 +28,10 @@ Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
 UninstallDisplayIcon={app}\JARVIS.exe
+SetupIconFile=jarvis.ico
+AppPublisherURL=https://github.com/ampfibi1/Jarvis
+AppSupportURL=https://github.com/ampfibi1/Jarvis/blob/main/docs/INSTALL.md
+VersionInfoVersion={#AppVersion}
 CloseApplications=yes
 
 [Files]
@@ -46,3 +50,15 @@ Filename: "{app}\JARVIS.exe"; Description: "Open JARVIS now"; Flags: nowait post
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM JARVIS.exe /F"; Flags: runhidden; RunOnceId: "StopJarvis"
+
+[Code]
+// Updating while JARVIS runs (it starts at sign-in) would leave files locked.
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  Code: Integer;
+begin
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM JARVIS.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Exec(ExpandConstant('{sys}\taskkill.exe'), '/IM jarvis-desktop.exe /F', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Sleep(500);
+  Result := '';
+end;

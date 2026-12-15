@@ -1,14 +1,18 @@
 export const colors = {
-  bg: '#0f1115',
-  card: '#1a1d24',
-  border: '#2a2e38',
-  text: '#f2f4f8',
-  muted: '#9aa3b2',
-  accent: '#4c8dff',
-  green: '#2ecc71',
-  amber: '#f5a623',
-  red: '#e5484d',
-  redDark: '#b3262b',
+  bg: '#0b1220',
+  card: '#121a2b',
+  cardHi: '#18223a',
+  border: '#22304d',
+  text: '#f1f5f9',
+  muted: '#94a3b8',
+  accent: '#3b82f6',
+  accentSoft: '#1e3a8a',
+  green: '#22c55e',
+  amber: '#f59e0b',
+  red: '#ef4444',
+  redDark: '#b91c1c',
 };
 
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24 };
+
+export const radius = { md: 12, lg: 16, xl: 24 };
