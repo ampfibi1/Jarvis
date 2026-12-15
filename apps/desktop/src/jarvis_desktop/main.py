@@ -4,168 +4,27 @@ from __future__ import annotations
 
 import argparse
 import base64
-import contextlib
 import json
 import logging
 import sys
-import threading
 from pathlib import Path
 from typing import Any
 
 from jarvis_desktop.config import ConfigError, Settings
-from jarvis_desktop.logging_setup import REDACTOR, configure_logging
+from jarvis_desktop.logging_setup import configure_logging
 
 log = logging.getLogger("jarvis_desktop")
 
 
-def build_adapter(use_fake: bool, abort: threading.Event) -> Any:
-    if use_fake:
-        from jarvis_desktop.tools.fake import FakeDesktopAdapter
-
-        adapter = FakeDesktopAdapter(abort=abort)
-        adapter.add_window("notepad.exe", "Untitled - Notepad (fake)")
-        adapter.foreground = adapter.windows[0].hwnd
-        return adapter
-    if sys.platform != "win32":
-        raise ConfigError("The real desktop adapter needs Windows. Use 'serve --fake' elsewhere.")
-    from jarvis_desktop.tools.win32 import Win32DesktopAdapter
-
-    return Win32DesktopAdapter(abort=abort)
-
-
-def build_provider(settings: Settings, api_key: str | None) -> Any:
-    if not api_key:
-        return None
-    from jarvis_desktop.ai.gemini import GeminiProvider
-
-    REDACTOR.add_secret(api_key)
-    return GeminiProvider(api_key, settings.gemini_text_model, settings.gemini_transcribe_model)
-
-
 def serve(settings: Settings, use_fake: bool) -> int:
-    import uvicorn
+    from jarvis_desktop.runtime import AdminRefusedError, Runtime
 
-    from jarvis_desktop.api.app import AgentState, create_app
-    from jarvis_desktop.orchestration.executor import Executor
-    from jarvis_desktop.orchestration.killswitch import KillSwitch
-    from jarvis_desktop.security.apps import AppResolver, load_apps
-    from jarvis_desktop.security.auth import generate_token, remove_token_file, write_token_file
-    from jarvis_desktop.storage.audit import AuditLog
-    from jarvis_desktop.tools.registry import ToolContext
-
-    if sys.platform == "win32" and not use_fake:
-        from jarvis_desktop.tools import win32
-
-        # Must run before any screen/window call so coordinates are physical pixels.
-        log.info("dpi awareness", extra={"fields": {"mode": win32.set_dpi_awareness()}})
-        if win32.is_process_elevated():
-            log.error("refusing to run as Administrator; start JARVIS from a normal shell")
-            return 2
-
-    kill = KillSwitch()
-    adapter = build_adapter(use_fake, kill.event)
-    apps = AppResolver(load_apps(settings.apps_file))
-    audit = AuditLog(settings.audit_path, verbose=settings.audit_verbose)
-    ctx = ToolContext(adapter, apps, kill, screenshot_max_width=settings.screenshot_max_width)
-    executor = Executor(ctx, audit, timeout_s=settings.tool_timeout_s)
-
-    from jarvis_desktop.security.secrets import get_api_key
-    from jarvis_desktop.storage.database import Database
-
-    provider = build_provider(settings, get_api_key())
-    db = Database(settings.db_path)
-    token = generate_token()
-    REDACTOR.add_secret(token)
-    token_path = write_token_file(settings.data_dir, token)
-    state = AgentState(
-        token=token,
-        port=settings.port,
-        executor=executor,
-        db=db,
-        provider_factory=lambda: provider,
-        public_hostnames=settings.public_hostnames,
-        max_task_steps=settings.max_task_steps,
-        send_screenshot=settings.planner_send_screenshot,
-        click_approval=settings.ai_click_approval,
-        ai_url_allowlist=settings.ai_url_allowlist,
-        approval_timeout_s=settings.approval_timeout_s,
-    )
-    if provider is None:
-        log.warning(
-            "Gemini is not configured: voice and AI tasks are disabled. "
-            "Set GEMINI_API_KEY or run 'jarvis-desktop set-api-key'."
-        )
-    else:
-        log.info(
-            "Gemini planner configured",
-            extra={
-                "fields": {
-                    "model": settings.gemini_text_model,
-                    "screenshots_to_model": settings.planner_send_screenshot,
-                }
-            },
-        )
-        if settings.planner_send_screenshot:
-            log.warning(
-                "AI tasks send screenshots of your screen to Google Gemini. On the free "
-                "tier Google may use this content to improve its products."
-            )
-    if settings.public_hostnames:
-        log.info(
-            "remote access names accepted",
-            extra={"fields": {"hostnames": list(settings.public_hostnames)}},
-        )
-    app = create_app(state, dev_mode=settings.dev_mode)
-
-    config = uvicorn.Config(
-        app,
-        host=settings.bind_host,  # validated loopback literal
-        port=settings.port,
-        log_config=None,
-        access_log=False,
-        server_header=False,
-        date_header=False,
-        ws_max_size=64 * 1024,  # reject oversized WebSocket frames at the protocol layer
-    )
-    server = uvicorn.Server(config)
-    audit.write("agent_start", adapter=adapter.name, host=settings.bind_host, port=settings.port)
-    log.info(
-        "JARVIS agent listening",
-        extra={
-            "fields": {
-                "url": f"http://{settings.bind_host}:{settings.port}",
-                "token_file": str(token_path),
-                "adapter": adapter.name,
-            }
-        },
-    )
-    hotkey = None
-    if sys.platform == "win32" and not use_fake:
-        hotkey = win32.StopHotkey(lambda: state.stop_from_thread("hotkey"))
-        if hotkey.start():
-            log.info(
-                "global emergency stop hotkey active",
-                extra={"fields": {"hotkey": win32.STOP_HOTKEY_LABEL}},
-            )
-        else:
-            log.warning(
-                "could not register the global stop hotkey (another app uses it); "
-                "use the phone STOP button or 'jarvis-desktop stop'"
-            )
     try:
-        # uvicorn re-raises the captured Ctrl+C after its own shutdown.
-        with contextlib.suppress(KeyboardInterrupt):
-            server.run()
-    finally:
-        # Safe shutdown: stop new actions, release any held input, revoke token.
-        executor.trip("shutdown")
-        if hotkey is not None:
-            hotkey.close()
-        remove_token_file(settings.data_dir)
-        audit.write("agent_stop")
-        audit.close()
-        db.close()
-        log.info("JARVIS agent stopped")
+        runtime = Runtime(settings, use_fake)
+    except AdminRefusedError as e:
+        log.error(str(e))
+        return 2
+    runtime.run()
     return 0
 
 
@@ -331,6 +190,7 @@ def _set_api_key() -> int:
 def _check_gemini(settings: Settings) -> int:
     import asyncio
 
+    from jarvis_desktop.runtime import build_provider
     from jarvis_desktop.security.secrets import get_api_key
 
     provider = build_provider(settings, get_api_key())

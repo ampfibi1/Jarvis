@@ -1,0 +1,170 @@
+"""Make the PC reachable from the phone over the internet, privately, via Tailscale.
+
+Steps the JARVIS window walks through (each can be retried):
+
+1. Tailscale installed?  If not, download the official installer from
+   pkgs.tailscale.com over HTTPS, check its Authenticode signature is valid and
+   issued to Tailscale, and start it (Windows shows its own admin prompt).
+2. Signed in?  If not, start ``tailscale up`` and open the sign-in page.
+3. Tailscale Serve on?  ``tailscale serve --bg http://127.0.0.1:<port>``: HTTPS
+   for this PC's private name, reachable only from the user's own tailnet.
+   JARVIS itself still listens on loopback only.
+
+Nothing here runs anything chosen by the AI or the phone: the commands are fixed.
+"""
+
+from __future__ import annotations
+
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.request
+import webbrowser
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from jarvis_desktop.setup_wizard import _run, detect_tailscale_name, find_tailscale
+
+INSTALLER_URL = "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe"
+TAILSCALE_SIGNER = "Tailscale Inc."
+PLAY_STORE_URL = "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
+_URL_RE = re.compile(r"https://[^\s\"'<>]+")
+
+Report = Callable[[str], None]
+
+
+@dataclass
+class ConnectResult:
+    ok: bool
+    hostname: str | None = None
+    message: str = ""
+    link: str | None = None  # a page the user must open (sign-in, enable Serve)
+
+
+def first_url(text: str) -> str | None:
+    m = _URL_RE.search(text or "")
+    return m.group(0).rstrip(".,)") if m else None
+
+
+def _signature_ok(path: Path) -> bool:  # pragma: no cover - Windows only
+    """Authenticode check via PowerShell (no extra dependencies)."""
+    script = (
+        "$s = Get-AuthenticodeSignature -LiteralPath $args[0]; "
+        "if ($s.Status -eq 'Valid' -and $s.SignerCertificate.Subject -match 'O=\"?Tailscale Inc') "
+        "{ exit 0 } else { exit 1 }"
+    )
+    r = _run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script, str(path)])
+    return r is not None and r.returncode == 0
+
+
+def install_tailscale(report: Report, wait_s: float = 900) -> bool:  # pragma: no cover
+    """Download, verify and launch the official installer; wait until it is installed."""
+    if sys.platform != "win32":
+        report("Automatic install is only available on Windows.")
+        return False
+    report("Downloading Tailscale…")
+    target = Path(tempfile.gettempdir()) / "tailscale-setup-latest.exe"
+    try:
+        with urllib.request.urlopen(INSTALLER_URL, timeout=120) as resp:
+            target.write_bytes(resp.read())
+    except OSError:
+        report("Download failed. Check the internet connection and try again.")
+        return False
+    if not _signature_ok(target):
+        target.unlink(missing_ok=True)
+        report("The download was not signed by Tailscale, so it was deleted.")
+        return False
+    report("Installing Tailscale: click Yes when Windows asks for permission.")
+    import ctypes
+
+    # ShellExecute so Windows can show the admin (UAC) prompt the installer needs.
+    ctypes.windll.shell32.ShellExecuteW(None, "open", str(target), None, None, 1)
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        if find_tailscale() is not None:
+            return True
+        time.sleep(3)
+    report("Tailscale was not installed. Click Connect to try again.")
+    return False
+
+
+def ensure_signed_in(exe: Path, report: Report, wait_s: float = 600) -> str | None:
+    name = detect_tailscale_name(exe)
+    if name:
+        return name
+    report("Opening the Tailscale sign-in page. Sign in with Google (or any account).")
+    try:
+        proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
+            [str(exe), "up"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+    except OSError:
+        report("Could not start Tailscale.")
+        return None
+    lines: list[str] = []
+
+    def _reader() -> None:
+        if proc.stdout is not None:
+            for line in proc.stdout:
+                lines.append(line)
+
+    threading.Thread(target=_reader, daemon=True).start()
+    opened = False
+    deadline = time.monotonic() + wait_s
+    try:
+        while time.monotonic() < deadline:
+            if not opened:
+                url = first_url("".join(lines))
+                if url and "tailscale.com" in url:
+                    webbrowser.open(url)
+                    opened = True
+            name = detect_tailscale_name(exe)
+            if name:
+                return name
+            time.sleep(2)
+        return None
+    finally:
+        if proc.poll() is None:
+            proc.terminate()
+
+
+def enable_serve(exe: Path, port: int) -> ConnectResult:
+    r = _run([str(exe), "serve", "--bg", f"http://127.0.0.1:{port}"])
+    if r is not None and r.returncode == 0:
+        return ConnectResult(True)
+    out = "" if r is None else (r.stdout or "") + (r.stderr or "")
+    link = first_url(out)
+    return ConnectResult(
+        False,
+        message="Tailscale needs one more click: open the page, approve, then press Connect again."
+        if link
+        else "Could not turn on Tailscale Serve.",
+        link=link,
+    )
+
+
+def connect(port: int, report: Report) -> ConnectResult:
+    exe = find_tailscale()
+    if exe is None:
+        if not install_tailscale(report):
+            return ConnectResult(False, message="Tailscale is not installed yet.")
+        exe = find_tailscale()
+        if exe is None:
+            return ConnectResult(False, message="Tailscale is not installed yet.")
+    name = ensure_signed_in(exe, report)
+    if not name:
+        return ConnectResult(False, message="Not signed in to Tailscale yet.")
+    report("Turning on private HTTPS for this PC…")
+    serve = enable_serve(exe, port)
+    if not serve.ok:
+        if serve.link:
+            webbrowser.open(serve.link)
+        return ConnectResult(False, hostname=name, message=serve.message, link=serve.link)
+    return ConnectResult(True, hostname=name, message=f"Connected as {name}")
