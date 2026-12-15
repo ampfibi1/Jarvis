@@ -1,5 +1,6 @@
-# Build JARVIS-Windows.zip locally (CI does the same in .github/workflows/build.yml).
-# Run from the repo root in a normal (non-admin) PowerShell.
+# Build JARVIS-Setup.exe locally (CI does the same in .github/workflows/build.yml).
+# Needs Python 3.13 and Inno Setup 6. Run from the repo root in a normal
+# (non-admin) PowerShell.
 $ErrorActionPreference = "Stop"
 Push-Location apps\desktop
 try {
@@ -7,12 +8,9 @@ try {
     .venv\Scripts\pip install -e ".[windows,packaging,dev]"
     .venv\Scripts\python -m pytest -q
     .venv\Scripts\pyinstaller ..\..\packaging\jarvis-desktop.spec --noconfirm --distpath dist --workpath build
-    $out = "dist\jarvis-desktop"
-    Copy-Item ..\..\packaging\windows\*.bat $out
-    Copy-Item ..\..\scripts\windows\install-startup.ps1 $out
-    Copy-Item ..\..\docs\INSTALL.md $out
-    Compress-Archive -Path "$out\*" -DestinationPath dist\JARVIS-Windows.zip -Force
 } finally {
     Pop-Location
 }
-Write-Host "Built apps\desktop\dist\JARVIS-Windows.zip"
+$ver = (Select-String -Path apps\desktop\src\jarvis_desktop\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$ver" packaging\windows\jarvis.iss
+Write-Host "Built apps\desktop\dist\JARVIS-Setup.exe"

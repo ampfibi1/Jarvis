@@ -49,6 +49,10 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | `open_url`: https only, hostname required, no userinfo, whitespace or control chars; app must be marked `accepts_url`; argv launch, no shell | `tools/schemas.py`, `security/apps.py` | `test_schemas_policy.py` |
 | Deep JSON nesting and unexpected errors return a typed error instead of crashing the socket | `api/app.py` | `test_remote.py` |
 | On-screen indicator: the agent console title shows when the AI is acting | `tasks.py`, adapters | fake adapter only |
+| JARVIS window: talks to the agent only via the loopback API with the per-start token; single instance; closing it shuts the agent down safely | `gui.py`, `controller.py`, `runtime.py` | `test_controller.py` (agent in a thread); window itself Windows only, manual |
+| Pairing QR / `jarvis://pair` link holds only the PC address and the one-time code (no secrets); the phone accepts only `https://*.ts.net` addresses from it and always asks for a tap to confirm | `controller.py::pairing_link`, mobile `pairLink.ts` | `test_pairing_link_round_trip`, `__tests__/pairLink.test.ts` |
+| Tailscale setup runs only fixed commands; a downloaded installer is run only if its Authenticode signature is valid and issued to Tailscale Inc.; Serve publishes to the tailnet only (never Funnel) | `connect.py` | parsing unit-tested; download/signature/UAC Windows only, manual |
+| Installer is per-user (no admin), autostart via the user's Run key, uninstall removes it | `packaging/windows/jarvis.iss` | built in CI; install not run |
 | Packaged agent runs at logon non-elevated (scheduled task, RunLevel Limited), never as a service or admin | `scripts/windows/install-startup.ps1` | Not run (Windows only) |
 
 ## Code review findings and status

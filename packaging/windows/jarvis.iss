@@ -1,0 +1,48 @@
+; Inno Setup script: builds JARVIS-Setup.exe from the PyInstaller folder.
+;   iscc /DAppVersion=0.2.0 packaging\windows\jarvis.iss
+; Per-user install: no admin rights needed, nothing installed system-wide.
+; JARVIS itself refuses to run as administrator.
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef DistDir
+  #define DistDir "..\..\apps\desktop\dist\jarvis-desktop"
+#endif
+
+[Setup]
+AppId={{6C1F2B9E-3D2A-4E7B-9A51-0C5E2F7A9B13}
+AppName=JARVIS
+AppVersion={#AppVersion}
+AppPublisher=JARVIS (personal build)
+DefaultDirName={localappdata}\Programs\JARVIS
+DisableDirPage=yes
+DisableProgramGroupPage=yes
+DisableReadyPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=..\..\apps\desktop\dist
+OutputBaseFilename=JARVIS-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\JARVIS.exe
+CloseApplications=yes
+
+[Files]
+Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
+
+[Icons]
+Name: "{autoprograms}\JARVIS"; Filename: "{app}\JARVIS.exe"
+Name: "{autodesktop}\JARVIS"; Filename: "{app}\JARVIS.exe"
+
+[Registry]
+; Start JARVIS (minimized) when this user signs in. Removed on uninstall.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "JARVIS"; ValueData: """{app}\JARVIS.exe"" --minimized"; Flags: uninsdeletevalue
+
+[Run]
+Filename: "{app}\JARVIS.exe"; Description: "Open JARVIS now"; Flags: nowait postinstall
+
+[UninstallRun]
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM JARVIS.exe /F"; Flags: runhidden; RunOnceId: "StopJarvis"

@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jarvis-desktop"
-version = "0.1.0"
-description = "JARVIS Windows desktop agent (Phase 1: local-only, allowlisted desktop tools)"
+version = "0.2.0"
+description = "JARVIS Windows desktop agent: voice-controlled, approval-gated PC automation"
 requires-python = ">=3.13"
 dependencies = [
     "fastapi==0.168.1",
@@ -13,6 +13,7 @@ dependencies = [
     "pydantic==2.14.4",
     "google-genai==3.9.0",
     "websockets==17.4",
+    "segno==1.6.6",  # QR code for phone pairing (pure Python)
 ]
 
 [project.optional-dependencies]

@@ -22,7 +22,7 @@ All six phases are implemented and pass their automated tests on Linux (fake des
 
 You hold the mic on your phone and speak. The phone sends the audio to **your PC**, which asks Gemini to transcribe it; you check the text and press Send. The PC agent then loops: look at the screen, ask Gemini for **one** next action, check it against strict rules, ask you to approve anything that clicks, submits or leaves trusted sites, do it, look again. You watch the steps and the screen on the phone, can take over by hand at any time, and STOP is always one tap away. The phone reaches the PC only through your private Tailscale network; the PC never opens a public port, and the Gemini key never leaves the PC.
 
-**Install (download and click): [`docs/INSTALL.md`](docs/INSTALL.md).** From source: [`docs/SETUP.md`](docs/SETUP.md). Development: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
+**Install: download `JARVIS-Setup.exe` and `JARVIS-Android.apk` from [Releases](https://github.com/ampfibi1/Jarvis/releases/latest) and follow [`docs/INSTALL.md`](docs/INSTALL.md).** From source: [`docs/SETUP.md`](docs/SETUP.md). Development: [`docs/DEVELOPMENT.md`](docs/DEVELOPMENT.md).
 
 ## Docs
 

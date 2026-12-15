@@ -1,6 +1,6 @@
 name: build
 
-# Builds the downloadable Windows app (zip) and Android app (APK).
+# Builds the Windows installer (JARVIS-Setup.exe) and Android app (APK).
 # - Every PR / push to main: builds and attaches them to the workflow run
 #   (Actions tab -> run -> "Artifacts", 30 days).
 # - Push to main with a new __version__ (or a v* tag): also publishes them
@@ -33,16 +33,10 @@ jobs:
         run: python -m pip install ".[windows,packaging]"
       - name: Build (PyInstaller, one folder)
         run: pyinstaller ..\..\packaging\jarvis-desktop.spec --noconfirm --distpath dist --workpath build
-      - name: Add launchers and guide
-        shell: pwsh
-        run: |
-          $out = "dist\jarvis-desktop"
-          Copy-Item ..\..\packaging\windows\*.bat $out
-          Copy-Item ..\..\scripts\windows\install-startup.ps1 $out
-          Copy-Item ..\..\docs\INSTALL.md $out
       - name: Smoke test the packaged exe (fake desktop, loopback only)
         shell: pwsh
         run: |
+          if (-not (Test-Path "dist\jarvis-desktop\JARVIS.exe")) { throw "JARVIS.exe missing" }
           $exe = Resolve-Path "dist\jarvis-desktop\jarvis-desktop.exe"
           & $exe --help
           if ($LASTEXITCODE -ne 0) { throw "--help failed" }
@@ -56,13 +50,22 @@ jobs:
           }
           Stop-Process -Id $p.Id -Force
           if (-not $ok) { throw "packaged agent did not answer 'status'" }
-      - name: Zip
+          # keyring must find the Windows Credential Manager backend when frozen
+          & $exe check-keyring
+          if ($LASTEXITCODE -ne 0) { throw "keyring backend not found in the packaged app" }
+      - name: Build installer (Inno Setup)
         shell: pwsh
-        run: Compress-Archive -Path dist\jarvis-desktop\* -DestinationPath dist\JARVIS-Windows.zip
+        working-directory: .
+        run: |
+          $ver = (Select-String -Path apps\desktop\src\jarvis_desktop\__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress; }
+          & $iscc "/DAppVersion=$ver" packaging\windows\jarvis.iss
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
       - uses: actions/upload-artifact@v4
         with:
-          name: JARVIS-Windows
-          path: apps/desktop/dist/JARVIS-Windows.zip
+          name: JARVIS-Setup
+          path: apps/desktop/dist/JARVIS-Setup.exe
           retention-days: 30
 
   android:
@@ -133,9 +136,9 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: JARVIS ${{ steps.v.outputs.tag }}
           files: |
-            out/JARVIS-Windows.zip
+            out/JARVIS-Setup.exe
             out/JARVIS-Android.apk
           body: |
-            Download **JARVIS-Windows.zip** for your PC and **JARVIS-Android.apk** for your phone.
-            Setup steps: [INSTALL.md](https://github.com/${{ github.repository }}/blob/main/docs/INSTALL.md) (also inside the zip).
+            **PC:** download and run **JARVIS-Setup.exe**. **Phone:** download and install **JARVIS-Android.apk**.
+            Step-by-step: [INSTALL.md](https://github.com/${{ github.repository }}/blob/main/docs/INSTALL.md).
             Personal, unsigned build: Windows SmartScreen and Android will warn before installing. Not yet tested on a real PC or phone.
