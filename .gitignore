@@ -12,6 +12,9 @@ logs/
 *.db
 *.sqlite
 *.png
+# App icons (drawn by scripts/make_icon.py) are not screenshots.
+!apps/mobile/assets/*.png
+!apps/desktop/src/jarvis_desktop/assets/*.png
 *.jpg
 !docs/**/*.png
 

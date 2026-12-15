@@ -18,7 +18,9 @@ TOP = (37, 99, 235)  # blue-600
 BOTTOM = (79, 70, 229)  # indigo-600
 
 
-def draw(size: int, rounded: bool = True, background: bool = True, scale: float = 1.0) -> Image.Image:
+def draw(
+    size: int, rounded: bool = True, background: bool = True, scale: float = 1.0
+) -> Image.Image:
     s = size * 4  # draw large, then downscale for smooth edges
     grad = Image.new("RGB", (s, s))
     px = grad.load()
