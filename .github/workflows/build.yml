@@ -3,7 +3,8 @@ name: build
 # Builds the downloadable Windows app (zip) and Android app (APK).
 # - Every PR / push to main: builds and attaches them to the workflow run
 #   (Actions tab -> run -> "Artifacts", 30 days).
-# - Pushing a tag like v0.1.0: also publishes them on a GitHub Release.
+# - Push to main with a new __version__ (or a v* tag): also publishes them
+#   on a GitHub Release.
 # No secrets are used or bundled. The APK is signed with the default debug
 # key, so it is for sideloading (personal use), not for the Play Store.
 
@@ -96,22 +97,45 @@ jobs:
           retention-days: 30
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    # Publishes a GitHub Release when main carries a version that has no
+    # release yet (version comes from apps/desktop/src/jarvis_desktop/__init__.py),
+    # or when a v* tag is pushed. Bump the version to publish a new release.
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: [windows, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Version
+        id: v
+        run: |
+          ver=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' apps/desktop/src/jarvis_desktop/__init__.py)
+          [ -n "$ver" ] || { echo "could not read __version__"; exit 1; }
+          echo "tag=v$ver" >> "$GITHUB_OUTPUT"
+          if git rev-parse -q --verify "refs/tags/v$ver" >/dev/null && [ "${GITHUB_REF}" != "refs/tags/v$ver" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "v$ver already released; bump __version__ to publish again"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v4
+        if: steps.v.outputs.publish == 'true'
         with:
           path: out
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
+        if: steps.v.outputs.publish == 'true'
         with:
+          tag_name: ${{ steps.v.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: JARVIS ${{ steps.v.outputs.tag }}
           files: |
             out/JARVIS-Windows.zip
             out/JARVIS-Android.apk
           body: |
             Download **JARVIS-Windows.zip** for your PC and **JARVIS-Android.apk** for your phone.
-            Setup steps: INSTALL.md (also inside the zip).
-            Unsigned personal build: Windows SmartScreen and Android will warn before installing.
+            Setup steps: [INSTALL.md](https://github.com/${{ github.repository }}/blob/main/docs/INSTALL.md) (also inside the zip).
+            Personal, unsigned build: Windows SmartScreen and Android will warn before installing. Not yet tested on a real PC or phone.
