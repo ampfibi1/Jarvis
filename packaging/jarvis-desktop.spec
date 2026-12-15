@@ -2,10 +2,13 @@
 #   cd apps\desktop
 #   .venv\Scripts\pip install -e ".[windows,packaging]"
 #   .venv\Scripts\pyinstaller ..\..\packaging\jarvis-desktop.spec --noconfirm
-# Output: apps\desktop\dist\jarvis-desktop\jarvis-desktop.exe (one-folder build;
-# one-folder starts faster and is less often flagged by antivirus than one-file).
-# No secrets are bundled: the Gemini key lives in Windows Credential Manager or
-# the environment, the session token is created at runtime.
+# Output folder apps\desktop\dist\jarvis-desktop\ with two programs sharing
+# the same libraries:
+#   JARVIS.exe          the window most people use (no console)
+#   jarvis-desktop.exe  the command line (serve, pair, stop, ...)
+# One-folder builds start faster and are flagged by antivirus less often than
+# one-file builds. No secrets are bundled: the Gemini key lives in Windows
+# Credential Manager, the session token is created at runtime.
 # ruff: noqa
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
@@ -15,26 +18,43 @@ hidden = (
     + collect_submodules("google.genai")
     + ["keyring.backends.Windows"]
 )
-
 # keyring finds its Windows backend through package entry points, and some
 # libraries read their own version from metadata: ship that metadata.
 datas = copy_metadata("keyring") + copy_metadata("google-genai")
-
-a = Analysis(
-    ["../apps/desktop/src/jarvis_desktop/main.py"],
+common = dict(
     pathex=["../apps/desktop/src"],
     hiddenimports=hidden,
     datas=datas,
-    excludes=["tkinter", "pytest", "mypy", "ruff"],
+    excludes=["pytest", "mypy", "ruff"],
 )
-pyz = PYZ(a.pure)
-exe = EXE(
-    pyz,
-    a.scripts,
+
+cli = Analysis(["../apps/desktop/src/jarvis_desktop/main.py"], **common)
+gui = Analysis(["../apps/desktop/src/jarvis_desktop/gui.py"], **common)
+
+cli_exe = EXE(
+    PYZ(cli.pure),
+    cli.scripts,
     [],
     exclude_binaries=True,
     name="jarvis-desktop",
-    console=True,  # the console window is the visible "agent is running" indicator
+    console=True,
     uac_admin=False,  # never request elevation
 )
-coll = COLLECT(exe, a.binaries, a.datas, name="jarvis-desktop")
+gui_exe = EXE(
+    PYZ(gui.pure),
+    gui.scripts,
+    [],
+    exclude_binaries=True,
+    name="JARVIS",
+    console=False,
+    uac_admin=False,
+)
+coll = COLLECT(
+    cli_exe,
+    cli.binaries,
+    cli.datas,
+    gui_exe,
+    gui.binaries,
+    gui.datas,
+    name="jarvis-desktop",
+)
