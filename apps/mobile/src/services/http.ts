@@ -87,6 +87,16 @@ export async function pair(
   };
 }
 
+/** True if the PC answers /v1/healthz (no credentials needed) within a few seconds. */
+export async function checkReachable(baseUrl: string, fetchImpl: FetchLike = fetch): Promise<boolean> {
+  try {
+    const res = await fetchWithTimeout(fetchImpl, `${baseUrl}/v1/healthz`, { method: 'GET' }, 6_000);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 /** GET /v1/tasks?limit=N. Accepts `{tasks:[...]}`, a bare array, or an event with payload.tasks. */
 export async function listTasks(opts: HttpClientOptions, limit = 20): Promise<Task[]> {
   const f = opts.fetchImpl ?? fetch;
