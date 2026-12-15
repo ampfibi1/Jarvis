@@ -1082,3 +1082,11 @@ computer-control bot.**
 - CI: gitleaks secret scan over the full history.
 - Desktop tests: 247 passed on Linux. Hotkey and path matching on real Windows are unverified (manual steps 39–40 in `docs/TEST_REPORT.md`).
 - Still open: real on-screen overlay (console title only), UI Automation targeting, code signing, and every real-device check.
+
+## 2026-12-15: v0.2.0 one-click install for non-technical users
+
+- **PC:** `JARVIS-Setup.exe` (Inno Setup, per-user, no admin) installs `JARVIS.exe`, a window with three steps: paste the Gemini key; **Connect** (installs Tailscale if missing after checking its signature, opens the Tailscale sign-in, turns on Tailscale Serve); **Pair a phone** (QR code with the PC address and one-time code). Also STOP/Resume and paired phones with Remove. Starts at sign-in.
+- **Phone:** **Scan QR code** → confirm → paired. Also works by scanning with the system camera (`jarvis://pair` deep link). Only `https://*.ts.net` addresses are accepted from a QR/link. Clear "install Tailscale" guidance when the PC can't be reached.
+- **Network decision (user chose):** Tailscale, not a public tunnel. Each device signs in to Tailscale once; nothing is reachable from the public internet.
+- Agent refactored into `runtime.Runtime` shared by `serve` and the window.
+- Tests: desktop 258 (incl. the window logic against a real agent thread), mobile 100. GUI, installer, Tailscale automation and QR scanning are unverified on real devices.

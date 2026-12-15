@@ -1,70 +1,50 @@
-# Install JARVIS (download and click)
+# Install JARVIS
 
-You need: a Windows 10/11 PC, an Android phone, a free Google account (for the Gemini key) and a free Tailscale account. About 15 minutes.
+You need a Windows 10/11 PC, an Android phone, and a Google account. It takes about 10 minutes. After that, the phone controls the PC from anywhere (home Wi-Fi, mobile data, a different city). Only phones you pair can control it.
 
-> These are personal, unsigned builds. Windows and Android will warn you before installing; that is expected. Nothing here has been tested on a real PC or phone yet, so please report anything that goes wrong.
+> These are personal, unsigned builds. Windows and Android will warn you before installing; that is expected. They have not yet been tested on a real PC or phone, so please report anything that goes wrong.
 
-## 1. Download both apps
+Downloads: **https://github.com/ampfibi1/Jarvis/releases/latest**
 
-1. Open the latest release: **https://github.com/ampfibi1/Jarvis/releases/latest**
-2. Download **JARVIS-Windows.zip** (on the PC) and **JARVIS-Android.apk** (on the phone).
+## On the PC
 
-No release yet? Open **https://github.com/ampfibi1/Jarvis/actions/workflows/build.yml**, click the newest green run, and download **JARVIS-Windows** and **JARVIS-Android** under *Artifacts* (you must be signed in to GitHub; each comes as a .zip, so unzip the APK first).
+1. Download **JARVIS-Setup.exe** and double-click it.
+   - If Windows says *"Windows protected your PC"*: click **More info → Run anyway**.
+   - It installs for your user only (no admin needed) and opens JARVIS when done. JARVIS also starts by itself when you sign in to Windows.
+2. In the JARVIS window:
+   - **1. Gemini API key**: click *Get a free key*, sign in with Google, click **Create API key**, copy it, paste it into JARVIS, and press **Save**.
+   - **2. Internet connection**: press **Connect**.
+     - If Tailscale is not installed, JARVIS downloads it (only if it is signed by Tailscale) and starts the installer: click **Yes** when Windows asks.
+     - A browser page opens: sign in to Tailscale (Google is fine). Use the **same account on the phone** later.
+     - If a page asks you to enable HTTPS or Serve, click to approve, then press **Connect** again.
+     - When it shows **✓ Phone address: https://…ts.net**, the PC is ready.
+   - **3. Phone**: press **Pair a phone**. A QR code appears for 2 minutes.
 
-## 2. Get a free Gemini API key
+Keep the JARVIS window open (minimizing is fine). Closing it stops JARVIS.
 
-1. Go to **https://aistudio.google.com/app/apikey**, sign in, click **Create API key**, and copy it.
-2. Keep it private. You will paste it once into JARVIS on the PC. It never goes to the phone.
+## On the phone
 
-## 3. Install Tailscale on both devices (private connection)
+1. Install **Tailscale** from the Play Store, open it, and sign in with the **same account** as the PC. Leave it Connected.
+2. Download **JARVIS-Android.apk** from the releases page and open it. Allow *Install unknown apps* if asked; if Play Protect warns, tap **More details → Install anyway**.
+3. Open JARVIS → **Scan QR code** → point at the QR code on the PC → **Pair**.
 
-1. PC: install from **https://tailscale.com/download/windows** and sign in.
-2. Phone: install **Tailscale** from the Play Store and sign in with the **same account**.
-3. In the Tailscale admin page (**https://login.tailscale.com/admin/dns**) make sure **MagicDNS** is on and click **Enable HTTPS** if offered.
+Done. The phone shows **Online**.
 
-Only your own devices can reach JARVIS through Tailscale; nothing is opened to the internet.
+## Using it
 
-## 4. Set up the PC
+- **Hold the mic** and speak in English, Bangla or Banglish (*"open Edge and search weather in Dhaka"*, *"notepad khulo ar likho ami bhalo achi"*). Check the text, tap **Send**.
+- JARVIS asks you to **Approve** before it clicks, presses Enter, or opens a website.
+- **Screen** shows the PC. **Take control** lets you tap, type and scroll yourself.
+- **STOP** (red) is on every screen. On the PC: the STOP button in the window, or **Ctrl+Alt+Shift+S**.
 
-1. Right-click **JARVIS-Windows.zip** → **Extract All…** → pick a folder you keep (e.g. `Documents\JARVIS`).
-2. Open the folder and double-click **Start JARVIS.bat**.
-   - If Windows shows *"Windows protected your PC"*, click **More info → Run anyway**.
-   - Do **not** run it as administrator (it refuses).
-3. The first time, it asks:
-   - **Gemini API key**: paste it (it stays hidden) and press Enter. It is saved in Windows Credential Manager.
-   - **Turn on Tailscale Serve?** type `y` and press Enter.
-   - It shows **"Your phone will connect to: https://your-pc.your-tailnet.ts.net"**. Note this address.
-4. Leave this black window open: that is JARVIS running. Closing it stops JARVIS.
-
-Optional: double-click **Start at logon.bat** so JARVIS starts by itself whenever you sign in to Windows (run `Start at logon.bat remove` to undo).
-
-## 5. Install the phone app
-
-1. Open **JARVIS-Android.apk** on the phone. Allow *Install unknown apps* for your browser or file manager when asked.
-2. If Play Protect warns, tap **More details → Install anyway**.
-3. Open Tailscale on the phone and make sure it is **Connected**.
-
-## 6. Pair the phone with the PC
-
-1. On the PC, double-click **Pair phone.bat**. It shows an 8-character code (valid 2 minutes) and the PC address.
-2. On the phone, open JARVIS → **Pair**: enter the PC address (`https://…ts.net`), the code, and a name for the phone → **Pair**.
-3. The badge at the top should say **Online**.
-
-## 7. Use it
-
-- **Hold the mic**, speak in English, Bangla or Banglish (e.g. *"open Edge and search weather in Dhaka"*, *"notepad khulo ar likho ami bhalo achi"*), release, check the text, tap **Send**.
-- Approve or reject the cards JARVIS shows before it clicks, presses Enter or opens a website.
-- **Screen** shows your PC; **Take control** lets you tap, type and scroll yourself.
-- **STOP** (red) is on every screen. On the PC, press **Ctrl+Alt+Shift+S** or double-click **Stop JARVIS.bat**.
-
-## Fixing problems
+## If something goes wrong
 
 | Problem | Fix |
 |---|---|
-| Phone says Offline | Tailscale connected on both? Black JARVIS window still open? Run **Setup.bat** and answer `y` to Tailscale Serve. If Tailscale prints a link to enable Serve, open it, approve, and run Setup.bat again. |
-| "Gemini is not configured" / AI tasks fail | Run **Setup.bat** and paste the key again. Free keys have per-minute limits; wait a minute and retry. |
-| Pairing code rejected | Codes last 2 minutes and allow 5 tries. Run **Pair phone.bat** again. |
-| Lost phone | On the PC run `jarvis-desktop.exe devices` and `jarvis-desktop.exe devices revoke <id>` in this folder. |
-| Want a different Gemini model | Edit `%LOCALAPPDATA%\Jarvis\settings.env` and add `GEMINI_TEXT_MODEL=<model id>`. |
+| Phone says *Can't reach your PC* | Open Tailscale on the phone: Connected, same account as the PC? Is the JARVIS window open on the PC? |
+| QR code expired | Press **Pair a phone** again (codes last 2 minutes). |
+| AI tasks fail | Paste the Gemini key again and press Save. Free keys have per-minute limits; wait a minute and retry. |
+| Lost or old phone | In the JARVIS window, press **Remove** next to it. |
+| Uninstall | Windows Settings → Apps → JARVIS → Uninstall. |
 
-Privacy: while an AI task runs, screenshots of your screen are sent to Google Gemini. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task.
+Privacy: while an AI task runs, screenshots of the screen are sent to Google Gemini. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task.
