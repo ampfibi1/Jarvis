@@ -254,9 +254,7 @@ def test_expected_process_mismatch(invoke, adapter) -> None:
     assert not [c for c in adapter.calls if c[0] == "type_text"]
 
 
-def test_same_named_exe_outside_trusted_roots_is_not_the_app(
-    invoke, adapter, tmp_path
-) -> None:
+def test_same_named_exe_outside_trusted_roots_is_not_the_app(invoke, adapter, tmp_path) -> None:
     # A "notepad.exe" dropped in Downloads must not count as the allowlisted
     # Notepad: not for expected_process, focus_window or open_application.
     fake = str(tmp_path / "Users" / "me" / "Downloads" / "notepad.exe")

@@ -298,6 +298,23 @@ def test_emergency_stop_cancels_task(ai, provider, adapter) -> None:
     assert r.json()["payload"]["code"] == "AGENT_STOPPED"
 
 
+def test_stop_from_another_thread_cancels_task(ai_state, ai, provider, adapter) -> None:
+    # The Windows stop hotkey calls this from its own message-loop thread.
+    import threading
+
+    adapter.foreground = adapter.add_window("notepad.exe").hwnd
+    provider.decisions = [act("keyboard_press", '{"key": "enter"}', "Press Enter")]
+    submit(ai)
+    wait_until(ai, lambda s: bool(s["pending_approvals"]))
+    assert ai_state.loop is not None  # set by the app lifespan
+    t = threading.Thread(target=ai_state.stop_from_thread, args=("hotkey",))
+    t.start()
+    t.join()
+    assert ai_state.executor.kill.tripped
+    wait_until(ai, task_state("cancelled"))
+    assert not [c for c in adapter.calls if c[0] == "press_keys"]
+
+
 def test_manual_takeover_pauses_ai_then_resume(ai, provider, adapter) -> None:
     adapter.foreground = adapter.add_window("notepad.exe").hwnd
     provider.decisions = [

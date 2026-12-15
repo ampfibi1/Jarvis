@@ -165,6 +165,9 @@ class AgentState:
     approvals: ApprovalManager = field(init=False)
     tasks: TaskManager = field(init=False)
     hub: Hub = field(init=False)
+    # Event loop serving the API; set at startup so OS threads (the global stop
+    # hotkey) can hand work to it safely.
+    loop: asyncio.AbstractEventLoop | None = field(default=None, init=False)
 
     def __post_init__(self) -> None:
         self.replay = ReplayGuard(self.boot_time)
@@ -185,6 +188,17 @@ class AgentState:
             url_allowlist=self.ai_url_allowlist,
             settle_s=self.settle_s,
         )
+
+    def stop_from_thread(self, source: str) -> None:
+        """Emergency stop requested from a non-async thread (e.g. a hotkey).
+
+        Trips the kill switch at once (thread-safe), then lets the event loop
+        cancel the task and notify phones.
+        """
+        self.executor.trip(f"stop:{source}")
+        loop = self.loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(do_stop, self, source, None)
 
     # --- hosts / origins ------------------------------------------------------
     def allowed_hosts(self) -> set[str]:
@@ -491,7 +505,16 @@ LOCAL_ONLY_PATHS = ("/v1/pairing/start", "/v1/devices")
 
 
 def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
+    @contextlib.asynccontextmanager
+    async def lifespan(_app: FastAPI) -> Any:
+        state.loop = asyncio.get_running_loop()
+        try:
+            yield
+        finally:
+            state.loop = None
+
     app = FastAPI(
+        lifespan=lifespan,
         title="JARVIS desktop agent",
         version=__version__,
         docs_url="/docs" if dev_mode else None,

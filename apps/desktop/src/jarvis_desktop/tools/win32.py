@@ -12,10 +12,12 @@ from __future__ import annotations
 import contextlib
 import ctypes
 import io
+import logging
 import subprocess
 import sys
+import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
@@ -30,6 +32,8 @@ from jarvis_desktop.tools.desktop import (
     WindowInfo,
 )
 from jarvis_desktop.tools.keys import EXTENDED_KEYS, VK_CODES
+
+log = logging.getLogger(__name__)
 
 # --------------------------------------------------------------------------
 # Input structures (portable layout: fixed-width fields, ULONG_PTR = size_t)
@@ -173,6 +177,21 @@ if sys.platform == "win32":  # pragma: no cover - exercised only on Windows
         ctypes.POINTER(wintypes.DWORD),
     )
     kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+    user32.RegisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int, wintypes.UINT, wintypes.UINT)
+    user32.UnregisterHotKey.argtypes = (wintypes.HWND, ctypes.c_int)
+    user32.GetMessageW.argtypes = (
+        ctypes.POINTER(wintypes.MSG),
+        wintypes.HWND,
+        wintypes.UINT,
+        wintypes.UINT,
+    )
+    user32.GetMessageW.restype = wintypes.BOOL
+    user32.PostThreadMessageW.argtypes = (
+        wintypes.DWORD,
+        wintypes.UINT,
+        wintypes.WPARAM,
+        wintypes.LPARAM,
+    )
 
     advapi32.OpenProcessToken.argtypes = (
         wintypes.HANDLE,
@@ -500,3 +519,65 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         ]
         with contextlib.suppress(DesktopError):
             self._send(ups)
+
+
+# --------------------------------------------------------------------------
+# Global emergency-stop hotkey
+# --------------------------------------------------------------------------
+
+MOD_ALT = 0x0001
+MOD_CONTROL = 0x0002
+MOD_SHIFT = 0x0004
+MOD_NOREPEAT = 0x4000
+WM_HOTKEY = 0x0312
+WM_QUIT = 0x0012
+STOP_HOTKEY_LABEL = "Ctrl+Alt+Shift+S"
+_STOP_HOTKEY_ID = 0x4A53  # arbitrary, app-private
+_STOP_HOTKEY_MODS = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT
+_STOP_HOTKEY_VK = 0x53  # 'S'
+
+
+class StopHotkey:  # pragma: no cover - Windows only
+    """System-wide hotkey that latches the emergency stop from any app.
+
+    Runs its own thread with a Win32 message loop. It only ever *stops*;
+    resuming still needs an authenticated command.
+    """
+
+    def __init__(self, on_press: Callable[[], None]) -> None:
+        self._on_press = on_press
+        self._thread: threading.Thread | None = None
+        self._thread_id = 0
+        self._ready = threading.Event()
+        self._registered = False
+
+    def start(self, timeout_s: float = 2.0) -> bool:
+        self._thread = threading.Thread(target=self._run, name="jarvis-stop-hotkey", daemon=True)
+        self._thread.start()
+        self._ready.wait(timeout_s)
+        return self._registered
+
+    def _run(self) -> None:
+        self._thread_id = int(kernel32.GetCurrentThreadId())
+        self._registered = bool(
+            user32.RegisterHotKey(None, _STOP_HOTKEY_ID, _STOP_HOTKEY_MODS, _STOP_HOTKEY_VK)
+        )
+        self._ready.set()
+        if not self._registered:
+            return
+        msg = wintypes.MSG()
+        try:
+            while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+                if msg.message == WM_HOTKEY and msg.wParam == _STOP_HOTKEY_ID:
+                    try:
+                        self._on_press()
+                    except Exception:
+                        log.exception("stop hotkey handler failed")
+        finally:
+            user32.UnregisterHotKey(None, _STOP_HOTKEY_ID)
+
+    def close(self) -> None:
+        if self._registered and self._thread_id:
+            user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)

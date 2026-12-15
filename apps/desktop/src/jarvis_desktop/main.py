@@ -139,6 +139,19 @@ def serve(settings: Settings, use_fake: bool) -> int:
             }
         },
     )
+    hotkey = None
+    if sys.platform == "win32" and not use_fake:
+        hotkey = win32.StopHotkey(lambda: state.stop_from_thread("hotkey"))
+        if hotkey.start():
+            log.info(
+                "global emergency stop hotkey active",
+                extra={"fields": {"hotkey": win32.STOP_HOTKEY_LABEL}},
+            )
+        else:
+            log.warning(
+                "could not register the global stop hotkey (another app uses it); "
+                "use the phone STOP button or 'jarvis-desktop stop'"
+            )
     try:
         # uvicorn re-raises the captured Ctrl+C after its own shutdown.
         with contextlib.suppress(KeyboardInterrupt):
@@ -146,6 +159,8 @@ def serve(settings: Settings, use_fake: bool) -> int:
     finally:
         # Safe shutdown: stop new actions, release any held input, revoke token.
         executor.trip("shutdown")
+        if hotkey is not None:
+            hotkey.close()
         remove_token_file(settings.data_dir)
         audit.write("agent_stop")
         audit.close()
