@@ -1,0 +1,158 @@
+import { useState } from 'react';
+import { Image, Modal, Pressable, StatusBar, Text, View, type LayoutChangeEvent } from 'react-native';
+
+import type { ScreenshotPayload } from '../../protocol/types';
+import { colors } from '../../ui/theme';
+import { screenToView } from './coords';
+import { Touchpad, type TouchpadHandlers } from './Touchpad';
+
+/** Turns a drag on the phone into a drag on the picture when it is rotated 90° clockwise. */
+export function unrotate(dx: number, dy: number, rotated: boolean): { dx: number; dy: number } {
+  return rotated ? { dx: dy, dy: -dx } : { dx, dy };
+}
+
+function Chip({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      hitSlop={6}
+      style={({ pressed }) => ({
+        paddingHorizontal: 14,
+        paddingVertical: 9,
+        borderRadius: 20,
+        backgroundColor: pressed ? colors.accent : 'rgba(15,23,42,0.78)',
+        borderWidth: 1,
+        borderColor: 'rgba(148,163,184,0.35)',
+      })}
+    >
+      <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/**
+ * The PC screen alone, filling the phone. Still live. While you have control the
+ * whole picture works as a touchpad (drag, tap, two-finger tap and scroll).
+ */
+export function FullScreen({
+  visible,
+  onClose,
+  shot,
+  cursor,
+  inControl,
+  handlers,
+  onClick,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  shot: ScreenshotPayload | null;
+  cursor: { x: number; y: number } | null;
+  inControl: boolean;
+  handlers: TouchpadHandlers;
+  onClick: (button: 'left' | 'right', count: 1 | 2) => void;
+}) {
+  const [rotated, setRotated] = useState(true);
+  const [area, setArea] = useState({ w: 0, h: 0 });
+  const onLayout = (e: LayoutChangeEvent) =>
+    setArea({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
+
+  // Rotated: a box with swapped sides, turned 90° about its centre.
+  const boxW = rotated ? area.h : area.w;
+  const boxH = rotated ? area.w : area.h;
+  const marker =
+    shot && cursor && boxW > 0
+      ? screenToView(cursor, shot, { viewWidth: boxW, viewHeight: boxH })
+      : null;
+
+  const padHandlers: TouchpadHandlers = {
+    onMove: (dx, dy) => {
+      const r = unrotate(dx, dy, rotated);
+      handlers.onMove(r.dx, r.dy, boxW);
+    },
+    onScroll: (dx, dy) => {
+      const r = unrotate(dx, dy, rotated);
+      handlers.onScroll(r.dx, r.dy);
+    },
+    onTap: handlers.onTap,
+  };
+
+  return (
+    <Modal visible={visible} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+      <StatusBar hidden={visible} />
+      <View style={{ flex: 1, backgroundColor: '#000' }} onLayout={onLayout}>
+        {boxW > 0 ? (
+          <Touchpad
+            {...padHandlers}
+            disabled={!inControl}
+            style={{
+              position: 'absolute',
+              width: boxW,
+              height: boxH,
+              left: (area.w - boxW) / 2,
+              top: (area.h - boxH) / 2,
+              transform: rotated ? [{ rotate: '90deg' }] : [],
+            }}
+          >
+            {shot ? (
+              <Image
+                source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
+                style={{ width: '100%', height: '100%' }}
+                resizeMode="contain"
+                fadeDuration={0}
+              />
+            ) : null}
+            {marker && inControl ? <CursorMarker x={marker.x} y={marker.y} /> : null}
+          </Touchpad>
+        ) : null}
+        <View
+          style={{
+            position: 'absolute',
+            top: 36,
+            right: 12,
+            flexDirection: 'row',
+            gap: 8,
+            flexWrap: 'wrap',
+            justifyContent: 'flex-end',
+          }}
+          pointerEvents="box-none"
+        >
+          {inControl ? (
+            <>
+              <Chip label="Left" onPress={() => onClick('left', 1)} />
+              <Chip label="Double" onPress={() => onClick('left', 2)} />
+              <Chip label="Right" onPress={() => onClick('right', 1)} />
+            </>
+          ) : null}
+          <Chip label="⟳ Rotate" onPress={() => setRotated((r) => !r)} />
+          <Chip label="✕ Close" onPress={onClose} />
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** A small arrow-like dot showing where JARVIS last put the PC's cursor. */
+export function CursorMarker({ x, y }: { x: number; y: number }) {
+  return (
+    <View
+      pointerEvents="none"
+      style={{
+        position: 'absolute',
+        left: x - 7,
+        top: y - 7,
+        width: 14,
+        height: 14,
+        borderRadius: 7,
+        borderWidth: 2,
+        borderColor: '#fff',
+        backgroundColor: colors.amber,
+        shadowColor: '#000',
+        shadowOpacity: 0.6,
+        shadowRadius: 2,
+        elevation: 3,
+      }}
+    />
+  );
+}

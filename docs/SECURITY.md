@@ -26,7 +26,7 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | Audit log: JSONL, rotated; only allowlisted arg keys verbatim, typed text as length, unvalidated args as key names only; titles truncated; no screenshots | `storage/audit.py` | `test_audit_log_has_no_sensitive_payload`, `test_unvalidated_args_never_audited` |
 | Screenshots in memory only (the agent never writes them), not kept in the event buffer | `registry.py`, `api/app.py` | `test_event_ring_buffer_drops_screenshots` |
 | App logs: JSON lines, token and `Bearer …` scrubbed from the whole line; uvicorn access log off | `logging_setup.py` | `test_log_redaction`, `test_json_formatter_scrubs_extra_fields` |
-| Rate limits: 10 actions/s, 2 screenshots/s, 5000 typed chars/min; one action at a time | `executor.py` | `test_token_bucket` (unit) |
+| Rate limits: 10 actions/s, 4 screenshots/s, 5000 typed chars/min; one action at a time | `executor.py` | `test_token_bucket` (unit) |
 | No secrets in repo: `.gitignore` covers `.env`, tokens, data, logs, screenshots | `.gitignore` | Manual review |
 
 ## Added in Phases 2–6 (AI planner, phone, remote screen)

@@ -159,8 +159,9 @@ export async function transcribe(
       Accept: 'application/json',
       Authorization: opts.authorization ?? '',
     });
-  } catch {
-    throw new HttpError(0, 'NETWORK', 'Could not upload the recording to the PC');
+  } catch (e) {
+    const why = e instanceof Error && e.message ? ` (${e.message.slice(0, 160)})` : '';
+    throw new HttpError(0, 'NETWORK', `Could not upload the recording to the PC${why}`);
   }
   let body: Record<string, unknown> = {};
   try {

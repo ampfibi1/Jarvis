@@ -54,7 +54,7 @@ class Executor:
         audit: AuditLog,
         timeout_s: float = 30.0,
         actions_per_s: float = 10.0,
-        screenshots_per_s: float = 2.0,
+        screenshots_per_s: float = 4.0,
         chars_per_min: float = 5000.0,
     ) -> None:
         self.ctx = ctx
