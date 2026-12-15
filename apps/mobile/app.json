@@ -5,7 +5,7 @@
     "scheme": "jarvis",
     "version": "0.2.3",
     "orientation": "portrait",
-    "backgroundColor": "#0f1115",
+    "backgroundColor": "#0b1220",
     "newArchEnabled": true,
     "android": {
       "package": "com.jarvis.mobile",
@@ -21,7 +21,11 @@
         "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
         "android.permission.FOREGROUND_SERVICE_MICROPHONE"
       ],
-      "allowBackup": false
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#2f5be6"
+      }
     },
     "ios": {
       "bundleIdentifier": "com.jarvis.mobile",
@@ -51,6 +55,8 @@
     ],
     "experiments": {
       "typedRoutes": false
-    }
+    },
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark"
   }
 }

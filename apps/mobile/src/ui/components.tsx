@@ -10,7 +10,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
-import { colors, space } from './theme';
+import { colors, radius, space } from './theme';
 
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
   return <View style={[styles.card, style]}>{children}</View>;
@@ -39,7 +39,7 @@ export function Button({
       : variant === 'success'
         ? colors.green
         : variant === 'secondary'
-          ? colors.border
+          ? colors.cardHi
           : colors.accent;
   return (
     <Pressable
@@ -50,6 +50,7 @@ export function Button({
       style={({ pressed }) => [
         styles.button,
         { backgroundColor: bg, opacity: disabled ? 0.4 : pressed ? 0.75 : 1 },
+        variant === 'secondary' ? { borderWidth: 1, borderColor: colors.border } : null,
         style,
       ]}
     >
@@ -65,6 +66,21 @@ export function Input(props: TextInputProps) {
       {...props}
       style={[styles.input, props.multiline ? { minHeight: 80 } : null, props.style]}
     />
+  );
+}
+
+/** A square shortcut with an icon and a caption (home screen). */
+export function Tile({ icon, title, onPress }: { icon: string; title: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      onPress={onPress}
+      style={({ pressed }) => [styles.tile, { opacity: pressed ? 0.7 : 1 }]}
+    >
+      <Text style={styles.tileIcon}>{icon}</Text>
+      <Text style={styles.tileText}>{title}</Text>
+    </Pressable>
   );
 }
 
@@ -90,14 +106,14 @@ export const styles = StyleSheet.create({
   content: { padding: space.lg, gap: space.md },
   card: {
     backgroundColor: colors.card,
-    borderRadius: 12,
+    borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
     padding: space.md,
     gap: space.sm,
   },
   button: {
-    borderRadius: 10,
+    borderRadius: radius.md,
     paddingVertical: 12,
     paddingHorizontal: 16,
     alignItems: 'center',
@@ -110,7 +126,7 @@ export const styles = StyleSheet.create({
     color: colors.text,
     borderWidth: 1,
     borderColor: colors.border,
-    borderRadius: 10,
+    borderRadius: radius.md,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 16,
@@ -122,4 +138,16 @@ export const styles = StyleSheet.create({
   error: { color: colors.red, fontSize: 14 },
   row: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
   h1: { color: colors.text, fontSize: 22, fontWeight: '700' },
+  tile: {
+    flex: 1,
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: space.md,
+    alignItems: 'center',
+    gap: 4,
+  },
+  tileIcon: { fontSize: 22 },
+  tileText: { color: colors.text, fontSize: 13, fontWeight: '600' },
 });

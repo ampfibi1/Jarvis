@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, Text, View } from 'react-native';
+import { Image, Linking, Text, View } from 'react-native';
 
 import { saveCredential } from '../../services/credentials';
 import { HttpError, checkReachable, pair } from '../../services/http';
@@ -26,7 +26,7 @@ type Reach = 'checking' | 'ok' | 'unreachable';
 export function friendlyPairError(e: unknown): { text: string; tailscaleHint: boolean } {
   if (e instanceof HttpError && e.status !== 0) {
     if (e.status === 401 || e.code === 'PAIRING_FAILED') {
-      return { text: 'The code was wrong or expired. Press "Pair a phone" on the PC again.', tailscaleHint: false };
+      return { text: 'The code was wrong or expired. Press "New code" on the PC and scan again.', tailscaleHint: false };
     }
     if (e.status === 429) {
       return { text: 'Too many attempts. Wait a minute, then make a new code on the PC.', tailscaleHint: false };
@@ -165,7 +165,15 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
 
   return (
     <View style={{ gap: 12 }}>
-      <Text style={[styles.text, { fontSize: 20, fontWeight: '700' }]}>Set up JARVIS</Text>
+      <View style={{ alignItems: 'center', gap: 8, paddingVertical: 8 }}>
+        <Image
+          source={require('../../../assets/icon.png')}
+          style={{ width: 72, height: 72, borderRadius: 18 }}
+          accessibilityIgnoresInvertColors
+        />
+        <Text style={[styles.text, { fontSize: 22, fontWeight: '700' }]}>Welcome to JARVIS</Text>
+        <Muted>Control your PC by voice, from anywhere. Two steps.</Muted>
+      </View>
       <Card>
         <Text style={[styles.text, { fontWeight: '700' }]}>
           {step === 1 ? 'Step 1 of 2: ' : '✓ Step 1: '}Tailscale on this phone
@@ -184,7 +192,7 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
       </Card>
       <Card style={step === 1 ? { opacity: 0.5 } : undefined}>
         <Text style={[styles.text, { fontWeight: '700' }]}>Step 2 of 2: Scan the QR code</Text>
-        <Muted>On the PC, open JARVIS and press "Pair a phone". Then scan the QR code it shows.</Muted>
+        <Muted>On the PC, open JARVIS. It shows a QR code in step 3 (or press "Add another phone"). Scan it here.</Muted>
         {step === 2 ? (
           <View style={{ marginTop: 12 }}>
             <Button title="Scan QR code" onPress={() => { setError(null); setScanning(true); }} />
