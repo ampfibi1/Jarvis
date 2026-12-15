@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from jarvis_desktop.config import ConfigError, Settings, validate_bind_host
@@ -123,5 +125,10 @@ def test_parse_tailscale_name() -> None:
     assert parse_tailscale_name(ok) == "my-pc.tail1234.ts.net"
     assert parse_tailscale_name('{"Self": {"DNSName": "evil.example.com."}}') is None
     assert parse_tailscale_name('{"Self": {}}') is None
+    for state in ("Stopped", "NeedsLogin", "Starting"):
+        off = json.dumps({"BackendState": state, "Self": {"DNSName": "my-pc.tail1234.ts.net."}})
+        assert parse_tailscale_name(off) is None
+    on = '{"BackendState": "Running", "Self": {"DNSName": "my-pc.tail1234.ts.net."}}'
+    assert parse_tailscale_name(on) == "my-pc.tail1234.ts.net"
     assert parse_tailscale_name("not json") is None
     assert parse_tailscale_name('{"Self": {"DNSName": "bad name.ts.net"}}') is None

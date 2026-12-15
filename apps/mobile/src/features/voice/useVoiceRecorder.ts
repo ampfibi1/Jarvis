@@ -43,6 +43,8 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const limitTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const phaseRef = useRef<VoicePhase>('idle');
+  // Finger lifted while start() was still waiting (permission prompt, audio setup).
+  const releasedRef = useRef(false);
   const onResultRef = useRef(onResult);
   onResultRef.current = onResult;
 
@@ -52,6 +54,7 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
   };
 
   const finish = useCallback(async () => {
+    releasedRef.current = true;
     if (phaseRef.current !== 'recording') return;
     if (limitTimer.current) clearTimeout(limitTimer.current);
     limitTimer.current = null;
@@ -83,6 +86,7 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
 
   const start = useCallback(async () => {
     if (phaseRef.current !== 'idle') return;
+    releasedRef.current = false;
     setError(null);
     try {
       const perm = await requestRecordingPermissionsAsync();
@@ -92,6 +96,11 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
       await recorder.prepareToRecordAsync();
+      if (releasedRef.current) {
+        // A tap, or the first-time permission prompt: don't start a 60 s recording.
+        setError('Hold the mic button while you speak.');
+        return;
+      }
       recorder.record({ forDuration: MAX_AUDIO_SECONDS });
       setP('recording');
       setStartedAt(Date.now());

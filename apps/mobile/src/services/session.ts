@@ -1,6 +1,8 @@
 import { AgentClient, AgentRequestError, toWsUrl } from './agentClient';
 import { authHeader, clearCredential, loadCredential, type DeviceCredential } from './credentials';
-import { httpStop, listTasks } from './http';
+import { HttpError, httpStop, listTasks } from './http';
+import { skewOffset } from '../protocol/envelope';
+import { setPairingNotice, setPairingStatus } from '../features/pairing/pairingState';
 import { store } from '../state/store';
 import { uuidv4 } from '../util/uuid';
 import type {
@@ -19,6 +21,39 @@ import type {
 let credential: DeviceCredential | null = null;
 let client: AgentClient | null = null;
 let unsubscribers: Array<() => void> = [];
+let clockOffsetMs = 0;
+let lastAuthProbe = 0;
+
+/** The phone's clock corrected to the PC's (see skewOffset). */
+export function serverNow(): number {
+  return Date.now() + clockOffsetMs;
+}
+
+export const REMOVED_NOTICE =
+  'This phone is no longer paired with the PC (it was removed there, or JARVIS was reinstalled). Pair it again.';
+
+/** The PC refused our credential: forget it and go back to pairing. */
+async function onCredentialRejected(): Promise<void> {
+  await unpair();
+  setPairingNotice(REMOVED_NOTICE);
+  setPairingStatus('unpaired');
+}
+
+/**
+ * The socket can't tell "PC unreachable" from "credential refused" (the server
+ * closes before accepting). While offline, ask over HTTP at most every 30 s.
+ */
+function probeCredential(): void {
+  const c = credential;
+  const now = Date.now();
+  if (!c || now - lastAuthProbe < 30_000) return;
+  lastAuthProbe = now;
+  listTasks({ baseUrl: c.baseUrl, authorization: authHeader(c) }, 1)
+    .then((tasks) => store.dispatch({ kind: 'tasks_loaded', tasks }))
+    .catch((e) => {
+      if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
+    });
+}
 
 export function currentCredential(): DeviceCredential | null {
   return credential;
@@ -36,10 +71,14 @@ export function startSession(c: DeviceCredential): void {
   const ac = new AgentClient({
     wsUrl: toWsUrl(c.baseUrl),
     authorization: authHeader(c),
-    envelopeDeps: { uuid: uuidv4, now: Date.now },
+    envelopeDeps: { uuid: uuidv4, now: serverNow },
   });
+  lastAuthProbe = 0;
   unsubscribers = [
-    ac.onStateChange((s) => store.dispatch({ kind: 'connection', state: s })),
+    ac.onStateChange((s) => {
+      store.dispatch({ kind: 'connection', state: s });
+      if (s === 'offline' || s === 'reconnecting') probeCredential();
+    }),
     ac.onEvent((ev) => handleEvent(ev)),
   ];
   client = ac;
@@ -66,6 +105,7 @@ export function reconnectNow(): void {
 }
 
 function handleEvent(ev: AgentEvent): void {
+  if (ev.type === 'hello_ok') clockOffsetMs = skewOffset(Date.parse(ev.ts), Date.now());
   store.dispatch({ kind: 'event', event: ev });
   if (ev.type === 'resync_required') void refreshTasks();
 }
@@ -76,8 +116,9 @@ export async function refreshTasks(limit = 20): Promise<void> {
   try {
     const tasks = await listTasks({ baseUrl: c.baseUrl, authorization: authHeader(c) }, limit);
     store.dispatch({ kind: 'tasks_loaded', tasks });
-  } catch {
-    /* offline: the History screen shows what we have */
+  } catch (e) {
+    // Offline: the History screen shows what we have.
+    if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
   }
 }
 
@@ -158,6 +199,9 @@ export function describeError(e: unknown): string {
         return 'The AI planner is not configured on the PC (Gemini key missing?).';
       case 'APPROVAL_MISMATCH':
         return 'This approval expired or no longer matches the step.';
+      case 'CLOCK_SKEW':
+      case 'EXPIRED':
+        return "The phone's and PC's clocks disagree. Turn on automatic date & time on both, then try again.";
       default:
         return `${e.code}: ${e.message}`;
     }

@@ -130,11 +130,24 @@ def test_pair_rate_limited() -> None:
     assert errors[-1] == "too many pairing attempts"
 
 
-def test_device_name_validated(local) -> None:
+def test_device_name_cleaned_not_rejected(local) -> None:
+    # Emoji, curly quotes or markup in a phone name must not make pairing fail.
     code = local.post("/v1/pairing/start").json()["code"]
     anon = TestClient(local.app, base_url=f"http://127.0.0.1:{PORT}")
-    r = anon.post("/v1/pair", json={"code": code, "device_name": "<script>"})
-    assert r.status_code == 401
+    r = anon.post("/v1/pair", json={"code": code, "device_name": "<script> Tamjid\u2019s 📱"})
+    assert r.status_code == 200, r.text
+    names = [d["name"] for d in local.get("/v1/devices").json()["devices"]]
+    assert "script Tamjid's" in names
+
+
+def test_clean_device_name() -> None:
+    from jarvis_desktop.security.devices import DEVICE_NAME_RE, clean_device_name
+
+    assert clean_device_name("📱📱") == "Phone"
+    assert clean_device_name("  My   phone  ") == "My phone"
+    assert len(clean_device_name("x" * 100)) == 40
+    for raw in ("<b>", "a\nb", "Pixel 8 Pro", "ফোন"):
+        assert DEVICE_NAME_RE.match(clean_device_name(raw))
 
 
 # --- device auth ---------------------------------------------------------------

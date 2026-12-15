@@ -45,3 +45,15 @@ export function buildHello(lastSeq: number | null, bootId: string | null): Hello
 export function toIso(ms: number): string {
   return new Date(ms).toISOString();
 }
+
+/**
+ * How far the PC's clock is ahead of the phone's, from a server timestamp.
+ * The agent rejects commands issued more than 30 s in the future or already
+ * expired, so a phone or PC with a wrong clock would fail every command.
+ * Differences under 5 s are network delay and ignored.
+ */
+export function skewOffset(serverMs: number, localMs: number): number {
+  if (!Number.isFinite(serverMs)) return 0;
+  const d = serverMs - localMs;
+  return Math.abs(d) < 5_000 ? 0 : d;
+}

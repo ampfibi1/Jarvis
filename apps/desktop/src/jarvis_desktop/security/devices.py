@@ -26,6 +26,17 @@ CODE_LENGTH = 8
 CODE_TTL_S = 120
 CODE_MAX_ATTEMPTS = 5
 DEVICE_NAME_RE = re.compile(r"^[\w .'()-]{1,40}$", re.UNICODE)
+_NAME_DROP_RE = re.compile(r"[^\w .'()-]+", re.UNICODE)
+
+
+def clean_device_name(raw: str) -> str:
+    """Make a phone's name safe to store and show (emoji, curly quotes, ... dropped).
+
+    A name the user typed should never make pairing fail.
+    """
+    name = raw.replace("\u2019", "'").replace("\u2018", "'")
+    name = " ".join(_NAME_DROP_RE.sub(" ", name).split())[:40].strip()
+    return name or "Phone"
 
 
 class PairingError(Exception):
@@ -80,7 +91,7 @@ class DeviceRegistry:
         """Return (device_id, secret, name). Raises PairingError (generic message)."""
         if not self._limiter.try_take():
             raise PairingError("too many pairing attempts")
-        name = device_name.strip()
+        name = clean_device_name(device_name)
         if not DEVICE_NAME_RE.match(name):
             raise PairingError("invalid device name")
         with self._lock:

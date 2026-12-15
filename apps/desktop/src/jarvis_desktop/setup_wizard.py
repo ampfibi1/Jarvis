@@ -27,9 +27,15 @@ Ask = Callable[[str], str]
 
 
 def parse_tailscale_name(status_json: str) -> str | None:
-    """Return this machine's MagicDNS name from ``tailscale status --json``."""
+    """This machine's MagicDNS name from ``tailscale status --json``, if Tailscale is on.
+
+    The name stays filled in while Tailscale is switched off ("Stopped") or the
+    sign-in expired ("NeedsLogin"), so the backend state must be "Running".
+    """
     try:
         data = json.loads(status_json)
+        if data.get("BackendState", "Running") != "Running":
+            return None
         name = str(data["Self"]["DNSName"]).rstrip(".")
         return validate_public_hostname(name) if name.endswith(".ts.net") else None
     except (ValueError, KeyError, TypeError, ConfigError):
@@ -138,6 +144,39 @@ def detect_tailscale_name(exe: Path) -> str | None:
     if result is None or result.returncode != 0:
         return None
     return parse_tailscale_name(result.stdout)
+
+
+def serve_forwards_to(serve_json: str, port: int) -> bool:
+    """True if ``tailscale serve status --json`` proxies HTTPS to JARVIS's loopback port.
+
+    ``{}`` means Serve is off. A working setup looks like
+    ``{"Web": {"pc.tail1.ts.net:443": {"Handlers": {"/": {"Proxy": "http://127.0.0.1:8765"}}}}}``.
+    """
+    try:
+        data = json.loads(serve_json or "{}")
+    except ValueError:
+        return False
+    if not isinstance(data, dict):
+        return False
+    web = data.get("Web") or {}
+    if not isinstance(web, dict):
+        return False
+    wanted = {f"http://127.0.0.1:{port}", f"http://localhost:{port}", f"127.0.0.1:{port}"}
+    for host_port, cfg in web.items():
+        if not str(host_port).endswith(":443") or not isinstance(cfg, dict):
+            continue
+        handlers = cfg.get("Handlers") or {}
+        root = handlers.get("/") if isinstance(handlers, dict) else None
+        if isinstance(root, dict) and str(root.get("Proxy", "")).rstrip("/") in wanted:
+            return True
+    return False
+
+
+def serve_is_on(exe: Path, port: int) -> bool:
+    result = _run([str(exe), "serve", "status", "--json"])
+    if result is None or result.returncode != 0:
+        return False
+    return serve_forwards_to(result.stdout, port)
 
 
 def _yes(answer: str) -> bool:

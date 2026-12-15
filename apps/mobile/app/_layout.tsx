@@ -1,14 +1,26 @@
-import { Stack } from 'expo-router';
+import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { AppState } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { setPairingStatus } from '../src/features/pairing/pairingState';
+import { setPairingStatus, usePairingStatus } from '../src/features/pairing/pairingState';
 import { reconnectNow, refreshTasks, restoreSession } from '../src/services/session';
 import { store } from '../src/state/store';
 import { StopButton } from '../src/ui/StopButton';
 import { colors } from '../src/ui/theme';
+
+/** If the PC stops accepting this phone, leave whatever screen is open for pairing. */
+function PairingGuard() {
+  const status = usePairingStatus();
+  const segments = useSegments();
+  const router = useRouter();
+  const onPair = segments[0] === 'pair';
+  useEffect(() => {
+    if (status === 'unpaired' && !onPair && segments.length > 0) router.replace('/pair');
+  }, [status, onPair, segments.length, router]);
+  return null;
+}
 
 export default function RootLayout() {
   useEffect(() => {
@@ -29,6 +41,7 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
+      <PairingGuard />
       <Stack
         screenOptions={{
           headerStyle: { backgroundColor: colors.card },

@@ -15,6 +15,7 @@ Nothing here runs anything chosen by the AI or the phone: the commands are fixed
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -28,7 +29,12 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from jarvis_desktop.setup_wizard import _run, detect_tailscale_name, find_tailscale
+from jarvis_desktop.setup_wizard import (
+    _run,
+    detect_tailscale_name,
+    find_tailscale,
+    serve_is_on,
+)
 
 INSTALLER_URL = "https://pkgs.tailscale.com/stable/tailscale-setup-latest.exe"
 TAILSCALE_SIGNER = "Tailscale Inc."  # O= of the signing certificate
@@ -120,11 +126,27 @@ def install_tailscale(report: Report, wait_s: float = 900) -> bool:  # pragma: n
     return False
 
 
-def ensure_signed_in(exe: Path, report: Report, wait_s: float = 600) -> str | None:
-    name = detect_tailscale_name(exe)
-    if name:
-        return name
-    report("Opening the Tailscale sign-in page. Sign in with Google (or any account).")
+def backend_state(status_json: str) -> str | None:
+    """``BackendState`` from ``tailscale status --json`` (None if unreadable)."""
+    try:
+        state = json.loads(status_json).get("BackendState")
+    except (ValueError, AttributeError):
+        return None
+    return str(state) if state else None
+
+
+def wait_for_service(exe: Path, wait_s: float = 90) -> bool:  # pragma: no cover - Windows
+    """Right after installing, the Tailscale service can take a while to start."""
+    deadline = time.monotonic() + wait_s
+    while time.monotonic() < deadline:
+        r = _run([str(exe), "status", "--json"])
+        if r is not None and backend_state(r.stdout or ""):
+            return True
+        time.sleep(2)
+    return False
+
+
+def _start_up(exe: Path) -> tuple[subprocess.Popen[str], list[str]] | None:
     try:
         proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
             [str(exe), "up"],
@@ -134,7 +156,6 @@ def ensure_signed_in(exe: Path, report: Report, wait_s: float = 600) -> str | No
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
     except OSError:
-        report("Could not start Tailscale.")
         return None
     lines: list[str] = []
 
@@ -144,6 +165,27 @@ def ensure_signed_in(exe: Path, report: Report, wait_s: float = 600) -> str | No
                 lines.append(line)
 
     threading.Thread(target=_reader, daemon=True).start()
+    return proc, lines
+
+
+def ensure_signed_in(exe: Path, report: Report, wait_s: float = 600) -> str | None:
+    name = detect_tailscale_name(exe)
+    if name:
+        return name
+    report("Starting Tailscale…")
+    if not wait_for_service(exe):
+        report("The Tailscale service is not running. Restart the PC, then press Connect.")
+        return None
+    name = detect_tailscale_name(exe)
+    if name:
+        return name
+    report("Opening the Tailscale sign-in page. Sign in with Google (or any account).")
+    started = _start_up(exe)
+    if started is None:
+        report("Could not start Tailscale.")
+        return None
+    proc, lines = started
+    restarts = 0
     opened = False
     deadline = time.monotonic() + wait_s
     try:
@@ -156,6 +198,13 @@ def ensure_signed_in(exe: Path, report: Report, wait_s: float = 600) -> str | No
             name = detect_tailscale_name(exe)
             if name:
                 return name
+            if proc.poll() is not None and not opened and restarts < 3:
+                # "up" gave up early (e.g. the service was still starting): retry.
+                restarts += 1
+                time.sleep(2)
+                again = _start_up(exe)
+                if again is not None:
+                    proc, lines = again
             time.sleep(2)
         return None
     finally:
@@ -163,19 +212,57 @@ def ensure_signed_in(exe: Path, report: Report, wait_s: float = 600) -> str | No
             proc.terminate()
 
 
+def tailscale_message(output: str, limit: int = 300) -> str:
+    """Tailscale's own words, one line, trimmed, for showing in the window."""
+    text = " ".join((output or "").split())
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
 def enable_serve(exe: Path, port: int) -> ConnectResult:
-    r = _run([str(exe), "serve", "--bg", f"http://127.0.0.1:{port}"])
-    if r is not None and r.returncode == 0:
+    if serve_is_on(exe, port):
         return ConnectResult(True)
+    r = _run([str(exe), "serve", "--bg", f"http://127.0.0.1:{port}"])
     out = "" if r is None else (r.stdout or "") + (r.stderr or "")
+    # Trust what Tailscale reports afterwards, not only the exit code.
+    if serve_is_on(exe, port):
+        return ConnectResult(True)
     link = first_url(out)
+    if link:
+        return ConnectResult(
+            False,
+            message="Tailscale needs one more click: approve HTTPS on the page that opened, "
+            "then press Connect again.",
+            link=link,
+        )
+    if "access denied" in out.lower() or "permission" in out.lower():
+        return ConnectResult(
+            False,
+            message="Tailscale refused the change from this Windows account. Open the "
+            "Tailscale icon in the taskbar, make sure you are signed in on this PC, then "
+            "press Connect again.",
+        )
+    detail = tailscale_message(out)
     return ConnectResult(
         False,
-        message="Tailscale needs one more click: open the page, approve, then press Connect again."
-        if link
-        else "Could not turn on Tailscale Serve.",
-        link=link,
+        message="Could not turn on Tailscale Serve."
+        + (f" Tailscale said: {detail}" if detail else " Press Connect to try again."),
     )
+
+
+@dataclass
+class RemoteStatus:
+    installed: bool
+    hostname: str | None
+    serving: bool
+
+
+def remote_status(port: int) -> RemoteStatus:
+    """Read-only check used by the window: can the phone reach this PC right now?"""
+    exe = find_tailscale()
+    if exe is None:
+        return RemoteStatus(False, None, False)
+    name = detect_tailscale_name(exe)
+    return RemoteStatus(True, name, bool(name) and serve_is_on(exe, port))
 
 
 def connect(port: int, report: Report) -> ConnectResult:
@@ -194,9 +281,11 @@ def connect(port: int, report: Report) -> ConnectResult:
         exe = find_tailscale()
         if exe is None:
             return ConnectResult(False, message="Tailscale is not installed yet.")
-    name = ensure_signed_in(exe, report)
+    last.clear()
+    name = ensure_signed_in(exe, _report)
     if not name:
-        return ConnectResult(False, message="Not signed in to Tailscale yet.")
+        reason = last[-1] if last and "sign-in page" not in last[-1] else ""
+        return ConnectResult(False, message=reason or "Not signed in to Tailscale yet.")
     report("Turning on private HTTPS for this PC…")
     serve = enable_serve(exe, port)
     if not serve.ok:

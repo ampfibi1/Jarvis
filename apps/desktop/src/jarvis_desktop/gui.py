@@ -250,6 +250,11 @@ class JarvisWindow:
         self._editing_step: int | None = None  # user went back to change a done step
         self.connect_busy = False
         self.connect_msg = ""
+        self.server_failed: Callable[[], bool] = lambda: False
+        self._failure_shown = False
+        # Does Tailscale Serve really forward to JARVIS? None until checked.
+        self.remote_ok: bool | None = None
+        self._remote_checked_at = 0.0
 
         root.title("JARVIS")
         root.configure(bg=BG)
@@ -323,10 +328,13 @@ class JarvisWindow:
         self.qr = None
 
     @property
+    def connected(self) -> bool:
+        """The phone can reach this PC: address known and Serve forwarding to JARVIS."""
+        return self.c.public_url is not None and self.remote_ok is True
+
+    @property
     def step(self) -> int:
-        actual = current_step(
-            self.c.has_api_key(), self.c.public_url is not None, bool(self.devices)
-        )
+        actual = current_step(self.c.has_api_key(), self.connected, bool(self.devices))
         if self._editing_step is not None and self._editing_step <= actual:
             return self._editing_step
         return actual
@@ -335,7 +343,7 @@ class JarvisWindow:
     def render(self, force: bool = False) -> None:
         step = self.step
         view: tuple[Any, ...]
-        if not self.devices_loaded:
+        if not self.devices_loaded or self.remote_ok is None:
             view = ("loading",)
         elif step < 3:
             view = ("setup", step)
@@ -457,7 +465,7 @@ class JarvisWindow:
             card, text="", style="Card.TLabel", wraplength=440, justify="left"
         )
         self.conn_status.pack(anchor="w", pady=(12, 0))
-        if self.c.public_url is not None:
+        if self.connected:
             self._back_link(card, None, "Cancel: keep the current connection")
         else:
             self._back_link(card, 0, "Back: change Gemini key")
@@ -571,6 +579,32 @@ class JarvisWindow:
         self._editing_step = None
         self.render(force=True)
 
+    def check_remote(self, force: bool = False) -> None:
+        """Re-check Tailscale Serve (read-only) at start and every 30 s."""
+        now = time.monotonic()
+        if not force and now - self._remote_checked_at < 30:
+            return
+        self._remote_checked_at = now
+
+        def work() -> Any:
+            from jarvis_desktop.connect import remote_status
+
+            return remote_status(self.c.settings.port)
+
+        def done(r: Any) -> None:
+            if isinstance(r, Exception):
+                self.remote_ok = bool(self.remote_ok)
+            else:
+                if r.serving and r.hostname and f"https://{r.hostname}" != self.c.public_url:
+                    self.c.set_public_hostname(r.hostname)
+                was = self.remote_ok
+                self.remote_ok = bool(r.serving)
+                if was and not self.remote_ok:
+                    self.connect_msg = "Phone access turned off. Press Connect to turn it on."
+            self.render()
+
+        self.in_background(work, done)
+
     def detect_tailscale(self) -> None:
         def work() -> str | None:
             from jarvis_desktop.setup_wizard import detect_tailscale_name, find_tailscale
@@ -580,7 +614,10 @@ class JarvisWindow:
                 return "Tailscale is not installed yet. Connect will install it."
             name = detect_tailscale_name(exe)
             if name:
-                return f"Tailscale is ready on this PC ({name}). Press Connect to finish."
+                return (
+                    f"Tailscale is on ({name}), but phone access is off. "
+                    "Press Connect to turn it on."
+                )
             return "Tailscale is installed. Press Connect to sign in."
 
         def done(msg: Any) -> None:
@@ -609,9 +646,12 @@ class JarvisWindow:
             if isinstance(result, Exception):
                 self.connect_msg = "Something went wrong. Press Connect to try again."
             else:
-                if result.hostname:
+                # Save the address only once Serve works: before that the phone
+                # could not reach the PC, so pairing must not be offered yet.
+                if result.ok and result.hostname:
                     self.c.set_public_hostname(result.hostname)
                 if result.ok:
+                    self.remote_ok = True
                     self.connect_msg = ""
                     self._editing_step = None
                     self.render(force=True)
@@ -625,7 +665,7 @@ class JarvisWindow:
         target = panel or self.qr
         if target is None:
             return
-        if not self.c.public_url:
+        if not self.connected:
             target.clear("Connect first, then pair the phone.")
             return
 
@@ -689,6 +729,14 @@ class JarvisWindow:
             return self.c.status(), self.c.devices()
 
         def done(result: Any) -> None:
+            if self.server_failed() and not self._failure_shown:
+                self._failure_shown = True
+                messagebox.showerror(
+                    "JARVIS",
+                    "JARVIS's background service stopped. Another copy may be running, "
+                    f"or port {self.c.settings.port} is used by another program.\n\n"
+                    "Restart the PC, then open JARVIS again.",
+                )
             if isinstance(result, Exception):
                 self.status, self.status_loaded = None, True
                 self.devices_loaded = True  # show setup/offline rather than "Starting" forever
@@ -703,6 +751,7 @@ class JarvisWindow:
         self.in_background(work, done)
 
     def poll(self) -> None:
+        self.check_remote()
         self.poll_once(lambda: self.root.after(2000, self.poll))
 
     def on_devices(self, devices: list[dict[str, Any]]) -> None:
@@ -785,11 +834,30 @@ def main(argv: list[str] | None = None) -> int:
         tk.Tk().withdraw()
         messagebox.showerror("JARVIS", "Please start JARVIS normally, not 'as administrator'.")
         return 2
-    server = threading.Thread(target=runtime.run, name="jarvis-server", daemon=True)
+    except Exception as e:  # bad apps.toml, database problem, ...
+        log.exception("could not start the agent")
+        tk.Tk().withdraw()
+        messagebox.showerror(
+            "JARVIS",
+            f"JARVIS could not start ({type(e).__name__}: {e}).\n\n"
+            f"Details are in {settings.data_dir / 'logs'}.",
+        )
+        return 2
+
+    def serve() -> None:
+        try:
+            runtime.run()
+        except BaseException as e:  # uvicorn calls sys.exit() if the port is taken
+            log.exception("agent server stopped unexpectedly")
+            failures.append(e)
+
+    failures: list[BaseException] = []
+    server = threading.Thread(target=serve, name="jarvis-server", daemon=True)
     server.start()
 
     root = tk.Tk()
-    JarvisWindow(root, Controller(settings, runtime), runtime)
+    window = JarvisWindow(root, Controller(settings, runtime), runtime)
+    window.server_failed = lambda: bool(failures) or not server.is_alive()
     if ns.minimized:
         root.iconify()
     root.mainloop()

@@ -8,7 +8,7 @@ import { normalizeBaseUrl } from '../../services/url';
 import { Button, Card, ErrorText, Input, Label, Muted, styles } from '../../ui/components';
 import { PAIR_CODE_LEN, cleanPairCode } from './pairCode';
 import { PairTarget } from './pairLink';
-import { setPairingStatus } from './pairingState';
+import { setPairingStatus, takePairingNotice } from './pairingState';
 import { QrScanner } from './QrScanner';
 
 export { PAIR_CODE_LEN, cleanPairCode };
@@ -57,6 +57,7 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
   const [error, setError] = useState<string | null>(null);
   const [tailscaleHint, setTailscaleHint] = useState(false);
   const [step, setStep] = useState<1 | 2>(1);
+  const [notice] = useState<string | null>(() => takePairingNotice());
   const [reach, setReach] = useState<Reach>('checking');
 
   const probe = (baseUrl: string) => {
@@ -174,6 +175,11 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
         <Text style={[styles.text, { fontSize: 22, fontWeight: '700' }]}>Welcome to JARVIS</Text>
         <Muted>Control your PC by voice, from anywhere. Two steps.</Muted>
       </View>
+      {notice ? (
+        <Card style={{ borderColor: '#f59e0b' }}>
+          <Text style={styles.text}>{notice}</Text>
+        </Card>
+      ) : null}
       <Card>
         <Text style={[styles.text, { fontWeight: '700' }]}>
           {step === 1 ? 'Step 1 of 2: ' : '✓ Step 1: '}Tailscale on this phone
