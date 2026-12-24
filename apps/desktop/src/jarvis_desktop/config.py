@@ -51,6 +51,8 @@ FILE_KEYS = frozenset(
         "JARVIS_LOCAL_AI_MODEL",
         "JARVIS_ISLAND",
         "JARVIS_ISLAND_PLACE",
+        "JARVIS_RELAY_URL",
+        "JARVIS_DIRECT",
     }
 )
 
@@ -104,6 +106,29 @@ def validate_bind_host(host: str) -> str:
             f"Refusing to bind to non-loopback address {host!r}: Phase 1 is local-only"
         )
     return str(ip)
+
+
+# The relay that connects phones which are not on the same Wi-Fi. It passes on sealed
+# bytes and cannot read them; its source is in relay/. Empty: no relay runs for this
+# project yet, so phones reach the PC on the same Wi-Fi only.
+DEFAULT_RELAY = ""
+
+
+def validate_relay(raw: str) -> str:
+    """The relay's address without a path; "" for "off". Plain http only on this PC."""
+    raw = raw.strip().rstrip("/")
+    if raw.lower() in ("", "off"):
+        return ""
+    parts = urlsplit(raw)
+    local = parts.hostname in ("127.0.0.1", "localhost")
+    if (
+        parts.scheme not in (("https", "http") if local else ("https",))
+        or not parts.hostname
+        or f"{parts.scheme}://{parts.netloc}" != raw
+        or "@" in parts.netloc
+    ):
+        raise ConfigError(f"JARVIS_RELAY_URL must look like https://relay.example.com, got {raw!r}")
+    return raw.lower()
 
 
 # Placeholder default from the 2026-12-14 research (docs/GEMINI_INTEGRATION.md);
@@ -260,7 +285,11 @@ class Settings:
     audit_verbose: bool = False
     screenshot_max_width: int = 1280
     tool_timeout_s: int = 30
-    # Extra Host header values accepted (e.g. the Tailscale Serve name). These
+    relay: str = ""  # address of the relay; empty: none
+    # Let phones on the same Wi-Fi connect directly. Windows asks once to allow it,
+    # so it is on by itself only when there is no relay.
+    direct: bool = False
+    # Extra Host header values accepted (e.g. the name of a proxy you run). These
     # never change what the agent binds to: it always listens on loopback.
     public_hostnames: tuple[str, ...] = ()
     gemini_text_model: str = DEFAULT_TEXT_MODEL
@@ -319,7 +348,10 @@ class Settings:
         )
         if click_mode not in {"risky", "always"}:
             raise ConfigError("JARVIS_AI_CLICK_APPROVAL must be 'risky' or 'always'")
+        relay = validate_relay(env.get("JARVIS_RELAY_URL", DEFAULT_RELAY))
         return cls(
+            relay=relay,
+            direct=_bool(env, "JARVIS_DIRECT", not relay),
             public_hostnames=hostnames,
             gemini_text_model=_model(env, "GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL),
             gemini_transcribe_model=_model(

@@ -27,7 +27,7 @@ export function heroText(
   }
   return {
     title: "Can't reach your PC",
-    detail: 'Check that Tailscale says Connected on this device and JARVIS is open on the PC.',
+    detail: 'Check that the PC is on, JARVIS runs there, and both have internet or share a Wi-Fi.',
     tone: 'bad',
   };
 }

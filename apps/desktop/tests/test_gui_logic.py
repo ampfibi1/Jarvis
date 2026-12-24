@@ -8,19 +8,19 @@ gui = pytest.importorskip("jarvis_desktop.gui", exc_type=ImportError)
 
 
 @pytest.mark.parametrize(
-    ("key", "conn", "phone", "step"),
-    [
-        (False, False, False, 0),
-        (False, True, True, 0),
-        (True, False, False, 1),
-        (True, False, True, 1),
-        (True, True, False, 2),
-        (True, True, True, 3),
-    ],
+    ("key", "phone", "step"),
+    [(False, False, 0), (False, True, 0), (True, False, 1), (True, True, gui.DONE)],
 )
-def test_current_step(key: bool, conn: bool, phone: bool, step: int) -> None:
-    assert gui.current_step(key, conn, phone) == step
-    assert gui.next_step(key, conn, phone)
+def test_current_step(key: bool, phone: bool, step: int) -> None:
+    assert gui.current_step(key, phone) == step
+
+
+def test_connection_text() -> None:
+    assert "anywhere" in gui.connection_text(True, True, False)
+    assert "same Wi-Fi" in gui.connection_text(False, False, True)
+    assert "Reconnecting" in gui.connection_text(True, False, True)
+    assert "Waiting" in gui.connection_text(True, False, False)
+    assert gui.connection_text(False, False, False) == "Not connected"
 
 
 def test_status_view() -> None:

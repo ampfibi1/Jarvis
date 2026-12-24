@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import json
-
 import pytest
 
 from jarvis_desktop.config import ConfigError, Settings, validate_bind_host
@@ -118,20 +116,29 @@ def test_settings_file_cannot_widen_the_bind(tmp_path) -> None:
         write_setting(tmp_path, "JARVIS_PUBLIC_HOSTNAMES", "a\nJARVIS_PORT=1")
 
 
-def test_parse_tailscale_name() -> None:
-    from jarvis_desktop.setup_wizard import parse_tailscale_name
+def test_relay_must_be_https() -> None:
+    from jarvis_desktop.config import validate_relay
 
-    ok = '{"Self": {"DNSName": "My-PC.tail1234.ts.net."}}'
-    assert parse_tailscale_name(ok) == "my-pc.tail1234.ts.net"
-    assert parse_tailscale_name('{"Self": {"DNSName": "evil.example.com."}}') is None
-    assert parse_tailscale_name('{"Self": {}}') is None
-    for state in ("Stopped", "NeedsLogin", "Starting"):
-        off = json.dumps({"BackendState": state, "Self": {"DNSName": "my-pc.tail1234.ts.net."}})
-        assert parse_tailscale_name(off) is None
-    on = '{"BackendState": "Running", "Self": {"DNSName": "my-pc.tail1234.ts.net."}}'
-    assert parse_tailscale_name(on) == "my-pc.tail1234.ts.net"
-    assert parse_tailscale_name("not json") is None
-    assert parse_tailscale_name('{"Self": {"DNSName": "bad name.ts.net"}}') is None
+    assert validate_relay("https://Relay.example.com/") == "https://relay.example.com"
+    assert validate_relay("off") == validate_relay("") == ""
+    assert validate_relay("http://127.0.0.1:8780") == "http://127.0.0.1:8780"
+    for bad in (
+        "http://relay.example.com",
+        "wss://relay.example.com",
+        "https://user@relay.example.com",
+        "https://relay.example.com/path",
+        "relay.example.com",
+    ):
+        with pytest.raises(ConfigError):
+            validate_relay(bad)
+
+
+def test_direct_connection_is_the_way_without_a_relay(tmp_path) -> None:
+    env = {"JARVIS_DATA_DIR": str(tmp_path)}
+    assert Settings.from_env({**env, "JARVIS_RELAY_URL": "off"}).direct
+    with_relay = {**env, "JARVIS_RELAY_URL": "https://relay.example.com"}
+    assert not Settings.from_env(with_relay).direct
+    assert Settings.from_env({**with_relay, "JARVIS_DIRECT": "true"}).direct
 
 
 def test_fallback_models_setting() -> None:

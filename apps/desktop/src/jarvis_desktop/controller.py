@@ -12,7 +12,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Any
-from urllib.parse import parse_qs, quote, urlsplit
+from urllib.parse import quote, urlencode
 
 import segno
 
@@ -22,9 +22,10 @@ from jarvis_desktop.config import (
     Settings,
     validate_local_ai_url,
     validate_local_model,
-    validate_public_hostname,
     write_setting,
 )
+from jarvis_desktop.link.identity import b64
+from jarvis_desktop.link.service import LinkService
 
 log = logging.getLogger(__name__)
 
@@ -35,24 +36,19 @@ KEY_NOT_USABLE = (
 )
 
 
-def pairing_link(base_url: str, code: str) -> str:
-    """What the QR code holds: where the PC is and the one-time code."""
-    return f"{PAIR_SCHEME}://pair?u={quote(base_url, safe='')}&c={quote(code, safe='')}"
+def pairing_link(link: LinkService, code: str) -> str:
+    """What the QR code holds: this PC's public key, where to find it, the one-time code.
 
-
-def browser_link(base_url: str, code: str) -> str:
-    """Opens the app in a browser. After # the code stays out of requests and logs."""
-    return f"{base_url}/pair#c={quote(code, safe='')}"
-
-
-def parse_pairing_link(link: str) -> tuple[str, str] | None:
-    """Inverse of pairing_link (used by tests; the phone has its own parser)."""
-    parts = urlsplit(link)
-    if parts.scheme != PAIR_SCHEME or parts.netloc != "pair":
-        return None
-    q = parse_qs(parts.query)
-    url, code = q.get("u", [""])[0], q.get("c", [""])[0]
-    return (url, code) if url.startswith("https://") and code else None
+    With a relay it is a web address: a phone's camera opens JARVIS in the browser, and
+    the app reads the same code. After # nothing is sent to the web server.
+    """
+    parts = {"k": b64(link.identity.public), "c": code}
+    if link.relay:
+        parts["i"] = link.identity.room
+    if direct := link.direct_addresses():
+        parts["d"] = ",".join(direct)
+    fields = urlencode(parts, safe=",:")
+    return f"{link.relay}/pair#{fields}" if link.relay else f"{PAIR_SCHEME}://pair?{fields}"
 
 
 def qr_matrix(text: str) -> list[list[bool]]:
@@ -65,8 +61,8 @@ def qr_matrix(text: str) -> list[list[bool]]:
 class Pairing:
     code: str
     expires_at: float
-    link: str | None  # None when no remote address is set up yet
-    browser_link: str | None = None  # for devices without the Android app
+    link: str  # what the QR code holds
+    browser: bool = False  # it also opens JARVIS in a browser
 
 
 class Controller:
@@ -173,20 +169,16 @@ class Controller:
             self.runtime.reload_api_key()
         return None
 
-    # --- remote address -----------------------------------------------------
+    # --- the connection to phones -------------------------------------------
     @property
-    def public_url(self) -> str | None:
-        names = self.settings.public_hostnames
-        if self.runtime is not None:
-            names = self.runtime.state.public_hostnames
-        return f"https://{names[0]}" if names else None
+    def link(self) -> LinkService | None:
+        return self.runtime.link if self.runtime is not None else None
 
-    def set_public_hostname(self, name: str) -> None:
-        name = validate_public_hostname(name)
-        write_setting(self.settings.data_dir, "JARVIS_PUBLIC_HOSTNAMES", name)
+    def set_direct(self, on: bool) -> None:
+        write_setting(self.settings.data_dir, "JARVIS_DIRECT", "true" if on else "false")
+        self.settings = replace(self.settings, direct=on)
         if self.runtime is not None:
-            self.runtime.set_public_hostnames((name,))
-        self.settings = Settings.from_env()
+            self.runtime.set_direct(on)
 
     # --- water bar ----------------------------------------------------------
     def set_island(self, on: bool) -> None:
@@ -237,12 +229,14 @@ class Controller:
         code, body = self.client.request("POST", "/v1/pairing/start")
         if code != 200:
             raise RuntimeError("could not start pairing")
-        url = self.public_url
+        link = self.link
+        if link is None or not link.online:
+            raise RuntimeError("no connection for phones yet")
         return Pairing(
             code=str(body["code"]),
             expires_at=time.monotonic() + float(body["expires_in_s"]),
-            link=pairing_link(url, str(body["code"])) if url else None,
-            browser_link=browser_link(url, str(body["code"])) if url else None,
+            link=pairing_link(link, str(body["code"])),
+            browser=bool(link.relay),
         )
 
     def devices(self) -> list[dict[str, Any]]:

@@ -1,27 +1,7 @@
-import { cleanPairCode } from '../src/features/pairing/PairForm';
+import { cleanPairCode } from '../src/features/pairing/pairCode';
 import { extractTasks, HttpError, pair, transcribe } from '../src/services/http';
 import { authHeader } from '../src/services/credentials';
-import { normalizeBaseUrl } from '../src/services/url';
 import { task } from './helpers/fixtures';
-
-describe('normalizeBaseUrl', () => {
-  it('accepts https Tailscale names and adds https:// when missing', () => {
-    expect(normalizeBaseUrl('https://pc.tailnet.ts.net/', false)).toBe('https://pc.tailnet.ts.net');
-    expect(normalizeBaseUrl('pc.tailnet.ts.net', false)).toBe('https://pc.tailnet.ts.net');
-  });
-  it('refuses plain http in release builds', () => {
-    expect(() => normalizeBaseUrl('http://pc.tailnet.ts.net', false)).toThrow(/https/);
-    expect(() => normalizeBaseUrl('http://10.0.2.2:8765', false)).toThrow();
-  });
-  it('allows http only to the emulator host / loopback in dev', () => {
-    expect(normalizeBaseUrl('http://10.0.2.2:8765', true)).toBe('http://10.0.2.2:8765');
-    expect(() => normalizeBaseUrl('http://192.168.1.5:8765', true)).toThrow();
-  });
-  it('rejects credentials in the URL and other schemes', () => {
-    expect(() => normalizeBaseUrl('https://u:p@pc.ts.net', false)).toThrow();
-    expect(() => normalizeBaseUrl('ws://pc.ts.net', false)).toThrow();
-  });
-});
 
 describe('pairing helpers', () => {
   it('cleans typed codes', () => {

@@ -1,10 +1,9 @@
 """The JARVIS window (JARVIS.exe): everything a non-technical user needs.
 
-First run is a three-step setup:
+First run is a two-step setup:
 
 1. Choose a free AI and add its key.
-2. Connect (sets up Tailscale so the phone can reach this PC from anywhere).
-3. Pair a phone by scanning a QR code.
+2. Scan the QR code with a phone.
 
 After that only the water bar stays on the screen (island.py). Clicking it, or
 starting JARVIS again, opens this window as a small dashboard: status, STOP /
@@ -62,10 +61,9 @@ log = logging.getLogger("jarvis_desktop")
 LOCAL = "local"  # the page for the user's own AI, next to the key services
 OWN_AI = "An AI on this PC"
 RELEASES_URL = "https://github.com/ampfibi1/Jarvis/releases/latest"
-TAILSCALE_URL = "https://tailscale.com/download"
-TAILSCALE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
 
-STEP_TITLES = ("AI key", "Connect", "Phone")
+STEP_TITLES = ("AI key", "Phone")
+DONE = len(STEP_TITLES)
 
 
 def _redirect_stdio(data_dir: Path) -> None:
@@ -78,24 +76,21 @@ def _redirect_stdio(data_dir: Path) -> None:
         sys.stderr = sys.stderr or stream
 
 
-def current_step(has_key: bool, connected: bool, has_phone: bool) -> int:
-    """0, 1, 2 for the setup step to show; 3 when setup is complete."""
+def current_step(has_key: bool, has_phone: bool) -> int:
+    """0 or 1 for the setup step to show; DONE when setup is complete."""
     if not has_key:
         return 0
-    if not connected:
-        return 1
-    if not has_phone:
-        return 2
-    return 3
+    return DONE if has_phone else 1
 
 
-def next_step(has_key: bool, connected: bool, has_phone: bool) -> str:
-    return (
-        "Next: choose a free AI and add its key.",
-        "Next: press Connect and follow the browser.",
-        "Next: pair your phone by scanning the QR code.",
-        "All set. Give JARVIS instructions from your phone.",
-    )[current_step(has_key, connected, has_phone)]
+def connection_text(relay: bool, relay_online: bool, direct_online: bool) -> str:
+    """How phones reach this PC right now."""
+    if relay_online:
+        return "From anywhere, end-to-end encrypted"
+    if direct_online:
+        rest = ". Reconnecting for other networks…" if relay else ""
+        return f"On the same Wi-Fi, end-to-end encrypted{rest}"
+    return "Waiting for the internet connection…" if relay else "Not connected"
 
 
 def status_view(status: dict[str, Any] | None) -> tuple[str, str, str]:
@@ -126,25 +121,14 @@ def _open(url: str) -> Callable[..., None]:
 class QrPanel:
     """How to pair, the QR code, the one-time code and a countdown.
 
-    Used by step 3 and 'Add another device'. Android phones use the app; every
-    other device opens JARVIS in its browser, with a different QR code.
+    Used by the setup and by 'Add another device'.
     """
 
-    SIZE = 200
+    SIZE = 220
 
     def __init__(self, parent: tk.Misc) -> None:
-        self.browser = False
         self.pairing: Pairing | None = None
         self.frame = ttk.Frame(parent, style="Card.TFrame")
-        track = ttk.Frame(self.frame, style="Track.TFrame", padding=px(3))
-        track.pack(fill="x", pady=(0, px(16)))
-        self.kind_buttons = {
-            False: button(track, "Android phone", lambda: self.choose(False)),
-            True: button(track, "iPhone, tablet or computer", lambda: self.choose(True)),
-        }
-        for column, b in enumerate(self.kind_buttons.values()):
-            b.grid(row=0, column=column, sticky="ew")
-            track.columnconfigure(column, weight=1, uniform="kind")
         self.steps = ttk.Frame(self.frame, style="Card.TFrame")
         self.steps.pack(fill="x")
         self.size = px(self.SIZE)
@@ -154,32 +138,20 @@ class QrPanel:
             tile, width=self.size, height=self.size, bg="white", highlightthickness=0
         )
         self.canvas.pack()
-        self.code_lbl = ttk.Label(self.frame, text="", style="Code.TLabel")
-        self.code_lbl.pack()
         self.info_lbl = ttk.Label(self.frame, text="", style="Card.Muted.TLabel")
         self.info_lbl.pack(pady=(px(2), 0))
-        self.choose(False)
-
-    def choose(self, browser: bool) -> None:
-        self.browser = browser
-        for kind, b in self.kind_buttons.items():
-            b.config(style="SegmentOn.TButton" if kind == browser else "Segment.TButton")
         self.refresh()
 
     def step_lines(self) -> tuple[tuple[str, str | None, str | None], ...]:
         """(text, link text, link) for each step."""
-        if not self.browser:
+        if self.pairing is not None and self.pairing.browser:
             return (
-                ("Install the JARVIS app", "Download APK", RELEASES_URL),
-                ("Install Tailscale, same account as here", "Play Store", TAILSCALE_PLAY_URL),
-                ("Open JARVIS there and tap Scan QR code", None, None),
+                ("Scan this with your phone's camera. JARVIS opens.", None, None),
+                ("Have the Android app? Scan it there instead", "Get the app", RELEASES_URL),
             )
-        address = self.pairing.browser_link if self.pairing else None
-        page = address.split("/pair#")[0] if address else "the address shown here"
         return (
-            ("Install Tailscale, same account as here", "Get it", TAILSCALE_URL),
-            ("Scan this with its camera, or open this page there:", None, None),
-            (page, None, None),
+            ("Install the JARVIS app on your phone", "Download APK", RELEASES_URL),
+            ("Open it on the same Wi-Fi and tap Scan QR code", None, None),
         )
 
     def show(self, pairing: Pairing) -> None:
@@ -193,17 +165,14 @@ class QrPanel:
         for n, (text, link_text, url) in enumerate(self.step_lines(), 1):
             row = ttk.Frame(self.steps, style="Card.TFrame")
             row.pack(fill="x", pady=px(2))
-            address = self.browser and n == 3
-            number = ttk.Label(row, text="" if address else str(n), style="Card.Muted.TLabel")
+            number = ttk.Label(row, text=str(n), style="Card.Muted.TLabel")
             number.config(width=3)
             number.pack(side="left")
-            style = "Card.Mono.TLabel" if address else "Card.Text.TLabel"
-            ttk.Label(row, text=text, style=style).pack(side="left")
+            ttk.Label(row, text=text, style="Card.Text.TLabel").pack(side="left")
             if link_text and url:
                 link(row, link_text, _open(url)).pack(side="left", padx=(px(8), 0))
         if self.pairing is not None:
-            p = self.pairing
-            self.draw((p.browser_link if self.browser else p.link) or "")
+            self.draw(self.pairing.link)
 
     def draw(self, text: str) -> None:
         self.canvas.delete("all")
@@ -224,6 +193,10 @@ class QrPanel:
                         width=0,
                     )
 
+    def waiting(self) -> bool:
+        """Still on the screen, without a code."""
+        return self.pairing is None and bool(self.frame.winfo_exists())
+
     def tick(self) -> None:
         p = self.pairing
         if p is None:
@@ -232,13 +205,11 @@ class QrPanel:
         if left <= 0:
             self.clear("This code expired. Press New code for another.")
         else:
-            self.code_lbl.config(text=p.code)
             self.info_lbl.config(text=f"Works once, for {countdown_text(left)}")
 
     def clear(self, message: str = "") -> None:
         self.pairing = None
         self.canvas.delete("all")
-        self.code_lbl.config(text="")
         self.info_lbl.config(text=message)
 
 
@@ -257,15 +228,10 @@ class JarvisWindow:
         self.pair_qr: QrPanel | None = None
         self._known_devices: set[str] | None = None
         self._editing_step: int | None = None  # user went back to change a done step
-        self.connect_busy = False
-        self.connect_msg = ""
         self.server_failed: Callable[[], bool] = lambda: False
         self._failure_shown = False
-        # Does Tailscale Serve really forward to JARVIS? None until checked.
-        self.remote_ok: bool | None = None
         self._key_service: str | None = None  # whose instructions are open
         self._key_busy = False
-        self._remote_checked_at = 0.0
 
         self.island: Any = None
         self._hidden = False  # only the water bar is on the screen
@@ -326,13 +292,8 @@ class JarvisWindow:
         threading.Thread(target=runner, daemon=True).start()
 
     @property
-    def connected(self) -> bool:
-        """The phone can reach this PC: address known and Serve forwarding to JARVIS."""
-        return self.c.public_url is not None and self.remote_ok is True
-
-    @property
     def step(self) -> int:
-        actual = current_step(self.c.has_ai(), self.connected, bool(self.devices))
+        actual = current_step(self.c.has_ai(), bool(self.devices))
         if self._editing_step is not None and self._editing_step <= actual:
             return self._editing_step
         return actual
@@ -340,8 +301,7 @@ class JarvisWindow:
     # --- the water bar ---------------------------------------------------------------
     @property
     def set_up(self) -> bool:
-        """Setup was finished once, even if Tailscale is off right now."""
-        return self.c.has_ai() and self.c.public_url is not None and bool(self.devices)
+        return self.step == DONE
 
     def settle(self) -> None:
         """Show the bar once setup is finished, and the window while it is not."""
@@ -408,9 +368,9 @@ class JarvisWindow:
         self.settle()
         step = self.step
         view: tuple[Any, ...]
-        if not self.devices_loaded or self.remote_ok is None:
+        if not self.devices_loaded:
             view = ("loading",)
-        elif step < 3:
+        elif step < DONE:
             view = ("setup", step)
         else:
             view = ("dash", tuple(d["device_id"] for d in self.devices))
@@ -424,7 +384,7 @@ class JarvisWindow:
                 ttk.Label(self.body, text="Starting JARVIS…", style="Muted.TLabel").pack(
                     pady=px(160)
                 )
-            elif step < 3:
+            elif step < DONE:
                 self.render_setup(step)
             else:
                 self.render_dashboard()
@@ -467,7 +427,7 @@ class JarvisWindow:
             self.render_key_help(self._key_service)  # needs the whole window
             return
         self.render_stepper(step)
-        (self.render_key_step, self.render_connect_step, self.render_phone_step)[step]()
+        (self.render_key_step, self.render_phone_step)[step]()
 
     def _heading(self, title: str, text: str = "") -> None:
         """What this page is for, above its card."""
@@ -651,35 +611,13 @@ class JarvisWindow:
             "Muted.TLabel",
         ).pack(fill="x", padx=px(24), pady=(0, px(24)))
 
-    def render_connect_step(self) -> None:
-        if self.connected:
-            self._back("Keep the current connection", lambda: self.go_to_step(None))
-        else:
-            self._back("AI key", lambda: self.go_to_step(0))
-        self._heading(
-            "Connect your PC",
-            "Your phone reaches this PC through Tailscale: a free, private connection that "
-            "works from anywhere. Nothing is opened to the internet.",
-        )
-        card = Panel(self.body)
-        self._numbered(
-            card,
-            (
-                "Press Connect. JARVIS installs Tailscale if it is missing; click Yes when "
-                "Windows asks.",
-                "A sign-in page opens. Sign in with Google.",
-            ),
-        )
-        self.conn_btn = button(card, "Connect", self.connect, "Primary")
-        self.conn_btn.pack(fill="x", pady=(px(20), px(12)))
-        self.conn_status = Words(card, style="Card.Muted.TLabel")
-        self.conn_status.pack(fill="x")
-        if not self.connect_busy and not self.connect_msg:
-            self.detect_tailscale()
-
     def render_phone_step(self) -> None:
-        self._back("Connection", lambda: self.go_to_step(1))
-        self._heading("Pair your phone or another device")
+        self._back("AI key", lambda: self.go_to_step(0))
+        self._heading(
+            "Connect your phone",
+            "The code holds this PC's own key. Only a phone that scanned it can talk to this "
+            "PC, and nobody in between can read what they say.",
+        )
         card = Panel(self.body)
         self.qr = QrPanel(card)
         self.qr.frame.pack(fill="x")
@@ -716,8 +654,21 @@ class JarvisWindow:
         settings = Rows(self.body)
         side = settings.row("AI", self._ai_names())
         button(side, "AI keys", lambda: self.go_to_step(0)).pack()
-        side = settings.row("Connection", self.c.public_url or "Not connected")
-        button(side, "Reconnect", lambda: self.go_to_step(1)).pack()
+        settings.row("Connection", self.connection())
+        self.connection_lbl = settings.text
+        if self.c.settings.relay:
+            self.direct_on = tk.BooleanVar(value=self.c.settings.direct)
+            side = settings.row(
+                "Direct on the same Wi-Fi", "Works without internet. Windows asks once to allow it"
+            )
+            ttk.Checkbutton(
+                side,
+                text="Direct on the same Wi-Fi",
+                style="Switch.TCheckbutton",
+                variable=self.direct_on,
+                command=self.toggle_direct,
+                cursor="hand2",
+            ).pack()
         if sys.platform == "win32":
             self.island_on = tk.BooleanVar(value=self.c.settings.island)
             side = settings.row("Water bar", "Shows what JARVIS does at the top of the screen")
@@ -747,6 +698,8 @@ class JarvisWindow:
         if self.view and self.view[0] == "dash":
             self.dash_title.config(text={"Ready": "Ready", "Working": "Working…"}.get(label, label))
             self.dash_text.config(text=sentence)
+            if self.connection_lbl is not None:
+                self.connection_lbl.config(text=self.connection())
             stopped = self.status is not None and self.status.get("state") == "stopped"
             if stopped and not self.resume_btn.winfo_manager():
                 self.resume_btn.pack(
@@ -763,9 +716,6 @@ class JarvisWindow:
             self.qr.tick()
         if self.pair_window is not None and self.pair_qr is not None:
             self.pair_qr.tick()
-        if self.view == ("setup", 1):
-            self.conn_btn.state(["disabled"] if self.connect_busy else ["!disabled"])
-            self.conn_status.config(text=self.connect_msg)
 
     # --- actions -----------------------------------------------------------------
     def save_key(self) -> None:
@@ -800,94 +750,23 @@ class JarvisWindow:
         if problem:
             self.key_msg.config(text=problem, foreground=RED_TEXT)
 
-    def check_remote(self, force: bool = False) -> None:
-        """Re-check Tailscale Serve (read-only) at start and every 30 s."""
-        now = time.monotonic()
-        if not force and now - self._remote_checked_at < 30:
-            return
-        self._remote_checked_at = now
+    def connection(self) -> str:
+        link = self.c.link
+        if link is None:
+            return "Not connected"
+        return connection_text(bool(link.relay), link.relay_online, link.direct_online)
 
-        def work() -> Any:
-            from jarvis_desktop.connect import remote_status
-
-            return remote_status(self.c.settings.port)
-
-        def done(r: Any) -> None:
-            if isinstance(r, Exception):
-                self.remote_ok = bool(self.remote_ok)
-            else:
-                if r.serving and r.hostname and f"https://{r.hostname}" != self.c.public_url:
-                    self.c.set_public_hostname(r.hostname)
-                was = self.remote_ok
-                self.remote_ok = bool(r.serving)
-                if was and not self.remote_ok:
-                    self.connect_msg = "Phone access turned off. Press Connect to turn it on."
-            self.render()
-
-        self.in_background(work, done)
-
-    def detect_tailscale(self) -> None:
-        def work() -> str | None:
-            from jarvis_desktop.setup_wizard import detect_tailscale_name, find_tailscale
-
-            exe = find_tailscale()
-            if exe is None:
-                return "Tailscale is not installed yet. Connect will install it."
-            name = detect_tailscale_name(exe)
-            if name:
-                return (
-                    f"Tailscale is on ({name}), but phone access is off. "
-                    "Press Connect to turn it on."
-                )
-            return "Tailscale is installed. Press Connect to sign in."
-
-        def done(msg: Any) -> None:
-            if isinstance(msg, str) and not self.connect_busy and not self.connect_msg:
-                self.connect_msg = msg
-                self.update_dynamic()
-
-        self.in_background(work, done)
-
-    def connect(self) -> None:
-        from jarvis_desktop.connect import connect
-
-        self.connect_busy = True
-        self.connect_msg = "Working…"
-        self.update_dynamic()
-
-        def report(text: str) -> None:
-            def apply() -> None:
-                self.connect_msg = text
-                self.update_dynamic()
-
-            self.root.after(0, apply)
-
-        def done(result: Any) -> None:
-            self.connect_busy = False
-            if isinstance(result, Exception):
-                self.connect_msg = "Something went wrong. Press Connect to try again."
-            else:
-                # Save the address only once Serve works: before that the phone
-                # could not reach the PC, so pairing must not be offered yet.
-                if result.ok and result.hostname:
-                    self.c.set_public_hostname(result.hostname)
-                if result.ok:
-                    self.remote_ok = True
-                    self.connect_msg = ""
-                    self._editing_step = None
-                    self.render(force=True)
-                    return
-                self.connect_msg = result.message
-            self.update_dynamic()
-
-        self.in_background(lambda: connect(self.c.settings.port, report), done)
+    def toggle_direct(self) -> None:
+        on = not self.c.settings.direct
+        self.in_background(lambda: self.c.set_direct(on), lambda _r: self.update_dynamic())
 
     def pair(self, panel: QrPanel | None = None) -> None:
         target = panel or self.qr
         if target is None:
             return
-        if not self.connected:
-            target.clear("Connect first, then pair the phone.")
+        if self.c.link is not None and not self.c.link.online:
+            target.clear("Connecting…")
+            self.root.after(1000, lambda: self.pair(target) if target.waiting() else None)
             return
 
         def done(result: Any) -> None:
@@ -981,7 +860,6 @@ class JarvisWindow:
         self.in_background(work, done)
 
     def poll(self) -> None:
-        self.check_remote()
         self.poll_once(lambda: self.root.after(2000, self.poll))
 
     def on_devices(self, devices: list[dict[str, Any]]) -> None:
@@ -1129,7 +1007,7 @@ def main(argv: list[str] | None = None) -> int:
     window.server_failed = lambda: bool(failures) or not server.is_alive()
     if sys.platform == "win32":
         window.watch_show_requests(ShowRequest(settings.port).asked)
-        if settings.island and controller.has_ai() and controller.public_url:
+        if settings.island and controller.has_ai():
             window.hide()  # probably set up: settle() shows the window if it is not
     if ns.minimized and not window._hidden:
         root.iconify()

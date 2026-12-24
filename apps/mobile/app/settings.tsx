@@ -4,7 +4,7 @@ import { ScrollView, View } from 'react-native';
 
 import { setPairingStatus } from '../src/features/pairing/pairingState';
 import { PROTOCOL_VERSION } from '../src/protocol/types';
-import { currentCredential, deleteRoutine, describeError, reconnectNow, unpair } from '../src/services/session';
+import { currentCredential, deleteRoutine, describeError, describeRoute, reconnectNow, unpair } from '../src/services/session';
 import { useAppState } from '../src/state/store';
 import { Button, IconButton, Row, Section, styles } from '../src/ui/components';
 import { confirm, notify } from '../src/ui/dialog';
@@ -49,7 +49,8 @@ export default function SettingsScreen() {
             <StatusLine name={false} />
           </Row>
           <Row label="PC" value={cred?.agentName ?? '—'} />
-          <Row label="Address" value={cred?.baseUrl ?? '—'} mono />
+          <Row label="Connected" value={describeRoute()} />
+          {cred?.link ? <Row label="Encryption" value="End to end, only this device and the PC" /> : null}
           <Row label="This device" value={cred?.deviceName || '—'} />
           <Row label="Device id" value={cred?.deviceId ?? '—'} mono />
         </Section>

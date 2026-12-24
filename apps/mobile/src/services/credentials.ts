@@ -1,8 +1,11 @@
+import { directAddresses, linkTarget, type LinkTarget } from './link/target';
 import { deleteItem, getItem, setItem } from './secureStorage';
 
 /** What pairing gives us. The secret leaves the device's storage only in request headers. */
 export interface DeviceCredential {
   baseUrl: string;
+  /** How to reach a PC over the built-in connection. Without it: https to baseUrl. */
+  link?: LinkTarget;
   deviceId: string;
   secret: string;
   agentName: string;
@@ -21,8 +24,11 @@ export async function loadCredential(): Promise<DeviceCredential | null> {
       typeof v.deviceId === 'string' &&
       typeof v.secret === 'string'
     ) {
+      const l = v.link;
+      const link = l && linkTarget({ ...l, direct: directAddresses(l.direct).join(',') });
       return {
         baseUrl: v.baseUrl,
+        ...(link ? { link } : {}),
         deviceId: v.deviceId,
         secret: v.secret,
         agentName: v.agentName ?? 'JARVIS',

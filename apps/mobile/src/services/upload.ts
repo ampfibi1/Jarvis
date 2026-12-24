@@ -51,6 +51,11 @@ export const nativeUploader: RawUploader = async (url, fileUri, headers) => {
   }
 };
 
+/** The recording's bytes; `type` only where the platform chose another than m4a. */
+export async function readRecording(uri: string): Promise<{ data: Uint8Array; type?: string }> {
+  return { data: new Uint8Array(await new File(uri).arrayBuffer()) };
+}
+
 export async function fileSize(uri: string): Promise<number | null> {
   try {
     const info = await FileSystem.getInfoAsync(uri);

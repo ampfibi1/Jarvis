@@ -9,10 +9,10 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { MAX_AUDIO_SECONDS, type Language } from '../../protocol/types';
-import { authHeader } from '../../services/credentials';
 import { transcribe } from '../../services/http';
 import { currentCredential } from '../../services/session';
-import { deleteFile, fileSize, nativeUploader } from '../../services/upload';
+import { apiOf, uploaderOf } from '../../services/reach';
+import { deleteFile, fileSize } from '../../services/upload';
 import { isAlreadyPrepared } from './vad';
 import { webRecordingType } from './webMime';
 
@@ -71,10 +71,10 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
       if (!cred) throw new Error('Not paired with a PC');
       const size = await fileSize(uri);
       const r = await transcribe(
-        { baseUrl: cred.baseUrl, authorization: authHeader(cred) },
+        apiOf(cred),
         uri,
         size,
-        nativeUploader,
+        uploaderOf(cred),
       );
       if (!r.text.trim()) throw new Error('No speech was recognised. Try again.');
       onResultRef.current(r);

@@ -22,6 +22,12 @@ export const nativeUploader: RawUploader = async (url, fileUri, headers) => {
   }
 };
 
+export async function readRecording(uri: string): Promise<{ data: Uint8Array; type?: string }> {
+  const blob = await (await fetch(uri)).blob();
+  const type = blob.type.split(';')[0]?.trim().toLowerCase() || 'audio/webm';
+  return { data: new Uint8Array(await blob.arrayBuffer()), type };
+}
+
 export async function fileSize(uri: string): Promise<number | null> {
   try {
     return (await (await fetch(uri)).blob()).size;

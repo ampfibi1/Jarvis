@@ -10,6 +10,7 @@ import logging
 import sys
 import threading
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from jarvis_desktop.config import ConfigError, Settings
@@ -89,11 +90,18 @@ def online_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
     return MultiProvider(providers)
 
 
+def direct_port(settings: Settings) -> int:
+    """Next to the API's own port, which stays on the loopback address. 0: off."""
+    return settings.port + 1 if settings.direct and settings.port < 65535 else 0
+
+
 class Runtime:
     def __init__(self, settings: Settings, use_fake: bool = False) -> None:
         import uvicorn
 
         from jarvis_desktop.api.app import AgentState, create_app
+        from jarvis_desktop.link.identity import load_identity
+        from jarvis_desktop.link.service import LinkService
         from jarvis_desktop.orchestration.executor import Executor
         from jarvis_desktop.orchestration.killswitch import KillSwitch
         from jarvis_desktop.security.apps import AppResolver, load_apps
@@ -158,6 +166,12 @@ class Runtime:
             ws_max_size=64 * 1024,  # reject oversized WebSocket frames at the protocol layer
         )
         self.server = uvicorn.Server(config)
+        self.link = LinkService(
+            load_identity(settings.data_dir),
+            settings.port,
+            relay=settings.relay,
+            direct_port=direct_port(settings),
+        )
         self.hotkey: Any = None
         self._closed = False
 
@@ -208,8 +222,17 @@ class Runtime:
         self.provider = build_provider(self.settings, get_api_keys())
         return self.provider is not None
 
-    def set_public_hostnames(self, names: tuple[str, ...]) -> None:
-        self.state.public_hostnames = names
+    def set_direct(self, on: bool) -> None:
+        """Listen for phones on the same Wi-Fi, or stop doing it. Phones reconnect."""
+        from jarvis_desktop.link.service import LinkService
+
+        self.settings = replace(self.settings, direct=on)
+        old = self.link
+        self.link = LinkService(
+            old.identity, old.api_port, relay=old.relay, direct_port=direct_port(self.settings)
+        )
+        old.stop()
+        self.link.start()
 
     # --- lifecycle --------------------------------------------------------------
     def start_hotkey(self) -> None:
@@ -246,6 +269,7 @@ class Runtime:
             },
         )
         self.start_hotkey()
+        self.link.start()
         try:
             # uvicorn re-raises the captured Ctrl+C after its own shutdown.
             with contextlib.suppress(KeyboardInterrupt):
@@ -264,6 +288,7 @@ class Runtime:
         from jarvis_desktop.security.auth import remove_token_file
 
         self.executor.trip("shutdown")
+        self.link.stop()
         if self.hotkey is not None:
             self.hotkey.close()
         remove_token_file(self.settings.data_dir)

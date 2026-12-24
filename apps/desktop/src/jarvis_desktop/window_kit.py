@@ -228,9 +228,6 @@ def setup(root: tk.Tk) -> ttk.Style:
     body("Tile.body", 12, ("#ffffff", None), size=240)
     style.layout("Tile.TFrame", layers("Tile.body"))
     style.configure("Tile.TFrame", background=CARD)
-    body("Track.body", 9, (BG, BORDER))
-    style.layout("Track.TFrame", layers("Track.body"))
-    style.configure("Track.TFrame", background=CARD)
     style.configure("Card.TFrame", background=CARD)
     style.configure("Line.TFrame", background=BORDER)
 
@@ -241,7 +238,6 @@ def setup(root: tk.Tk) -> ttk.Style:
         style.configure(f"{name}Name.TLabel", background=back, foreground=TEXT, font=font(10, True))
         style.configure(f"{name}Head.TLabel", background=back, foreground=TEXT, font=font(14, True))
         style.configure(f"{name}Mono.TLabel", background=back, foreground=SECONDARY, font=mono(9))
-    style.configure("Code.TLabel", background=CARD, foreground=TEXT, font=mono(16))
     body("Key.body", 5, (CARD_HI, BORDER_HI), on=BG)
     style.layout("Key.TLabel", layers("Key.body", "Label.padding", "Label.label"))
     style.configure(
@@ -254,27 +250,23 @@ def setup(root: tk.Tk) -> ttk.Style:
         ("Primary.", PRIMARY, None, PRIMARY_HOVER, ON_PRIMARY),
         ("Danger.", CARD_HI, BORDER, RED_SOFT, RED_TEXT),
         ("Ghost.", CARD, None, CARD_HI, SECONDARY),
-        ("Segment.", BG, None, CARD, MUTED),
-        ("SegmentOn.", HOVER, BORDER_HI, HOVER, TEXT),
     ):
-        radius = 6 if name.startswith("Segment") else 9
-        under = BG if name.startswith("Segment") else CARD
         body(
             f"{name}Button.body",
-            radius,
+            9,
             (fill, line),
             ("disabled", CARD_HI, None),
             ("pressed", fill, line),
             ("focus", hover, ACCENT),
             ("active", hover, line),
-            on=under,
+            on=CARD,
         )
         style.layout(
             f"{name}TButton", layers(f"{name}Button.body", "Button.padding", "Button.label")
         )
         style.configure(
             f"{name}TButton",
-            background=under,
+            background=CARD,
             foreground=ink,
             font=font(10, True),
             padding=(px(14), px(8)),
@@ -283,7 +275,7 @@ def setup(root: tk.Tk) -> ttk.Style:
         style.map(
             f"{name}TButton",
             foreground=[("disabled", MUTED), ("active", TEXT if name == "Ghost." else ink)],
-            background=[("active", under)],
+            background=[("active", CARD)],
         )
     # STOP is water (water_button.py): the picture is the button.
     style.layout("Water.TButton", [("Button.label", {"sticky": "nswe"})])
@@ -297,8 +289,6 @@ def setup(root: tk.Tk) -> ttk.Style:
     )
     style.map("Water.TButton", background=[("active", CARD)])
     style.configure("Ghost.TButton", width=0)  # as wide as its words
-    style.configure("Segment.TButton", padding=(px(10), px(6)))
-    style.configure("SegmentOn.TButton", padding=(px(10), px(6)))
     # On the page itself, not on a card.
     body(
         "Page.Button.body",
@@ -420,6 +410,7 @@ class Rows(Panel):
         super().__init__(parent, padding=0, gap=gap)
         self.pack_configure(padx=px(20), pady=px(4))
         self._any = False
+        self.text: Words | None = None  # of the last line, for one that changes
 
     def row(self, title: str, text: str = "", mark: str = "") -> ttk.Frame:
         """A line with a name and what to know about it; returns the place for its buttons."""
@@ -443,7 +434,8 @@ class Rows(Panel):
                 side="left"
             )
         if text:
-            Words(words, text, "Card.Muted.TLabel").pack(fill="x", pady=(px(2), 0))
+            self.text = Words(words, text, "Card.Muted.TLabel")
+            self.text.pack(fill="x", pady=(px(2), 0))
         return side
 
 

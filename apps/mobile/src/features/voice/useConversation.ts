@@ -9,7 +9,6 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Platform } from 'react-native';
 
 import { TERMINAL_TASK_STATES, type Language } from '../../protocol/types';
-import { authHeader } from '../../services/credentials';
 import { transcribe } from '../../services/http';
 import {
   answerTask,
@@ -18,7 +17,8 @@ import {
   emergencyStop,
   submitTask,
 } from '../../services/session';
-import { deleteFile, fileSize, nativeUploader } from '../../services/upload';
+import { apiOf, uploaderOf } from '../../services/reach';
+import { deleteFile, fileSize } from '../../services/upload';
 import { store, useAppState } from '../../state/store';
 import { NATIVE } from '../../ui/Water';
 import { loudness } from '../../ui/wave';
@@ -166,10 +166,10 @@ export function useConversation() {
       if (!cred) throw new Error('Not paired with a PC.');
       const size = await fileSize(uri);
       const r = await transcribe(
-        { baseUrl: cred.baseUrl, authorization: authHeader(cred) },
+        apiOf(cred),
         uri,
         size,
-        nativeUploader,
+        uploaderOf(cred),
       );
       const text = r.text.trim();
       if (!live()) return;

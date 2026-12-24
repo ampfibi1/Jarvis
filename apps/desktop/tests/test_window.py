@@ -43,19 +43,19 @@ def _window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[gui.Jar
     monkeypatch.setattr(Controller, "saved_services", lambda _s: saved)
     monkeypatch.setattr(Controller, "has_ai", lambda _s: bool(saved))
     monkeypatch.setattr(Controller, "find_local_ai", lambda _s: [])
-    monkeypatch.setattr(Controller, "public_url", "https://pc.example.ts.net")
-    link = "jarvis://pair?c=ABCD2345"
     monkeypatch.setattr(
         Controller,
         "start_pairing",
-        lambda _s: Pairing("ABCD2345", time.monotonic() + 60, link, "https://pc.example/pair#c=A"),
+        lambda _s: Pairing(
+            "ABCD2345", time.monotonic() + 60, "https://relay.example/pair#c=A", True
+        ),
     )
-    for name in ("poll", "check_remote", "settle", "detect_tailscale"):
+    for name in ("poll", "settle"):
         monkeypatch.setattr(gui.JarvisWindow, name, lambda *_a, **_k: None)
     c = Controller(Settings(data_dir=tmp_path))
     c._client = _Agent()  # type: ignore[assignment]
     w = gui.JarvisWindow(root, c, None)
-    w.devices_loaded, w.status_loaded, w.remote_ok = True, True, False
+    w.devices_loaded, w.status_loaded = True, True
     w.status = {"state": "ready"}
     w.saved = saved  # type: ignore[attr-defined]
     yield w
@@ -84,20 +84,16 @@ def test_setup_pages(window: gui.JarvisWindow) -> None:
     window._key_service = None
     window.saved.append("gemini")  # type: ignore[attr-defined]
     window.render(force=True)
-    assert "Connect" in words(window.body)
-    window.remote_ok = True
-    window.render(force=True)
     assert "New code" in words(window.body)
 
 
 def test_dashboard_keeps_every_control(window: gui.JarvisWindow) -> None:
     window.saved[:] = ["gemini"]  # type: ignore[attr-defined]
-    window.remote_ok = True
     window.devices = [{"device_id": "a", "name": "Pixel"}]
     window.render(force=True)
     shown = set(words(window.body))
     assert {"STOP", "Add another device", "Pixel", "Remove"} <= shown
-    assert {"AI keys", "Reconnect", "Quit", "https://pc.example.ts.net"} <= shown
+    assert {"AI keys", "Connection", "Quit"} <= shown
 
     assert not window.resume_btn.winfo_manager()
     window.status = {"state": "stopped"}
