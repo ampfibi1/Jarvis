@@ -36,7 +36,7 @@ const textOf = (n: TestInstance | string): string =>
   typeof n === 'string' ? n : n.children.map(textOf).join('');
 const screen = () => textOf(root.container);
 const press = (title: string) => {
-  const hit = all((i) => typeof i.props.onClick === 'function' && textOf(i).trim() === title);
+  const hit = all((i) => typeof i.props.onClick === 'function' && (textOf(i).trim() === title || i.props.accessibilityLabel === title));
   if (hit.length === 0) throw new Error(`no button "${title}" in: ${screen()}`);
   return act(async () => hit[0]!.props.onClick({ stopPropagation: () => undefined }));
 };

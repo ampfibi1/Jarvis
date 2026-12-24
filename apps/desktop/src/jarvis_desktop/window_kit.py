@@ -1,0 +1,594 @@
+"""The look of the JARVIS window: colours, letters and the parts it is built from.
+
+The values are those of the phone app (apps/mobile/src/ui/theme.ts). Tk has only square
+controls, so the round ones are small pictures, drawn here once at the size of this screen,
+that ttk stretches between their corners. Everything stays a normal ttk widget: Tab, Space
+and screen magnifiers work as in any program.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import io
+import sys
+import tkinter as tk
+from collections.abc import Callable, Iterator, Sequence
+from pathlib import Path
+from tkinter import ttk
+from typing import Any
+
+from PIL import Image, ImageDraw
+
+BG = "#0c0d0f"
+CARD = "#131417"
+CARD_HI = "#1c1d21"
+HOVER = "#25272c"
+BORDER = "#26272a"  # 9 % of the words' colour on a card; Tk has no see-through lines
+BORDER_HI = "#3a3b3f"
+TEXT = "#ecedf0"
+SECONDARY = "#aaadb5"
+MUTED = "#8b8f98"
+PRIMARY = "#ecedf0"
+PRIMARY_HOVER = "#ffffff"
+ON_PRIMARY = "#0e0f11"
+ACCENT = "#62d2e8"  # water: links, focus, "on"
+GREEN = "#4cc38a"
+AMBER = "#e8b45a"
+RED = "#d9363e"
+RED_HOVER = "#e5484d"
+RED_SOFT = "#2f191c"
+RED_TEXT = "#ff9092"  # red words; the button red is too dark to read
+
+ASSETS = Path(__file__).with_name("assets")
+
+Font = tuple[str, int]
+
+
+class _Look:
+    """What depends on this computer. Set once by setup()."""
+
+    scale = 1.0
+    sans = "Segoe UI"
+    medium = "Segoe UI Semibold"
+    mono = "Consolas"
+
+
+_pictures: dict[object, tk.PhotoImage] = {}  # Tk forgets a picture nobody holds
+
+
+def px(n: float) -> int:
+    """A length on a normal screen, in the pixels of this one."""
+    return round(n * _Look.scale)
+
+
+def font(size: int = 10, medium: bool = False) -> Font:
+    return (_Look.medium if medium else _Look.sans, size)
+
+
+def mono(size: int = 10) -> Font:
+    return (_Look.mono, size)
+
+
+def _load_fonts(root: tk.Misc) -> None:
+    """Geist for this program only; nothing is installed. Segoe UI where that fails."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    add = ctypes.WinDLL("gdi32").AddFontResourceExW
+    for name in ("Geist-Regular", "Geist-Medium", "GeistMono-Regular"):
+        add(str(ASSETS / f"{name}.ttf"), 0x10, None)  # FR_PRIVATE
+    known = set(root.tk.splitlist(root.tk.call("font", "families")))
+    if {"Geist", "Geist Medium"} <= known:
+        _Look.sans, _Look.medium = "Geist", "Geist Medium"
+    if "Geist Mono" in known:
+        _Look.mono = "Geist Mono"
+
+
+# --- pictures ---------------------------------------------------------------------
+_FINE = 4  # drawn this many times larger, then shrunk, for smooth edges
+
+
+def photo(root: tk.Misc, draw: Callable[..., Image.Image], *how: Any) -> tk.PhotoImage:
+    """The picture ``draw(*how)`` for Tk; the same one is made only once."""
+    key = (draw.__name__, how)
+    if key not in _pictures:
+        data = io.BytesIO()
+        draw(*how).save(data, "PNG")
+        _pictures[key] = tk.PhotoImage(master=root, data=base64.b64encode(data.getvalue()))
+    return _pictures[key]
+
+
+def rounded(
+    size: int, radius: float, fill: str | None, line: str | None = None, on: str | None = None
+) -> Image.Image:
+    """A round-cornered square with a thin line.
+
+    ``on`` is the colour it lies on. Tk draws a picture without see-through parts far faster.
+    """
+    big = size * _FINE
+    image = Image.new("RGB", (big, big), on) if on else Image.new("RGBA", (big, big))
+    ImageDraw.Draw(image).rounded_rectangle(
+        (0, 0, big - 1, big - 1),
+        radius * _FINE,
+        fill=fill,
+        outline=line,
+        width=max(1, px(1)) * _FINE if line else 0,
+    )
+    return image.resize((size, size), Image.Resampling.LANCZOS)
+
+
+# On a 24 x 24 grid, like the app's icons.
+_LINES: dict[str, tuple[tuple[tuple[float, float], ...], ...]] = {
+    "check": (((5, 12.5), (10, 17.5), (19, 7)),),
+    "back": (((15, 6), (9, 12), (15, 18)),),
+    "down": (((6, 9), (12, 15), (18, 9)),),
+}
+
+
+def icon(name: str, colour: str, size: int = 16) -> Image.Image:
+    side = px(size) * _FINE
+    unit, width = side / 24, round(side / 24 * 1.9)
+    image = Image.new("RGBA", (side, side))
+    pen = ImageDraw.Draw(image)
+    for line in _LINES[name]:
+        points = [(x * unit, y * unit) for x, y in line]
+        pen.line(points, fill=colour, width=width, joint="curve")
+        for x, y in (points[0], points[-1]):
+            r = width / 2
+            pen.ellipse((x - r, y - r, x + r, y + r), fill=colour)
+    return image.resize((side // _FINE, side // _FINE), Image.Resampling.LANCZOS)
+
+
+def dot(colour: str, size: int = 8) -> Image.Image:
+    return rounded(px(size), px(size) / 2, colour)
+
+
+def mark(size: int, colour: str = TEXT) -> Image.Image:
+    """The app's mark: a glass with a waterline (Mark in Icon.tsx)."""
+    side = px(size) * _FINE
+    unit = side / 24
+    image = Image.new("RGBA", (side, side))
+    pen = ImageDraw.Draw(image)
+    pen.ellipse(
+        (2 * unit, 2 * unit, 22 * unit, 22 * unit), outline=colour, width=round(1.75 * unit)
+    )
+    pen.chord((5 * unit, 5 * unit, 19 * unit, 19 * unit), 5, 175, fill=colour)
+    return image.resize((side // _FINE, side // _FINE), Image.Resampling.LANCZOS)
+
+
+def _switch(on: bool, line: str | None = None) -> Image.Image:
+    w, h, gap = px(36) * _FINE, px(20) * _FINE, px(3) * _FINE
+    image = Image.new("RGBA", (w, h))
+    pen = ImageDraw.Draw(image)
+    track = ACCENT if on else HOVER
+    pen.rounded_rectangle(
+        (0, 0, w - 1, h - 1), h / 2, fill=track, outline=line, width=px(2) * _FINE
+    )
+    left = w - h + gap if on else gap
+    pen.ellipse((left, gap, left + h - 2 * gap, h - gap - 1), fill=ON_PRIMARY if on else SECONDARY)
+    return image.resize((w // _FINE, h // _FINE), Image.Resampling.LANCZOS)
+
+
+# --- the style --------------------------------------------------------------------
+def setup(root: tk.Tk) -> ttk.Style:
+    _Look.scale = max(1.0, round(root.winfo_fpixels("1i") / 96, 2))
+    _load_fonts(root)
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.configure(".", background=BG, foreground=TEXT, font=font(), borderwidth=0)
+
+    def body(
+        name: str,
+        radius: float,
+        normal: tuple[str | None, str | None],
+        *states: Any,
+        on: str = CARD,
+        size: int = 120,
+    ) -> None:
+        """A round element; ``states`` are (state, fill, line), the first that fits wins.
+
+        Tk fills a wide element by repeating the middle of the picture, which is slow with
+        many small pieces, so ``size`` should be near that of the element.
+        """
+
+        def draw(fill: str | None, line: str | None) -> tk.PhotoImage:
+            return photo(root, rounded, px(size), px(radius), fill, line, on)
+
+        edge = px(radius) + (px(2) if radius > 3 else 0)
+        # Fewer words for the type checker than the stubs have for this Tk call.
+        create: Any = style.element_create
+        create(
+            name,
+            "image",
+            draw(*normal),
+            *((state, draw(fill, line)) for state, fill, line in states),
+            border=edge,
+            width=2 * edge,
+            height=2 * edge,
+            padding=0,
+            sticky="nsew",
+        )
+
+    def layers(outer: str, *inner: str) -> list[Any]:
+        """The layout that puts each element inside the one before it."""
+        tree: list[Any] = []
+        for name in reversed((outer, *inner)):
+            options: dict[str, Any] = {"sticky": "nswe"}
+            if tree:
+                options["children"] = tree
+            tree = [(name, options)]
+        return tree
+
+    # Panels: a card on the page, and what lies on it.
+    body("Panel.body", 14, (CARD, BORDER), on=BG, size=440)
+    style.layout("Panel.TFrame", layers("Panel.body"))
+    style.configure("Panel.TFrame", background=BG)
+    body("Tile.body", 12, ("#ffffff", None), size=240)
+    style.layout("Tile.TFrame", layers("Tile.body"))
+    style.configure("Tile.TFrame", background=CARD)
+    body("Track.body", 9, (BG, BORDER))
+    style.layout("Track.TFrame", layers("Track.body"))
+    style.configure("Track.TFrame", background=CARD)
+    style.configure("Card.TFrame", background=CARD)
+    style.configure("Line.TFrame", background=BORDER)
+
+    for name, back in (("", BG), ("Card.", CARD)):
+        style.configure(f"{name}TLabel", background=back, foreground=TEXT, font=font())
+        style.configure(f"{name}Muted.TLabel", background=back, foreground=MUTED, font=font(9))
+        style.configure(f"{name}Text.TLabel", background=back, foreground=SECONDARY, font=font())
+        style.configure(f"{name}Name.TLabel", background=back, foreground=TEXT, font=font(10, True))
+        style.configure(f"{name}Head.TLabel", background=back, foreground=TEXT, font=font(14, True))
+        style.configure(f"{name}Mono.TLabel", background=back, foreground=SECONDARY, font=mono(9))
+    style.configure("Code.TLabel", background=CARD, foreground=TEXT, font=mono(16))
+    body("Key.body", 5, (CARD_HI, BORDER_HI), on=BG)
+    style.layout("Key.TLabel", layers("Key.body", "Label.padding", "Label.label"))
+    style.configure(
+        "Key.TLabel", background=BG, foreground=SECONDARY, font=font(8), padding=(px(6), px(2))
+    )
+
+    # Buttons. The name says what for, the page they lie on is a card.
+    for name, fill, line, hover, ink in (
+        ("", CARD_HI, BORDER, HOVER, TEXT),
+        ("Primary.", PRIMARY, None, PRIMARY_HOVER, ON_PRIMARY),
+        ("Stop.", RED, None, RED_HOVER, "#ffffff"),
+        ("Danger.", CARD_HI, BORDER, RED_SOFT, RED_TEXT),
+        ("Ghost.", CARD, None, CARD_HI, SECONDARY),
+        ("Segment.", BG, None, CARD, MUTED),
+        ("SegmentOn.", HOVER, BORDER_HI, HOVER, TEXT),
+    ):
+        radius = 6 if name.startswith("Segment") else 9
+        under = BG if name.startswith("Segment") else CARD
+        body(
+            f"{name}Button.body",
+            radius,
+            (fill, line),
+            ("disabled", CARD_HI, None),
+            ("pressed", fill, line),
+            ("focus", hover, ACCENT),
+            ("active", hover, line),
+            on=under,
+        )
+        style.layout(
+            f"{name}TButton", layers(f"{name}Button.body", "Button.padding", "Button.label")
+        )
+        style.configure(
+            f"{name}TButton",
+            background=under,
+            foreground=ink,
+            font=font(10, True),
+            padding=(px(14), px(8)),
+            anchor="center",
+        )
+        style.map(
+            f"{name}TButton",
+            foreground=[("disabled", MUTED), ("active", TEXT if name == "Ghost." else ink)],
+            background=[("active", under)],
+        )
+    style.configure("Stop.TButton", font=font(11, True), padding=(px(14), px(12)))
+    style.configure("Ghost.TButton", width=0)  # as wide as its words
+    style.configure("Segment.TButton", padding=(px(10), px(6)))
+    style.configure("SegmentOn.TButton", padding=(px(10), px(6)))
+    # On the page itself, not on a card.
+    body(
+        "Page.Button.body",
+        9,
+        (BG, None),
+        ("focus", CARD_HI, ACCENT),
+        ("active", CARD_HI, None),
+        on=BG,
+    )
+    style.layout("Page.TButton", layers("Page.Button.body", "Button.padding", "Button.label"))
+    style.configure(
+        "Page.TButton",
+        background=BG,
+        foreground=SECONDARY,
+        font=font(10, True),
+        padding=(px(8), px(6)),
+        width=0,
+    )
+    style.map("Page.TButton", foreground=[("active", TEXT)], background=[("active", BG)])
+
+    # Fields.
+    body("Field.body", 9, (BG, BORDER_HI), ("focus", BG, ACCENT))
+    style.layout("TEntry", layers("Field.body", "Entry.padding", "Entry.textarea"))
+    style.configure(
+        "TEntry",
+        background=CARD,
+        foreground=TEXT,
+        insertcolor=TEXT,
+        selectbackground=BORDER_HI,
+        selectforeground=TEXT,
+        padding=(px(10), px(9)),
+    )
+    picture: Any = style.element_create
+    picture("Field.arrow", "image", photo(root, icon, "down", SECONDARY), sticky="")
+    style.layout(
+        "TCombobox",
+        [
+            (
+                "Field.body",
+                {
+                    "sticky": "nswe",
+                    "children": [
+                        (
+                            "Combobox.padding",
+                            {
+                                "sticky": "nswe",
+                                "children": [
+                                    ("Field.arrow", {"side": "right", "sticky": ""}),
+                                    ("Combobox.textarea", {"sticky": "nswe"}),
+                                ],
+                            },
+                        )
+                    ],
+                },
+            )
+        ],
+    )
+    style.configure("TCombobox", background=CARD, foreground=TEXT, padding=(px(10), px(9)))
+    style.map(
+        "TCombobox",
+        foreground=[("disabled", MUTED)],
+        selectbackground=[("readonly", BG)],
+        selectforeground=[("readonly", TEXT)],
+    )
+    for part, colour in (
+        ("background", CARD_HI),
+        ("foreground", TEXT),
+        ("selectBackground", HOVER),
+        ("selectForeground", TEXT),
+    ):
+        root.option_add(f"*TCombobox*Listbox.{part}", colour)
+    root.option_add("*TCombobox*Listbox.font", font())
+    root.option_add("*TCombobox*Listbox.borderWidth", 0)
+
+    picture(
+        "Switch.body",
+        "image",
+        photo(root, _switch, False),
+        ("selected", "focus", photo(root, _switch, True, TEXT)),
+        ("selected", photo(root, _switch, True)),
+        ("focus", photo(root, _switch, False, ACCENT)),
+        sticky="",
+    )
+    body("Bar.thumb", 3, (BORDER_HI, None), ("active", MUTED, None), on=BG, size=60)
+    style.layout("Slim.Vertical.TScrollbar", [("Bar.thumb", {"sticky": "ns"})])
+    style.layout("Switch.TCheckbutton", [("Switch.body", {"sticky": ""})])
+    style.configure("Switch.TCheckbutton", background=CARD)
+    style.map("Switch.TCheckbutton", background=[("active", CARD)])
+    return style
+
+
+# --- parts ------------------------------------------------------------------------
+class Words(ttk.Label):
+    """A label whose lines break where its own width ends."""
+
+    def __init__(self, parent: tk.Misc, text: str = "", style: str = "Card.Text.TLabel") -> None:
+        super().__init__(parent, text=text, style=style, justify="left")
+        self.bind("<Configure>", self._wrap)
+
+    def _wrap(self, event: Any) -> None:
+        if event.width > 1 and str(self.cget("wraplength")) != str(event.width):
+            self.config(wraplength=event.width)
+
+
+class Panel(ttk.Frame):
+    """A card across the page. Things go into ``self``."""
+
+    def __init__(self, parent: tk.Misc, *, padding: int = 20, gap: int = 24) -> None:
+        self.outer = ttk.Frame(parent, style="Panel.TFrame", padding=px(1))
+        self.outer.pack(fill="x", padx=px(24), pady=(0, px(gap)))
+        super().__init__(self.outer, style="Card.TFrame")
+        self.pack(fill="both", expand=True, padx=px(padding), pady=px(padding))
+
+
+class Rows(Panel):
+    """A card of lines, one below the other, with a hairline between them."""
+
+    def __init__(self, parent: tk.Misc, gap: int = 24) -> None:
+        super().__init__(parent, padding=0, gap=gap)
+        self.pack_configure(padx=px(20), pady=px(4))
+        self._any = False
+
+    def row(self, title: str, text: str = "", mark: str = "") -> ttk.Frame:
+        """A line with a name and what to know about it; returns the place for its buttons."""
+        if self._any:
+            ttk.Frame(self, style="Line.TFrame", height=max(1, px(1))).pack(fill="x")
+        self._any = True
+        line = ttk.Frame(self, style="Card.TFrame")
+        line.pack(fill="x", pady=px(12))
+        side = ttk.Frame(line, style="Card.TFrame")
+        side.pack(side="right", padx=(px(16), 0))
+        words = ttk.Frame(line, style="Card.TFrame")
+        words.pack(side="left", fill="x", expand=True)
+        head = ttk.Frame(words, style="Card.TFrame")
+        head.pack(fill="x")
+        ttk.Label(head, text=title, style="Card.Name.TLabel").pack(side="left")
+        if mark:
+            ttk.Label(head, image=photo(self, icon, "check", GREEN, 14), style="Card.TLabel").pack(
+                side="left", padx=(px(8), px(4))
+            )
+            ttk.Label(head, text=mark, style="Card.Muted.TLabel", foreground=GREEN).pack(
+                side="left"
+            )
+        if text:
+            Words(words, text, "Card.Muted.TLabel").pack(fill="x", pady=(px(2), 0))
+        return side
+
+
+def link(parent: tk.Misc, text: str, command: Callable[..., object]) -> ttk.Label:
+    label = ttk.Label(
+        parent, text=text, style="Card.TLabel", foreground=ACCENT, cursor="hand2", takefocus=True
+    )
+    thin, under = font(), (*font(), "underline")
+    label.bind("<Button-1>", command)
+    label.bind("<Return>", command)
+    for event in ("<Enter>", "<FocusIn>"):
+        label.bind(event, lambda _e: label.config(font=under))
+    for event in ("<Leave>", "<FocusOut>"):
+        label.bind(event, lambda _e: label.config(font=thin))
+    return label
+
+
+def button(
+    parent: tk.Misc, text: str, command: Callable[[], object], style: str = "", **more: Any
+) -> ttk.Button:
+    name = f"{style}.TButton" if style else "TButton"
+    return ttk.Button(parent, text=text, command=command, style=name, cursor="hand2", **more)
+
+
+class Scroller(ttk.Frame):
+    """A page that scrolls with the wheel when it is higher than the window."""
+
+    def __init__(self, parent: tk.Misc) -> None:
+        self._view = tk.Canvas(parent, bg=BG, highlightthickness=0, bd=0)
+        self._view.pack(fill="both", expand=True)
+        super().__init__(self._view)
+        self._item = self._view.create_window(0, 0, anchor="nw", window=self)
+        self._bar = ttk.Scrollbar(
+            parent, style="Slim.Vertical.TScrollbar", command=self._view.yview, takefocus=False
+        )
+        self._view.configure(yscrollcommand=self._bar.set)
+        self.bind("<Configure>", lambda _e: self._fit())
+        self._view.bind("<Configure>", lambda _e: self._fit())
+        window = self.winfo_toplevel()
+        window.bind("<MouseWheel>", self._wheel, add="+")
+        window.bind("<FocusIn>", self._show, add="+")
+
+    def _fit(self) -> None:
+        room, height = self._view.winfo_width(), self.winfo_reqheight()
+        width = min(room, px(720))  # longer lines are hard to read
+        self._view.itemconfigure(self._item, width=width)
+        self._view.coords(self._item, (room - width) // 2, 0)
+        self._view.configure(scrollregion=(0, 0, room, height))
+        if height > self._view.winfo_height() > 1:
+            self._bar.place(in_=self._view, relx=1, x=-px(4), rely=0, relheight=1, anchor="ne")
+        else:
+            self._bar.place_forget()
+            self._view.yview_moveto(0)
+
+    def _show(self, event: Any) -> None:
+        """Brings the control that Tab went to into sight."""
+        height, room = self.winfo_reqheight(), self._view.winfo_height()
+        if height <= room or not str(event.widget).startswith(f"{self}."):
+            return
+        top = event.widget.winfo_rooty() - self.winfo_rooty()
+        bottom, seen = top + event.widget.winfo_height(), self._view.canvasy(0)
+        if top < seen or bottom > seen + room:
+            self._view.yview_moveto(max(0, (top + bottom - room) / 2) / height)
+
+    def _wheel(self, event: Any) -> None:
+        if self.winfo_reqheight() > self._view.winfo_height():
+            self._view.yview_scroll(-1 if event.delta > 0 else 1, "units")
+
+    @contextlib.contextmanager
+    def new_page(self) -> Iterator[None]:
+        """Takes the old page away; the new one shows only when all of it has its place."""
+        self._view.itemconfigure(self._item, state="hidden")
+        try:
+            for old in self.winfo_children():
+                old.destroy()
+            yield
+            self.update_idletasks()
+            self._fit()
+            self._view.yview_moveto(0)
+        finally:
+            self._view.itemconfigure(self._item, state="normal")
+
+
+def dark_frame(window: tk.Misc) -> None:
+    """The title bar in the colour of the page (Windows 11), or at least dark (10)."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    window.update_idletasks()
+    r, g, b = (int(BG[i : i + 2], 16) for i in (1, 3, 5))
+    paint = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
+    top = ctypes.c_void_p(int(window.winfo_toplevel().wm_frame(), 16))
+    for attribute, value in ((20, 1), (35, r | g << 8 | b << 16)):  # dark mode, caption colour
+        paint(top, attribute, ctypes.byref(ctypes.c_int(value)), 4)
+
+
+def place_over(window: tk.Toplevel, root: tk.Tk) -> None:
+    """In the middle of the JARVIS window, or of the screen while that is hidden."""
+    window.update_idletasks()
+    w, h = window.winfo_reqwidth(), window.winfo_reqheight()
+    if root.winfo_viewable():
+        window.transient(root)
+        x = root.winfo_rootx() + (root.winfo_width() - w) // 2
+        y = root.winfo_rooty() + (root.winfo_height() - h) // 3
+    else:
+        x, y = (root.winfo_screenwidth() - w) // 2, (root.winfo_screenheight() - h) // 3
+    window.geometry(f"+{max(0, x)}+{max(0, y)}")
+
+
+def ask(
+    root: tk.Tk,
+    title: str,
+    text: str,
+    answers: Sequence[tuple[str, str]] = (("OK", "Primary"),),
+) -> int | None:
+    """A question over the window. The number of the answer; None when it was closed.
+
+    ``answers`` are (words, button style), the last one is the main one. Enter takes the
+    answer that has the focus, which never is one that removes something.
+    """
+    chosen: list[int] = []
+    win = tk.Toplevel(root)
+    win.withdraw()
+    win.title("JARVIS")
+    win.configure(bg=CARD)
+    win.resizable(False, False)
+    frame = ttk.Frame(win, style="Card.TFrame", padding=px(24))
+    frame.pack()
+    ttk.Label(frame, text=title, style="Card.Name.TLabel", font=font(12, True)).pack(anchor="w")
+    ttk.Label(frame, text=text, style="Card.Text.TLabel", wraplength=px(380), justify="left").pack(
+        anchor="w", pady=(px(8), px(24))
+    )
+    row = ttk.Frame(frame, style="Card.TFrame")
+    row.pack(anchor="e")
+
+    def answer(n: int) -> None:
+        chosen.append(n)
+        win.destroy()
+
+    buttons = []
+    for n, (words, style) in enumerate(answers):
+        b = button(row, words, lambda n=n: answer(n), style)  # type: ignore[misc]
+        b.pack(side="left", padx=(px(8) if n else 0, 0))
+        b.bind("<Return>", lambda _e, n=n: answer(n))  # type: ignore[misc]
+        buttons.append(b)
+    win.bind("<Escape>", lambda _e: win.destroy())
+    place_over(win, root)
+    dark_frame(win)
+    win.deiconify()
+    win.lift()
+    safe = [b for b, (_words, look) in zip(buttons, answers, strict=True) if look != "Danger"]
+    (safe or buttons)[-1].focus_set()
+    with contextlib.suppress(tk.TclError):  # not visible yet on some systems
+        win.grab_set()
+    root.wait_window(win)
+    return chosen[0] if chosen else None

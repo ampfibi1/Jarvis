@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { Text, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { MAX_ANSWER_LEN, type Task } from '../../protocol/types';
 import { answerTask, describeError, taskCommand } from '../../services/session';
-import { Button, Card, ErrorText, Input, Label, Muted, styles } from '../../ui/components';
+import { Badge, Button, Card, ErrorText, Input, styles } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
-import { colors } from '../../ui/theme';
+import { colors, space, type } from '../../ui/theme';
 import { SaveRoutine } from '../routines/SaveRoutine';
-import { STEP_ICON, TASK_STATE_LABEL, canCancel, canPause, canResume } from './format';
+import { STEP_ICON, TASK_STATE_LABEL, TASK_TONE, canCancel, canPause, canResume, formatTime } from './format';
 
 const STEP_COLOR: Record<string, string> = {
   succeeded: colors.green,
@@ -36,22 +36,61 @@ export function TaskTimeline({ task }: { task: Task }) {
     }
   };
 
+  const from = [
+    task.source === 'voice' ? 'Spoken' : 'Typed',
+    task.origin_device ? `on ${task.origin_device}` : null,
+    formatTime(task.created_at),
+  ].filter(Boolean);
+
   return (
-    <View style={{ gap: 12 }}>
-      <Card>
-        <Muted>Instruction ({task.source})</Muted>
-        <Text style={styles.text}>{task.instruction}</Text>
-        <View style={[styles.row, { justifyContent: 'space-between' }]}>
-          <Label>{TASK_STATE_LABEL[task.state] ?? task.state}</Label>
-          {task.origin_device ? <Muted>from {task.origin_device}</Muted> : null}
+    <View style={{ gap: space.xl }}>
+      <View style={{ gap: space.md }}>
+        <Badge tone={TASK_TONE[task.state] ?? 'neutral'}>{TASK_STATE_LABEL[task.state] ?? task.state}</Badge>
+        <View style={{ gap: space.xs }}>
+          <Text style={type.title} selectable>
+            {task.instruction}
+          </Text>
+          <Text style={type.small}>{from.join(', ')}</Text>
         </View>
-        {task.message ? <Text style={styles.text}>{task.message}</Text> : null}
-      </Card>
+        {task.message ? (
+          <Text style={[type.body, { color: colors.secondary }]} selectable>
+            {task.message}
+          </Text>
+        ) : null}
+        {canCancel(task.state) ? (
+          <View style={styles.row}>
+            {canResume(task.state) ? (
+              <Button
+                title="Resume"
+                icon="play"
+                busy={busy === 'resume'}
+                onPress={() => void run('resume', () => taskCommand('task.resume', task.task_id))}
+              />
+            ) : (
+              <Button
+                title="Pause"
+                icon="pause"
+                variant="secondary"
+                disabled={!canPause(task.state)}
+                busy={busy === 'pause'}
+                onPress={() => void run('pause', () => taskCommand('task.pause', task.task_id))}
+              />
+            )}
+            <Button
+              title="Cancel task"
+              variant="secondary"
+              busy={busy === 'cancel'}
+              onPress={() => void run('cancel', () => taskCommand('task.cancel', task.task_id))}
+            />
+          </View>
+        ) : null}
+        <SaveRoutine key={task.task_id} task={task} />
+        <ErrorText>{error}</ErrorText>
+      </View>
 
       {task.state === 'needs_user_input' ? (
-        <Card style={{ borderColor: colors.accent, borderWidth: 2 }}>
-          <Label>JARVIS asks</Label>
-          <Text style={styles.text}>{task.question ?? 'Please answer to continue.'}</Text>
+        <Card style={{ gap: space.md }}>
+          <Text style={type.heading}>{task.question ?? 'Please answer to continue.'}</Text>
           <Input
             value={answer}
             onChangeText={setAnswer}
@@ -70,56 +109,47 @@ export function TaskTimeline({ task }: { task: Task }) {
         </Card>
       ) : null}
 
-      <View style={styles.row}>
-        {canResume(task.state) ? (
-          <Button
-            title="Resume"
-            style={{ flex: 1 }}
-            busy={busy === 'resume'}
-            onPress={() => void run('resume', () => taskCommand('task.resume', task.task_id))}
-          />
-        ) : (
-          <Button
-            title="Pause"
-            variant="secondary"
-            style={{ flex: 1 }}
-            disabled={!canPause(task.state)}
-            busy={busy === 'pause'}
-            onPress={() => void run('pause', () => taskCommand('task.pause', task.task_id))}
-          />
-        )}
-        <Button
-          title="Cancel"
-          variant="secondary"
-          style={{ flex: 1 }}
-          disabled={!canCancel(task.state)}
-          busy={busy === 'cancel'}
-          onPress={() => void run('cancel', () => taskCommand('task.cancel', task.task_id))}
-        />
+      <View style={{ gap: space.md }}>
+        <Text style={type.heading}>Steps</Text>
+        {task.steps.length === 0 ? <Text style={type.secondary}>No steps yet</Text> : null}
+        <View>
+          {task.steps.map((s, i) => (
+            <View key={s.step_id} style={{ flexDirection: 'row', gap: space.md }}>
+              <View style={{ alignItems: 'center' }}>
+                <View style={st.node}>
+                  {s.state === 'running' ? (
+                    <ActivityIndicator size="small" color={colors.accent} />
+                  ) : (
+                    <Icon name={STEP_ICON[s.state] ?? 'clock'} size={14} color={STEP_COLOR[s.state] ?? colors.muted} />
+                  )}
+                </View>
+                {i < task.steps.length - 1 ? <View style={st.line} /> : null}
+              </View>
+              <View style={{ flex: 1, paddingTop: 3, paddingBottom: space.lg, gap: 2 }}>
+                <Text style={type.body}>{s.description}</Text>
+                <Text style={[type.mono, { color: colors.muted }]}>
+                  {s.tool}
+                  {s.error_code ? <Text style={{ color: colors.redText }}>  {s.error_code}</Text> : null}
+                </Text>
+              </View>
+            </View>
+          ))}
+        </View>
       </View>
-      <ErrorText>{error}</ErrorText>
-      <SaveRoutine key={task.task_id} task={task} />
-
-      <Card>
-        <Label>Steps</Label>
-        {task.steps.length === 0 ? <Muted>No steps yet.</Muted> : null}
-        {task.steps.map((s, i) => (
-          <View key={s.step_id} style={[styles.row, { alignItems: 'flex-start' }]}>
-            <View style={{ width: 24, paddingTop: 2 }}>
-              <Icon name={STEP_ICON[s.state] ?? 'clock'} size={18} color={STEP_COLOR[s.state] ?? colors.muted} />
-            </View>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.text}>
-                {i + 1}. {s.description}
-              </Text>
-              <Muted>
-                {s.tool}
-                {s.error_code ? `  ·  ${s.error_code}` : ''}
-              </Muted>
-            </View>
-          </View>
-        ))}
-      </Card>
     </View>
   );
 }
+
+const st = StyleSheet.create({
+  node: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.card,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  line: { flex: 1, width: 1, backgroundColor: colors.borderHi, marginVertical: 4 },
+});

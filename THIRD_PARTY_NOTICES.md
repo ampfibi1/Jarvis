@@ -10,6 +10,7 @@ JARVIS is MIT licensed (see [LICENSE](LICENSE)). It contains work from these pro
 | [browser-use](https://github.com/browser-use/browser-use) | The ideas of notes the AI keeps between steps and of noticing that it goes in circles; no code | MIT, Copyright (c) 2024 Gregor Zunic |
 | [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | The idea of reading a whole window as text; no code | MIT, Copyright (c) 2025 Jeomon George |
 | [Lucide](https://lucide.dev) | The line icons in the app (`apps/mobile/src/ui/Icon.tsx`) | ISC, Copyright (c) Lucide Contributors; some icons MIT, Copyright (c) 2013-present Cole Bemis (Feather) |
+| [Geist](https://github.com/vercel/geist-font) | The typeface of the app and of the window (Geist and Geist Mono) | SIL Open Font License 1.1, Copyright 2024 The Geist Project Authors; full text in `apps/desktop/src/jarvis_desktop/assets/Geist-LICENSE.txt` |
 
 Libraries that are installed as packages keep their own licences, listed in
 `apps/desktop/pyproject.toml` and `apps/mobile/package.json`.

@@ -6,6 +6,7 @@
     <title>JARVIS</title>
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <meta name="color-scheme" content="dark" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black" />
@@ -15,11 +16,28 @@
       body {
         height: 100%;
         margin: 0;
-        background: #06131c;
+        background: #0c0d0f;
       }
       body {
         overflow: hidden;
         overscroll-behavior: none;
+      }
+      /* Keyboard users see where they are; a mouse click shows nothing. */
+      :focus {
+        outline: none;
+      }
+      :focus-visible:not(input, textarea) {
+        outline: 2px solid #62d2e8;
+        outline-offset: 2px;
+      }
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: rgba(236, 238, 242, 0.16) transparent;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition-duration: 0ms !important;
+        }
       }
       #root {
         display: flex;

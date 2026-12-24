@@ -1,11 +1,15 @@
-import { useState } from 'react';
-import { Image, ScrollView, Text, View } from 'react-native';
+import { useState, type ReactNode } from 'react';
+import { Image, StyleSheet, Text, View } from 'react-native';
 
 import type { Approval } from '../../protocol/types';
 import { clockOffset, describeError, respondApproval } from '../../services/session';
-import { Button, Card, ErrorText, Label, Muted, styles } from '../../ui/components';
-import { colors } from '../../ui/theme';
+import { Button, ErrorText, styles } from '../../ui/components';
+import { Icon } from '../../ui/Icon';
+import { colors, font, radius, space, type } from '../../ui/theme';
 import { secondsLeft, useNow } from '../../util/useNow';
+
+/** Keeps the buttons in sight while the clock runs. */
+const MAX_PREVIEW = 150;
 
 /** Shows exactly what will run (tool + full args) and asks Approve / Reject. */
 export function ApprovalCard({ approval }: { approval: Approval }) {
@@ -14,6 +18,8 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
   const expired = left <= 0;
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const [width, setWidth] = useState(0);
 
   const respond = async (decision: 'approve' | 'reject') => {
     setBusy(decision);
@@ -27,73 +33,109 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
     }
   };
 
+  // The PC names the setting behind a rule; that is for its owner's settings file.
+  const reason = approval.reason.replace(/\s*\(JARVIS_\w+=\w+\)/, '');
+  // Wrapped, never cut off. Line breaks inside a value are escaped, so only the layout changes.
+  const sent = JSON.stringify(approval.args, null, 1).replace(/\n\s*/g, ' ');
+  const p = approval.preview;
+  // The picture shrinks to the card, and the circle with it.
+  const scale = p && width > 0 ? Math.min(1, width / p.width, MAX_PREVIEW / p.height) : 1;
+
   return (
-    <Card style={{ borderColor: colors.amber, borderWidth: 2 }}>
-      <View style={[styles.row, { justifyContent: 'space-between' }]}>
-        <Label>Approval needed</Label>
-        <Text style={{ color: expired ? colors.redText : colors.amber, fontWeight: '700' }}>
-          {expired ? 'expired' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
+    <View style={st.card}>
+      <View style={st.head}>
+        <Icon name="question" size={16} color={colors.amber} />
+        <Text style={[type.small, font.medium, { flex: 1, color: colors.amber }]}>Approval needed</Text>
+        <Text style={[type.small, st.time, expired ? { color: colors.redText } : null]}>
+          {expired ? 'Expired' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
         </Text>
       </View>
-      <Text style={styles.text}>{approval.description}</Text>
-      {approval.reason ? <Muted>Why: {approval.reason}</Muted> : null}
-      {approval.target_window ? (
-        <Muted>
-          Target window: {approval.target_window.title ?? '(untitled)'} ·{' '}
-          {approval.target_window.process}
-        </Muted>
-      ) : null}
-      {approval.preview ? (
-        <View style={{ alignSelf: 'center', marginVertical: 6 }}>
-          <Image
-            accessibilityLabel="Screen around the click point"
-            source={{ uri: `data:${approval.preview.mime};base64,${approval.preview.image_base64}` }}
-            style={{ width: approval.preview.width, height: approval.preview.height }}
-            resizeMode="contain"
-          />
-          <View
-            pointerEvents="none"
-            style={{
-              position: 'absolute',
-              left: approval.preview.point_x - 10,
-              top: approval.preview.point_y - 10,
-              width: 20,
-              height: 20,
-              borderRadius: 10,
-              borderWidth: 3,
-              borderColor: colors.red,
-            }}
-          />
-          <Muted>The red circle is where JARVIS will click.</Muted>
+
+      <View style={{ padding: space.lg, gap: space.md }}>
+        <View style={{ gap: space.xs }}>
+          <Text style={[type.body, font.medium]}>{approval.description}</Text>
+          {reason ? <Text style={type.secondary}>{reason}</Text> : null}
         </View>
-      ) : null}
-      <Muted>Tool</Muted>
-      <Text style={[styles.text, { fontFamily: 'monospace' }]}>{approval.tool}</Text>
-      <Muted>Arguments (exactly what will be sent)</Muted>
-      <ScrollView horizontal style={{ backgroundColor: colors.bg, borderRadius: 8, padding: 8 }}>
-        <Text selectable style={{ color: colors.text, fontFamily: 'monospace', fontSize: 13 }}>
-          {JSON.stringify(approval.args, null, 2)}
-        </Text>
-      </ScrollView>
-      <ErrorText>{error}</ErrorText>
-      <View style={styles.row}>
-        <Button
-          title="Reject"
-          variant="danger"
-          style={{ flex: 1 }}
-          busy={busy === 'reject'}
-          disabled={busy !== null || expired}
-          onPress={() => void respond('reject')}
-        />
-        <Button
-          title="Approve"
-          variant="success"
-          style={{ flex: 1 }}
-          busy={busy === 'approve'}
-          disabled={busy !== null || expired}
-          onPress={() => void respond('approve')}
-        />
+
+        {p ? (
+          <View style={{ gap: 6 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+            <View style={[st.preview, { width: p.width * scale, height: p.height * scale }]}>
+              <Image
+                accessibilityLabel="Screen around the click point"
+                source={{ uri: `data:${p.mime};base64,${p.image_base64}` }}
+                style={{ width: '100%', height: '100%' }}
+                resizeMode="contain"
+              />
+              <View pointerEvents="none" style={[st.point, { left: p.point_x * scale - 12, top: p.point_y * scale - 12 }]} />
+            </View>
+            <Text style={type.small}>The red circle is where JARVIS will click</Text>
+          </View>
+        ) : null}
+
+        {approval.target_window ? (
+          <Fact label="Window">
+            <Text style={[type.secondary, { color: colors.text }]}>
+              {approval.target_window.title ?? '(untitled)'} ({approval.target_window.process})
+            </Text>
+          </Fact>
+        ) : null}
+        <Fact label="Exactly what will be sent">
+          <View style={st.code}>
+            <Text selectable style={type.mono}>
+              <Text style={{ color: colors.text }}>{approval.tool}</Text> {sent}
+            </Text>
+          </View>
+        </Fact>
+        <ErrorText>{error}</ErrorText>
+        <View style={styles.row}>
+          <Button
+            title="Reject"
+            variant="danger"
+            style={{ flex: 1 }}
+            busy={busy === 'reject'}
+            disabled={busy !== null || expired}
+            onPress={() => void respond('reject')}
+          />
+          <Button
+            title="Approve"
+            style={{ flex: 1 }}
+            busy={busy === 'approve'}
+            disabled={busy !== null || expired}
+            onPress={() => void respond('approve')}
+          />
+        </View>
       </View>
-    </Card>
+    </View>
   );
 }
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <View style={{ gap: space.xs }}>
+      <Text style={type.small}>{label}</Text>
+      {children}
+    </View>
+  );
+}
+
+const st = StyleSheet.create({
+  card: {
+    backgroundColor: colors.card,
+    borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: 'rgba(232, 180, 90, 0.4)',
+    overflow: 'hidden',
+  },
+  head: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.sm,
+    minHeight: 40,
+    paddingHorizontal: space.lg,
+    backgroundColor: colors.amberSoft,
+  },
+  time: { ...font.medium, color: colors.amber, fontVariant: ['tabular-nums'] },
+  preview: { borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  point: { position: 'absolute', width: 24, height: 24, borderRadius: 12, borderWidth: 3, borderColor: colors.red },
+  code: { padding: 10, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg },
+});

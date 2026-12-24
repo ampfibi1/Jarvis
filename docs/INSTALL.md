@@ -25,11 +25,11 @@ Downloads: **https://github.com/ampfibi1/Jarvis/releases/latest**
 
 - It is thin and quiet while JARVIS waits, and grows to show the current step, a question or the result.
 - **Colours:** blue is ready or working, amber needs you, green is done or controlled from your phone, red is stopped.
-- **Click it** to open the JARVIS window: status, **STOP / Resume**, your phones (**Remove**, **+ Add another device**) and settings. Starting JARVIS again from the Start menu does the same.
+- **Click it** to open the JARVIS window: status, **STOP / Resume**, your phones (**Remove**, **Add another device**) and settings. Starting JARVIS again from the Start menu does the same.
 - While JARVIS works, the red button on the bar stops it.
 - **Drag it** left or right if it covers something. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
-- To turn it off, untick **Show the water bar** in the window. Then closing the window asks whether to keep running in the background.
-- **Quit JARVIS** in the window ends it. It starts by itself when you sign in to Windows.
+- To turn it off, use the **Water bar** switch in the window. Then closing the window asks whether to keep running in the background.
+- **Quit** in the window ends it. It starts by itself when you sign in to Windows.
 
 ## On the phone
 
@@ -45,7 +45,7 @@ Done. The phone shows **Online**. If it says it can't reach the PC, it shows a b
 The PC itself serves JARVIS as a web page, reachable only inside your own Tailscale network.
 
 1. Install Tailscale from https://tailscale.com/download, sign in with the **same account** as the PC and turn it on.
-2. In the JARVIS window on the PC choose **iPhone, tablet or computer** (on the dashboard: **+ Add another device** first). Scan that QR code with the camera, or type the address shown there into the browser.
+2. In the JARVIS window on the PC choose **iPhone, tablet or computer** (on the dashboard: **Add another device** first). Scan that QR code with the camera, or type the address shown there into the browser.
 3. Check the code and press **Pair**. Allow the microphone when the browser asks.
 
 To get an icon like an app: on iPhone and iPad, open the page in Safari and tap **Share → Add to Home Screen** before you pair. In Chrome or Edge use **Install** in the menu.

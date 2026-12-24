@@ -1220,3 +1220,12 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **Tests:** desktop 348 passed, plus a CI job on a real Windows desktop (`test_real_desktop.py`: Notepad, English and Bangla typing, reading it back, clicking by name).
 - **Not tested:** this version with the real phone; real Gemini together with real mouse input (the Calculator runs pressed buttons through UI Automation).
 - **Known limits:** apps without accessibility support still need clicks by position; the small backup model sometimes needs a second try; a big window shows only its first 250 controls.
+
+## 2026-12-25: one design for the app and the window (part of v0.8.0)
+
+- **Rule:** neutral graphite everywhere; water (talk button, STOP, bar on the PC) is the only decoration. One off-white button per page is the main action; light blue means focus or "on". Geist typeface.
+- **App:** values in `apps/mobile/src/ui/theme.ts`, parts in `components.tsx`, frame in `Shell.tsx`. Three layouts (`useLayout.ts`): phone below 720, tablet with an icon rail, computer from 1080 with a sidebar. Questions use `DialogHost.tsx`, not the browser's own boxes.
+- **Window:** `window_kit.py` has the same values and draws round cards, buttons, fields and the switch as pictures for ttk; `gui.py` only builds pages. Pictures must be opaque (`on=`) and about as large as the control, or Tk draws slowly. The fonts are loaded for this program only; without them it uses Segoe UI.
+- Nothing in the agent, the protocol or the rules changed.
+- **Checked:** every page at phone, tablet and computer size with a pretend desktop; every window page at 100, 125 and 150 %, small and wide; `tests/test_window.py` builds each page.
+- **Not checked:** the new look on a real phone, Safari and Firefox.

@@ -1,15 +1,18 @@
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useEffect, useMemo } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 
 import { ApprovalCard } from '../../src/features/approvals/ApprovalCard';
 import { TaskTimeline } from '../../src/features/tasks/TaskTimeline';
 import { refreshTasks } from '../../src/services/session';
 import { store, useAppState } from '../../src/state/store';
-import { Muted, styles } from '../../src/ui/components';
-import { ConnectionBadge } from '../../src/ui/ConnectionBadge';
+import { styles } from '../../src/ui/components';
+import { PageHeader } from '../../src/ui/Shell';
+import { StatusHero } from '../../src/ui/StatusHero';
+import { colors, space } from '../../src/ui/theme';
 
 export default function TaskScreen() {
+  const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const task = useAppState((s) => (id ? s.tasks[id] : undefined));
   const approvalsMap = useAppState((s) => s.approvals);
@@ -26,12 +29,16 @@ export default function TaskScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <ConnectionBadge />
+      <PageHeader title="Task" back={() => (router.canGoBack() ? router.back() : router.replace('/history'))} />
+      <ScrollView
+        contentContainerStyle={[styles.content, { gap: space.xl, paddingTop: space.xl }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <StatusHero />
         {approvals.map((a) => (
           <ApprovalCard key={a.approval_id} approval={a} />
         ))}
-        {task ? <TaskTimeline task={task} /> : <Muted>Loading task…</Muted>}
+        {task ? <TaskTimeline task={task} /> : <ActivityIndicator color={colors.muted} style={{ marginTop: 48 }} />}
       </ScrollView>
     </KeyboardAvoidingView>
   );

@@ -35,6 +35,10 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 
   ![The water bar: resting, showing steps in English and Bangla, asking for an OK, done](docs/media/water-bar.gif)
 
+- **One app on every screen.** The same calm design on a phone, a tablet and a computer.
+
+  ![The browser app on a computer: the live PC screen, recent tasks and the talk button, with a pretend desktop](docs/media/app.png)
+
 - **It remembers what you ask it to.** *"Remember that my editor is Notepad"* is stored only on your PC, and
   you can list or delete it any time.
 - **It fills in forms.** *"Save this contact: Rahim, 5550142"* types into the right boxes and reads them back.

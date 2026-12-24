@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { saveCredential } from '../../services/credentials';
 import { HttpError, pair } from '../../services/http';
 import { startSession } from '../../services/session';
-import { Button, Card, ErrorText, Input, Label, Muted, styles } from '../../ui/components';
-import { colors } from '../../ui/theme';
+import { Button, ErrorText, Field, Input } from '../../ui/components';
+import { space, type } from '../../ui/theme';
 import { PAIR_CODE_LEN, cleanPairCode } from './pairCode';
 import type { PairTarget } from './pairLink';
+import { Notice, PairIntro } from './PairIntro';
 import { setPairingStatus, takePairingNotice } from './pairingState';
 import { codeFromHash, guessDeviceName } from './webPairing';
 
@@ -80,38 +81,37 @@ export function PairForm({ onPaired }: { onPaired: () => void; initial?: PairTar
   };
 
   return (
-    <View style={{ gap: 12, width: '100%', maxWidth: 480, alignSelf: 'center' }}>
-      <View style={{ alignItems: 'center', gap: 8, paddingVertical: 8 }}>
-        <Image
-          source={require('../../../assets/icon.png')}
-          style={{ width: 72, height: 72, borderRadius: 18 }}
-          accessibilityIgnoresInvertColors
-        />
-        <Text style={[styles.text, { fontSize: 22, fontWeight: '700' }]}>Welcome to JARVIS</Text>
-        <Muted>You reached your PC. Pair this browser to control it.</Muted>
+    <View style={{ gap: space.xl }}>
+      <PairIntro title="Pair this browser">You reached your PC. Enter the code from the JARVIS window to control it.</PairIntro>
+      {notice ? <Notice>{notice}</Notice> : null}
+      <View style={{ gap: space.lg }}>
+        <Field label="Pairing code">
+          <Input
+            value={code}
+            onChangeText={(t) => setCode(cleanPairCode(t).slice(0, PAIR_CODE_LEN))}
+            placeholder="8 characters"
+            accessibilityLabel="Pairing code"
+            autoCapitalize="characters"
+            autoCorrect={false}
+            onSubmitEditing={() => void submit()}
+          />
+        </Field>
+        <Field label="Name of this device" hint="Shown in the JARVIS window, where you can remove it">
+          <Input
+            value={name}
+            onChangeText={setName}
+            maxLength={40}
+            accessibilityLabel="Name of this device"
+            onSubmitEditing={() => void submit()}
+          />
+        </Field>
+        <ErrorText>{error}</ErrorText>
+        <Button title="Pair" busy={busy} onPress={() => void submit()} />
       </View>
-      {notice ? (
-        <Card style={{ borderColor: colors.amber }}>
-          <Text style={styles.text}>{notice}</Text>
-        </Card>
-      ) : null}
-      <Label>Pairing code</Label>
-      <Input
-        value={code}
-        onChangeText={(t) => setCode(cleanPairCode(t).slice(0, PAIR_CODE_LEN))}
-        placeholder="8 characters, shown in the JARVIS window"
-        autoCapitalize="characters"
-        autoCorrect={false}
-        onSubmitEditing={() => void submit()}
-      />
-      <Label>This device's name</Label>
-      <Input value={name} onChangeText={setName} maxLength={40} />
-      <ErrorText>{error}</ErrorText>
-      <Button title="Pair" busy={busy} onPress={() => void submit()} />
-      <Muted>
+      <Text style={type.small}>
         Only pair a device that is yours. Anyone using this browser can control the PC until you
         remove the device in the JARVIS window.
-      </Muted>
+      </Text>
     </View>
   );
 }

@@ -1,15 +1,34 @@
-import { useState } from 'react';
-import { Pressable, StyleSheet, Text } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { describeError, emergencyStop } from '../services/session';
 import { notify } from './dialog';
-import { colors } from './theme';
+import { Tap } from './Tap';
+import { colors, font, radius } from './theme';
+import { Water } from './Water';
+
+export const STOP_DEEP = '#6d0b18';
+
+/** What else has to end when STOP is pressed anywhere, such as a conversation. */
+const alsoStop = new Set<() => void>();
+export function useOnStop(fn: () => void): void {
+  const latest = useRef(fn);
+  latest.current = fn;
+  useEffect(() => {
+    const run = () => latest.current();
+    alsoStop.add(run);
+    return () => {
+      alsoStop.delete(run);
+    };
+  }, []);
+}
 
 /** Always-visible red emergency stop. One tap, no confirmation. */
-export function StopButton({ compact }: { compact?: boolean }) {
+export function StopButton({ wide }: { wide?: boolean }) {
   const [busy, setBusy] = useState(false);
   const onPress = async () => {
     setBusy(true);
+    for (const fn of alsoStop) fn();
     try {
       await emergencyStop();
     } catch (e) {
@@ -19,27 +38,36 @@ export function StopButton({ compact }: { compact?: boolean }) {
     }
   };
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Emergency stop"
-      onPress={onPress}
-      style={({ pressed }) => [
+    <Tap
+      title="Emergency stop"
+      onPress={() => void onPress()}
+      look={({ pressed, hovered }) => [
         s.btn,
-        compact ? s.compact : null,
-        { backgroundColor: pressed || busy ? colors.redDark : colors.red },
+        wide ? s.wide : null,
+        { opacity: hovered && !pressed ? 0.88 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] },
       ]}
     >
-      <Text style={[s.text, compact ? { fontSize: 15 } : null]}>{busy ? 'STOPPING…' : 'STOP'}</Text>
-    </Pressable>
+      <Water color={colors.red} deep={STOP_DEEP} fill={1.3} period={4600} light={0.7} />
+      <View style={{ zIndex: 1 }}>
+        <Text style={s.text}>{busy ? 'Stopping…' : 'STOP'}</Text>
+      </View>
+    </Tap>
   );
 }
 
 const s = StyleSheet.create({
   btn: {
-    borderRadius: 14,
-    paddingVertical: 16,
+    height: 36,
+    minWidth: 76,
+    paddingHorizontal: 14,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 190, 192, 0.35)',
+    backgroundColor: STOP_DEEP,
     alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
-  compact: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999 },
-  text: { color: '#fff', fontSize: 22, fontWeight: '800', letterSpacing: 2 },
+  wide: { height: 40, alignSelf: 'stretch' },
+  text: { ...font.medium, color: '#fff', fontSize: 14, letterSpacing: 0.4 },
 });

@@ -5,7 +5,7 @@
     "scheme": "jarvis",
     "version": "0.8.0",
     "orientation": "portrait",
-    "backgroundColor": "#06131c",
+    "backgroundColor": "#0c0d0f",
     "android": {
       "package": "com.jarvis.mobile",
       "permissions": [
@@ -51,7 +51,8 @@
           "barcodeScannerEnabled": true
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": false
@@ -63,8 +64,8 @@
       "output": "single",
       "favicon": "./assets/icon.png",
       "name": "JARVIS",
-      "themeColor": "#06131c",
-      "backgroundColor": "#06131c"
+      "themeColor": "#0c0d0f",
+      "backgroundColor": "#0c0d0f"
     }
   }
 }

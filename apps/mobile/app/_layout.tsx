@@ -1,16 +1,26 @@
+import { Geist_400Regular } from '@expo-google-fonts/geist/400Regular';
+import { Geist_500Medium } from '@expo-google-fonts/geist/500Medium';
+import { GeistMono_400Regular } from '@expo-google-fonts/geist-mono/400Regular';
+import { useFonts } from 'expo-font';
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState, Platform, Pressable, View } from 'react-native';
+import { AppState, Platform, Text, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { setPairingStatus, usePairingStatus } from '../src/features/pairing/pairingState';
 import { reconnectNow, refreshTasks, restoreSession } from '../src/services/session';
 import { store } from '../src/state/store';
-import { StopButton } from '../src/ui/StopButton';
 import { IconButton } from '../src/ui/components';
-import { Icon } from '../src/ui/Icon';
-import { colors } from '../src/ui/theme';
+import { DialogHost } from '../src/ui/DialogHost';
+import { Mark } from '../src/ui/Icon';
+import { Shell } from '../src/ui/Shell';
+import { StatusLine } from '../src/ui/StatusHero';
+import { StopButton } from '../src/ui/StopButton';
+import { colors, font } from '../src/ui/theme';
+import { useLayout } from '../src/ui/useLayout';
+
+const WEB = Platform.OS === 'web';
 
 /** If the PC stops accepting this phone, leave whatever screen is open for pairing. */
 function PairingGuard() {
@@ -28,15 +38,26 @@ function PairingGuard() {
 function WebBack() {
   const router = useRouter();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel="Back"
-      onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
-      hitSlop={8}
-      style={{ paddingHorizontal: 16, paddingVertical: 6 }}
-    >
-      <Icon name="back" size={26} />
-    </Pressable>
+    <View style={{ paddingLeft: 8 }}>
+      <IconButton
+        icon="back"
+        title="Back"
+        color={colors.text}
+        onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+      />
+    </View>
+  );
+}
+
+function HomeTitle() {
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Mark size={22} />
+      <View>
+        <Text style={{ ...font.medium, color: colors.text, fontSize: 15, lineHeight: 19, letterSpacing: 0.6 }}>JARVIS</Text>
+        <StatusLine name={false} />
+      </View>
+    </View>
   );
 }
 
@@ -44,16 +65,20 @@ function WebBack() {
 function HomeActions() {
   const router = useRouter();
   return (
-    <View style={{ flexDirection: 'row', gap: 10, marginRight: Platform.OS === 'web' ? 16 : 0 }}>
-      <IconButton icon="history" title="History" size={40} onPress={() => router.push('/history')} />
-      <IconButton icon="settings" title="Settings" size={40} onPress={() => router.push('/settings')} />
+    <View style={{ flexDirection: 'row', gap: 4, marginRight: WEB ? 8 : 0 }}>
+      <IconButton icon="history" title="History" onPress={() => router.push('/history')} />
+      <IconButton icon="settings" title="Settings" onPress={() => router.push('/settings')} />
     </View>
   );
 }
 
-const webBack = Platform.OS === 'web' ? { headerLeft: () => <WebBack /> } : {};
+const webBack = WEB ? { headerLeft: () => <WebBack /> } : {};
 
 export default function RootLayout() {
+  const phone = useLayout() === 'phone';
+  const segments = useSegments();
+  const [ready, fontError] = useFonts({ Geist_400Regular, Geist_500Medium, GeistMono_400Regular });
+
   useEffect(() => {
     restoreSession()
       .then((c) => setPairingStatus(c ? 'paired' : 'unpaired'))
@@ -69,35 +94,51 @@ export default function RootLayout() {
     return () => sub.remove();
   }, []);
 
+  // The letters come with the app, so this is a moment; browsers show their own until then.
+  if (!WEB && !ready && !fontError) return <View style={{ flex: 1, backgroundColor: colors.bg }} />;
+
+  const noPlaces = segments[0] === undefined || segments[0] === 'pair';
   return (
     <SafeAreaProvider>
       <StatusBar style="light" />
       <PairingGuard />
-      <Stack
-        screenOptions={{
-          headerStyle: { backgroundColor: colors.bg },
-          headerShadowVisible: false,
-          headerTitleStyle: { fontWeight: '700' },
-          headerTintColor: colors.text,
-          contentStyle: { backgroundColor: colors.bg },
-          headerRight: () => (
-            <View style={{ marginRight: Platform.OS === 'web' ? 12 : 0 }}>
-              <StopButton compact />
-            </View>
-          ),
-        }}
-      >
-        <Stack.Screen name="index" options={{ headerShown: false }} />
-        <Stack.Screen name="pair" options={{ title: 'Pair with your PC', headerRight: () => null }} />
-        <Stack.Screen
-          name="home"
-          options={{ title: 'JARVIS', headerBackVisible: false, headerRight: () => <HomeActions /> }}
-        />
-        <Stack.Screen name="task/[id]" options={{ title: 'Task', ...webBack }} />
-        <Stack.Screen name="screen" options={{ title: 'PC screen', ...webBack }} />
-        <Stack.Screen name="history" options={{ title: 'History', ...webBack }} />
-        <Stack.Screen name="settings" options={{ title: 'Settings', ...webBack }} />
-      </Stack>
+      <Shell hidden={noPlaces}>
+        <Stack
+          screenOptions={{
+            headerShown: phone,
+            headerStyle: { backgroundColor: colors.bg },
+            headerShadowVisible: false,
+            headerTitleStyle: { ...font.medium, fontSize: 16 } as { fontFamily?: string; fontSize?: number },
+            headerTintColor: colors.text,
+            contentStyle: { backgroundColor: colors.bg },
+            // Beside a sidebar the page changes at once, as in any desktop program.
+            animation: phone ? 'default' : 'none',
+            headerRight: () => (
+              <View style={{ marginRight: WEB ? 12 : 0 }}>
+                <StopButton />
+              </View>
+            ),
+          }}
+        >
+          <Stack.Screen name="index" options={{ headerShown: false }} />
+          <Stack.Screen name="pair" options={{ title: '', headerShown: !WEB, headerRight: () => null }} />
+          <Stack.Screen
+            name="home"
+            options={{
+              title: 'JARVIS',
+              headerTitle: () => <HomeTitle />,
+              headerTitleAlign: 'left',
+              headerBackVisible: false,
+              headerRight: () => <HomeActions />,
+            }}
+          />
+          <Stack.Screen name="task/[id]" options={{ title: 'Task', ...webBack }} />
+          <Stack.Screen name="screen" options={{ title: 'PC screen', ...webBack }} />
+          <Stack.Screen name="history" options={{ title: 'History', ...webBack }} />
+          <Stack.Screen name="settings" options={{ title: 'Settings', ...webBack }} />
+        </Stack>
+      </Shell>
+      <DialogHost />
     </SafeAreaProvider>
   );
 }

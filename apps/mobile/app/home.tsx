@@ -1,10 +1,10 @@
 import { useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
+  ActivityIndicator,
   Image,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -16,23 +16,23 @@ import { RoutineRow } from '../src/features/routines/RoutineRow';
 import { SaveRoutine } from '../src/features/routines/SaveRoutine';
 import { useLiveScreen } from '../src/features/screen/useLiveScreen';
 import { canResume } from '../src/features/tasks/format';
+import { TaskRow } from '../src/features/tasks/TaskRow';
 import { decideSubmission } from '../src/features/tasks/submit';
 import { useConversation, type TalkPhase } from '../src/features/voice/useConversation';
-import { MAX_ANSWER_LEN, MAX_INSTRUCTION_LEN } from '../src/protocol/types';
-import {
-  answerTask,
-  describeError,
-  emergencyStop,
-  send,
-  submitTask,
-  taskCommand,
-} from '../src/services/session';
+import { MAX_ANSWER_LEN, MAX_INSTRUCTION_LEN, type Task } from '../src/protocol/types';
+import { answerTask, describeError, emergencyStop, submitTask, taskCommand } from '../src/services/session';
+import { isTerminal } from '../src/state/reducer';
 import { useAppState } from '../src/state/store';
-import { Button, ErrorText, Input, styles } from '../src/ui/components';
+import { Button, ErrorText, Input, styles, type InputRef } from '../src/ui/components';
+import { FadeIn } from '../src/ui/FadeIn';
 import { Glass } from '../src/ui/Glass';
-import { Icon } from '../src/ui/Icon';
+import { Icon, Mark } from '../src/ui/Icon';
+import { PageHeader } from '../src/ui/Shell';
 import { StatusHero } from '../src/ui/StatusHero';
-import { colors, radius, space } from '../src/ui/theme';
+import { STOP_DEEP, useOnStop } from '../src/ui/StopButton';
+import { Tap } from '../src/ui/Tap';
+import { colors, font, radius, space, type } from '../src/ui/theme';
+import { useLayout } from '../src/ui/useLayout';
 import { GlassBall, Water } from '../src/ui/Water';
 
 /** The water in the talk button tells what JARVIS is doing: how high, how fast, which colour. */
@@ -46,15 +46,21 @@ const ORB: Record<TalkPhase, { label: string; color: string; fill: number; perio
   speaking: { label: 'Speaking…', color: colors.green, fill: 0.62, period: 2200 },
 };
 
-const ORB_SIZE = 92;
-const STOP_SIZE = 64;
-const STOP_DEEP = '#6d0b18';
+const ORB_SIZE = 88;
+const SIDE_SIZE = 56;
 
 const TASK_ENDED: Partial<Record<string, string>> = {
-  completed: 'Done.',
-  failed: 'That did not work.',
-  cancelled: 'Cancelled.',
+  completed: 'Done',
+  failed: 'That did not work',
+  cancelled: 'Cancelled',
 };
+
+/** Put into the text box, never sent by themselves. */
+const EXAMPLES = [
+  "Open Chrome and search today's weather",
+  'Write a shopping list in Notepad',
+  'Tell me what is on my screen',
+];
 
 /**
  * Home: the PC's screen live, a hands-free conversation with JARVIS, STOP.
@@ -62,16 +68,19 @@ const TASK_ENDED: Partial<Record<string, string>> = {
  */
 export default function HomeScreen() {
   const router = useRouter();
+  const layout = useLayout();
+  const desktop = layout === 'desktop';
   const online = useAppState((s) => s.connection === 'online');
   const stopped = useAppState((s) => s.status?.state === 'stopped');
-  const shot = useAppState((s) => s.screenshot);
   const current = useAppState((s) => (s.currentTaskId ? s.tasks[s.currentTaskId] : undefined));
   const approvalsMap = useAppState((s) => s.approvals);
   const approvals = useMemo(() => Object.values(approvalsMap), [approvalsMap]);
 
   const talk = useConversation();
+  useOnStop(() => void talk.end());
   useLiveScreen(online);
 
+  const box = useRef<InputRef>(null);
   const [typing, setTyping] = useState(false);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -87,6 +96,20 @@ export default function HomeScreen() {
     current && !running && !talk.reply && current.source === 'text'
       ? current.message ?? TASK_ENDED[current.state]
       : null;
+  const you = talk.heard ?? (current?.source === 'text' && (running || typedResult) ? current.instruction : null);
+  const reply = talk.reply ?? typedResult;
+  const empty = !you && !reply && !running && approvals.length === 0;
+
+  // The newest words, and the buttons of an approval, are at the end.
+  const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
+  const follow = () => {
+    if (!empty && (desktop || approvals.length > 0)) scroller.current?.scrollToEnd({ animated: true });
+  };
+
+  const write = () => {
+    setTyping(true);
+    box.current?.focus();
+  };
 
   const onSendTyped = async () => {
     setError(null);
@@ -115,258 +138,407 @@ export default function HomeScreen() {
     }
   };
 
-  const onTask = (type: 'task.resume' | 'task.cancel') => {
+  const onTask = (command: 'task.resume' | 'task.cancel') => {
     if (!current) return;
     setError(null);
-    void taskCommand(type, current.task_id).catch((e) => setError(describeError(e)));
+    void taskCommand(command, current.task_id).catch((e) => setError(describeError(e)));
   };
 
   const orb = ORB[talk.phase];
   // A typed task moves the water too.
   const water = running && talk.phase === 'off' ? (approvals.length ? ORB.approval : ORB.working) : orb;
 
+  const conversation = (
+    <View style={{ gap: space.lg }}>
+      {empty ? (
+        <View style={{ gap: space.md }}>
+          <View style={{ gap: space.xs }}>
+            <Text style={type.title}>What should JARVIS do?</Text>
+            <Text style={type.secondary}>Talk or type in your own language. The answer comes back in the same one.</Text>
+          </View>
+          <View style={styles.group}>
+            {EXAMPLES.map((e, i) => (
+              <Tap
+                key={e}
+                title={`Example: ${e}`}
+                onPress={() => {
+                  setText(e);
+                  write();
+                }}
+                look={({ hovered, pressed }) => [
+                  st.example,
+                  i ? styles.lineBorder : null,
+                  hovered || pressed ? { backgroundColor: colors.cardHi } : null,
+                ]}
+              >
+                <Text style={[type.secondary, { flex: 1 }]}>{e}</Text>
+                <Icon name="chevron" size={16} color={colors.muted} />
+              </Tap>
+            ))}
+          </View>
+        </View>
+      ) : null}
+
+      {you ? (
+        <FadeIn key={you} style={st.you}>
+          <Text style={type.body} numberOfLines={8} accessibilityLabel={`You: ${you}`}>
+            {you}
+          </Text>
+        </FadeIn>
+      ) : null}
+
+      {running && approvals.length === 0 ? (
+        <Said>
+          <View style={[styles.row, { alignItems: 'flex-start' }]}>
+            {asking || paused ? (
+              <View style={{ paddingTop: 2 }}>
+                <Icon name={asking ? 'question' : 'pause'} color={colors.amber} />
+              </View>
+            ) : (
+              <ActivityIndicator size="small" color={colors.accent} />
+            )}
+            <Text
+              style={[asking || paused ? type.body : type.secondary, { flex: 1 }]}
+              numberOfLines={asking ? 8 : 3}
+              accessibilityLiveRegion="polite"
+            >
+              {asking
+                ? current.question ?? 'JARVIS needs an answer.'
+                : paused
+                  ? current.message ?? 'Paused.'
+                  : step?.description ?? 'Working on it…'}
+            </Text>
+          </View>
+          {paused || asking ? (
+            <View style={[styles.row, { flexWrap: 'wrap' }]}>
+              {paused ? (
+                <Button title="Resume" onPress={() => onTask('task.resume')} />
+              ) : (
+                <Button title="Type an answer" onPress={write} />
+              )}
+              <Button title="Cancel task" variant="secondary" onPress={() => onTask('task.cancel')} />
+            </View>
+          ) : null}
+        </Said>
+      ) : null}
+
+      {approvals.map((a) => (
+        <FadeIn key={a.approval_id}>
+          <ApprovalCard approval={a} />
+        </FadeIn>
+      ))}
+
+      {reply ? (
+        <FadeIn key={reply}>
+          <Said>
+            <Text style={type.body} selectable numberOfLines={24} accessibilityLiveRegion="polite">
+              {reply}
+            </Text>
+            {current && !running ? <SaveRoutine key={current.task_id} task={current} /> : null}
+          </Said>
+        </FadeIn>
+      ) : current && !running ? (
+        <SaveRoutine key={current.task_id} task={current} />
+      ) : null}
+      <ErrorText>{error ?? talk.error}</ErrorText>
+    </View>
+  );
+
+  const canSend = Boolean(text.trim()) && online && !busy;
+  const composer = (
+    <View style={st.composer}>
+      <Input
+        ref={box}
+        value={text}
+        onChangeText={setText}
+        placeholder={asking ? 'Type your answer' : 'Type what to do'}
+        multiline
+        autoFocus={!desktop}
+        maxLength={MAX_INSTRUCTION_LEN}
+        style={st.box}
+        // On a keyboard Enter sends and Shift+Enter starts a new line.
+        blurOnSubmit={Platform.OS === 'web'}
+        onSubmitEditing={() => {
+          if (Platform.OS === 'web' && canSend) void onSendTyped();
+        }}
+      />
+      <Tap
+        title="Send to PC"
+        disabled={!canSend}
+        onPress={() => void onSendTyped()}
+        look={({ hovered, pressed }) => [
+          st.send,
+          {
+            backgroundColor: canSend ? (hovered ? colors.primaryHover : colors.primary) : colors.hover,
+            transform: [{ scale: pressed ? 0.95 : 1 }],
+          },
+        ]}
+      >
+        {busy ? (
+          <ActivityIndicator size="small" color={colors.muted} />
+        ) : (
+          <Icon name="send" color={canSend ? colors.onPrimary : colors.muted} />
+        )}
+      </Tap>
+    </View>
+  );
+
+  const talkButton = (
+    <View style={{ alignItems: 'center', gap: space.sm }}>
+      <Tap
+        title={talk.active ? 'End conversation' : 'Talk to JARVIS'}
+        disabled={!online}
+        onPress={() => void (talk.active ? talk.end() : talk.start())}
+        look={({ pressed, hovered }) => [
+          st.orb,
+          { opacity: online ? 1 : 0.4, transform: [{ scale: pressed ? 0.97 : hovered ? 1.02 : 1 }] },
+        ]}
+      >
+        <Water color={water.color} fill={water.fill} period={water.period} level={talk.level} />
+        <GlassBall size={ORB_SIZE} />
+        <View style={{ zIndex: 1 }}>
+          <Icon name={talk.phase === 'speaking' ? 'sound' : 'mic'} size={28} color="#fff" />
+        </View>
+      </Tap>
+      <Text style={type.small} accessibilityLiveRegion="polite">
+        {online ? orb.label : 'Connect to your PC first'}
+      </Text>
+    </View>
+  );
+
+  const picture = <LivePicture online={online} onPress={() => router.push('/screen')} />;
+
+  if (desktop) {
+    return (
+      <View style={styles.screen}>
+        <PageHeader title="Assistant" />
+        <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
+          <ScrollView style={{ flex: 1 }} contentContainerStyle={st.stage}>
+            <StatusHero />
+            {picture}
+            <Recent />
+          </ScrollView>
+          <View style={st.panel}>
+            <ScrollView
+              ref={scroller}
+              onContentSizeChange={follow}
+              style={{ flex: 1 }}
+              contentContainerStyle={{ padding: space.xl, flexGrow: 1 }}
+              keyboardShouldPersistTaps="handled"
+            >
+              {conversation}
+            </ScrollView>
+            <View style={st.panelFoot}>
+              {talkButton}
+              {composer}
+            </View>
+          </View>
+        </View>
+      </View>
+    );
+  }
+
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 8 }]} keyboardShouldPersistTaps="handled">
-        {online && !stopped ? null : <StatusHero />}
-        {stopped && online ? (
-          <Button
-            title="Resume JARVIS"
-            variant="success"
-            onPress={() => void send('resume', {}).catch((e) => setError(describeError(e)))}
-          />
-        ) : null}
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Open remote control"
-          onPress={() => router.push('/screen')}
-          style={st.screen}
-        >
-          {shot ? (
-            <Image
-              source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
-              style={{ width: '100%', aspectRatio: shot.width / shot.height }}
-              resizeMode="contain"
-              fadeDuration={0}
-            />
-          ) : (
-            <View style={[st.placeholder]}>
-              <Text style={st.muted}>{online ? 'Loading your PC screen…' : 'PC screen appears here'}</Text>
-            </View>
-          )}
-          <Glass style={st.screenTag}>
-            <Icon name="pointer" size={15} />
-            <Text style={st.screenTagText}>Tap to control</Text>
-          </Glass>
-        </Pressable>
-
-        {approvals.map((a) => (
-          <ApprovalCard key={a.approval_id} approval={a} />
-        ))}
-
-        <View style={st.chat}>
-          {talk.heard ? (
-            <Text style={st.you} numberOfLines={3}>
-              <Text style={st.who}>You  </Text>
-              {talk.heard}
-            </Text>
-          ) : null}
-          {running ? (
-            <View style={st.statusRow}>
-              <Icon name={asking ? 'question' : paused ? 'pause' : 'clock'} size={18} color={colors.amber} />
-              <Text style={st.status} numberOfLines={asking ? 6 : 2}>
-                {asking
-                  ? current.question ?? 'JARVIS needs an answer.'
-                  : paused
-                    ? current.message ?? 'Paused.'
-                    : step?.description ?? 'Working on it…'}
-              </Text>
-            </View>
-          ) : null}
-          {paused || asking ? (
-            <View style={styles.row}>
-              {paused ? (
-                <Button title="Resume" style={{ flex: 1 }} onPress={() => onTask('task.resume')} />
-              ) : (
-                <Button title="Type an answer" style={{ flex: 1 }} onPress={() => setTyping(true)} />
-              )}
-              <Button
-                title="Cancel task"
-                variant="secondary"
-                style={{ flex: 1 }}
-                onPress={() => onTask('task.cancel')}
-              />
-            </View>
-          ) : null}
-          {talk.reply ? (
-            <Text style={st.jarvis} numberOfLines={4}>
-              <Text style={st.who}>JARVIS  </Text>
-              {talk.reply}
-            </Text>
-          ) : null}
-          {typedResult ? (
-            <Text style={st.jarvis} numberOfLines={4}>
-              <Text style={st.who}>JARVIS  </Text>
-              {typedResult}
-            </Text>
-          ) : null}
-          {!talk.heard && !talk.reply && !running && !typedResult ? (
-            <Text style={st.muted}>
-              Tap the button and talk in your own language, for example "open Chrome and search
-              today's weather". JARVIS does it on your PC and answers in the same language.
-            </Text>
-          ) : null}
-          {current && !running ? <SaveRoutine key={current.task_id} task={current} /> : null}
-          <ErrorText>{error ?? talk.error}</ErrorText>
-        </View>
-
+      <PageHeader title="Assistant" stop={false} />
+      <ScrollView
+        ref={scroller}
+        onContentSizeChange={follow}
+        contentContainerStyle={[styles.content, { paddingBottom: space.sm }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <StatusHero />
+        {picture}
+        {conversation}
         {running || stopped || !online ? null : <RoutineRow onError={setError} />}
-
-        {typing ? (
-          <View style={{ gap: space.sm }}>
-            <Input
-              value={text}
-              onChangeText={setText}
-              placeholder={asking ? 'Type your answer…' : 'Type an instruction…'}
-              multiline
-              autoFocus
-              maxLength={MAX_INSTRUCTION_LEN}
-              // On a keyboard Enter sends and Shift+Enter starts a new line.
-              blurOnSubmit={Platform.OS === 'web'}
-              onSubmitEditing={() => {
-                if (Platform.OS === 'web' && online && !busy) void onSendTyped();
-              }}
-            />
-            <Button title="Send to PC" busy={busy} disabled={!text.trim() || !online} onPress={() => void onSendTyped()} />
-          </View>
-        ) : null}
       </ScrollView>
-
+      {typing ? <View style={st.typing}>{composer}</View> : null}
       <Glass style={st.dock}>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Type instead"
+        <Tap
+          title={typing ? 'Hide the text box' : 'Type instead'}
           onPress={() => setTyping((t) => !t)}
-          style={({ pressed }) => [st.side, { opacity: pressed ? 0.6 : 1 }]}
+          look={({ pressed, hovered }) => [
+            st.side,
+            { opacity: pressed ? 0.6 : 1 },
+            typing || hovered ? { backgroundColor: colors.hover } : null,
+          ]}
         >
-          <Icon name="keyboard" size={24} />
-        </Pressable>
-        <View style={{ alignItems: 'center', gap: 6 }}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={talk.active ? 'End conversation' : 'Talk to JARVIS'}
-            disabled={!online}
-            onPress={() => void (talk.active ? talk.end() : talk.start())}
-            style={({ pressed }) => [
-              st.orb,
-              { opacity: !online ? 0.4 : pressed ? 0.8 : 1 },
-            ]}
-          >
-            <Water color={water.color} fill={water.fill} period={water.period} level={talk.level} />
-            <GlassBall size={ORB_SIZE} />
-            <View style={{ zIndex: 1 }}>
-              <Icon name={talk.phase === 'speaking' ? 'sound' : 'mic'} size={32} color="#fff" />
-            </View>
-          </Pressable>
-          <Text style={st.orbLabel} accessibilityLiveRegion="polite">
-            {online ? orb.label : 'Connect to your PC first'}
-          </Text>
-        </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Emergency stop"
+          <Icon name="keyboard" size={22} color={colors.text} />
+        </Tap>
+        {talkButton}
+        <Tap
+          title="Emergency stop"
           onPress={() => {
             void talk.end();
             void emergencyStop().catch((e) => setError(describeError(e)));
           }}
-          style={({ pressed }) => [
-            st.side,
-            st.stop,
-            { transform: [{ scale: pressed ? 0.94 : 1 }] },
-          ]}
+          look={({ pressed }) => [st.side, st.stop, { transform: [{ scale: pressed ? 0.95 : 1 }] }]}
         >
           <Water color={colors.red} deep={STOP_DEEP} fill={0.84} period={4600} light={0.4} />
-          <GlassBall size={STOP_SIZE} shade={STOP_DEEP} />
+          <GlassBall size={SIDE_SIZE} shade={STOP_DEEP} />
           <View style={{ zIndex: 1 }}>
             <Text style={st.stopText}>STOP</Text>
           </View>
-        </Pressable>
+        </Tap>
       </Glass>
     </KeyboardAvoidingView>
   );
 }
 
+/** The last finished tasks, under the picture where there is room for them. */
+function Recent() {
+  const router = useRouter();
+  const tasks = useAppState((s) => s.tasks);
+  const order = useAppState((s) => s.taskOrder);
+  const last = order
+    .map((id) => tasks[id])
+    .filter((t) => t !== undefined && isTerminal(t))
+    .slice(0, 4) as Task[];
+  if (last.length === 0) return null;
+  return (
+    <View style={{ gap: space.sm, marginTop: space.sm }}>
+      <View style={[styles.row, { justifyContent: 'space-between' }]}>
+        <Text style={type.heading}>Recent tasks</Text>
+        <Button title="See all" variant="ghost" small onPress={() => router.push('/history')} />
+      </View>
+      <View>
+        {last.map((t, i) => (
+          <TaskRow
+            key={t.task_id}
+            task={t}
+            first={i === 0}
+            last={i === last.length - 1}
+            onPress={() => router.push(`/task/${t.task_id}`)}
+          />
+        ))}
+      </View>
+    </View>
+  );
+}
+
+/** What JARVIS says: its mark beside plain words, no bubble. */
+function Said({ children }: { children: ReactNode }) {
+  return (
+    <View style={{ flexDirection: 'row', gap: space.md }}>
+      <View style={{ paddingTop: 2 }}>
+        <Mark size={18} color={colors.muted} />
+      </View>
+      <View style={{ flex: 1, gap: space.md }}>{children}</View>
+    </View>
+  );
+}
+
+/** The PC as it is now; opens remote control. */
+function LivePicture({ online, onPress }: { online: boolean; onPress: () => void }) {
+  const shot = useAppState((s) => s.screenshot);
+  return (
+    <Tap
+      title="Open remote control"
+      onPress={onPress}
+      look={({ hovered }) => [st.picture, hovered ? { borderColor: colors.borderHi } : null]}
+    >
+      {({ hovered }) => (
+        <>
+          {shot ? (
+            <Image
+              source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
+              style={{ width: '100%', aspectRatio: shot.width / shot.height, opacity: online ? 1 : 0.4 }}
+              resizeMode="contain"
+              fadeDuration={0}
+            />
+          ) : (
+            <View style={st.placeholder}>
+              <Icon name="monitor" size={24} color={colors.muted} />
+              <Text style={type.small}>{online ? 'Loading your PC screen…' : 'Your PC screen appears here'}</Text>
+            </View>
+          )}
+          <Glass style={[st.tag, hovered ? { borderColor: colors.borderHi } : null]}>
+            <Icon name="pointer" size={14} color={colors.text} />
+            <Text style={[type.small, font.medium, { color: colors.text }]}>Take control</Text>
+          </Glass>
+        </>
+      )}
+    </Tap>
+  );
+}
+
 const st = StyleSheet.create({
-  screen: {
+  stage: { padding: space.xl, gap: space.lg, width: '100%', maxWidth: 1200, alignSelf: 'center' },
+  panel: { width: 400, borderLeftWidth: 1, borderLeftColor: colors.border, backgroundColor: colors.deep },
+  panelFoot: {
+    gap: space.lg,
+    padding: space.lg,
+    paddingTop: space.xl,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  picture: {
     borderRadius: radius.lg,
     overflow: 'hidden',
-    backgroundColor: '#000',
+    backgroundColor: colors.card,
     borderWidth: 1,
     borderColor: colors.border,
   },
-  placeholder: { aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center' },
-  screenTag: {
+  placeholder: { aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center', gap: space.sm },
+  tag: {
     position: 'absolute',
-    right: 10,
-    bottom: 10,
+    right: 12,
+    bottom: 12,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
-    borderRadius: 16,
-    paddingHorizontal: 12,
+    borderRadius: radius.md,
+    paddingHorizontal: 10,
     minHeight: 32,
     overflow: 'hidden',
   },
-  screenTagText: { color: colors.text, fontSize: 14, fontWeight: '600' },
-  chat: {
-    backgroundColor: colors.card,
+  example: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44, paddingHorizontal: space.lg },
+  you: {
+    alignSelf: 'flex-end',
+    maxWidth: '85%',
+    backgroundColor: colors.cardHi,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: space.lg,
-    gap: space.sm,
-    minHeight: 90,
+    borderBottomRightRadius: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
   },
-  who: { color: colors.muted, fontWeight: '600', fontSize: 14 },
-  you: { color: colors.text, fontSize: 16, lineHeight: 22 },
-  jarvis: { color: colors.text, fontSize: 17, lineHeight: 24, fontWeight: '600' },
-  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
-  status: { color: colors.amber, fontSize: 15, lineHeight: 20, flex: 1 },
-  muted: { color: colors.muted, fontSize: 15, lineHeight: 22 },
+  typing: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: space.lg, paddingTop: space.sm },
+  composer: { position: 'relative' },
+  box: { minHeight: 52, maxHeight: 160, paddingVertical: 14, paddingLeft: 14, paddingRight: 56, borderRadius: radius.lg },
+  send: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    width: 36,
+    height: 36,
+    borderRadius: radius.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   dock: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     width: '92%',
-    maxWidth: 460,
+    maxWidth: 400,
     alignSelf: 'center',
     marginTop: space.sm,
     marginBottom: space.lg,
-    paddingHorizontal: space.lg,
+    paddingHorizontal: space.xl,
     paddingVertical: space.md,
-    borderRadius: 36,
+    borderRadius: 28,
     overflow: 'hidden',
   },
   side: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
+    width: SIDE_SIZE,
+    height: SIDE_SIZE,
+    borderRadius: SIDE_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 1,
-    borderColor: colors.border,
     backgroundColor: colors.cardHi,
   },
-  stop: {
-    width: STOP_SIZE,
-    height: STOP_SIZE,
-    borderRadius: STOP_SIZE / 2,
-    borderWidth: 0,
-    backgroundColor: STOP_DEEP,
-    overflow: 'hidden',
-  },
-  stopText: { color: '#fff', fontWeight: '800', fontSize: 14, letterSpacing: 0.5 },
+  stop: { backgroundColor: STOP_DEEP, overflow: 'hidden' },
+  stopText: { ...font.medium, color: '#fff', fontSize: 13, letterSpacing: 0.4 },
   orb: {
     width: ORB_SIZE,
     height: ORB_SIZE,
@@ -376,5 +548,4 @@ const st = StyleSheet.create({
     backgroundColor: 'rgba(4, 34, 44, 0.35)', // clear glass: what is behind shows
     overflow: 'hidden',
   },
-  orbLabel: { color: colors.text, fontSize: 14 },
 });

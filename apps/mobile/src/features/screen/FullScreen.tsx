@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Dimensions, Image, Modal, Pressable, StatusBar, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Dimensions, Image, Modal, StatusBar, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import type { ScreenshotPayload } from '../../protocol/types';
 import { Glass } from '../../ui/Glass';
 import { Icon, type IconName } from '../../ui/Icon';
-import { colors } from '../../ui/theme';
+import { Tap } from '../../ui/Tap';
+import { colors, font, radius, type } from '../../ui/theme';
 import { screenToView } from './coords';
 import { Touchpad, type TouchpadHandlers } from './Touchpad';
 
@@ -13,15 +14,14 @@ export function unrotate(dx: number, dy: number, rotated: boolean): { dx: number
   return rotated ? { dx: dy, dy: -dx } : { dx, dy };
 }
 
-/** Floats above the picture, so it is glass. */
+/** Floats above the picture, so it is glass. With an icon the label is only its name. */
 function Chip({ label, icon, onPress }: { label: string; icon?: IconName; onPress: () => void }) {
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
+    <Tap
+      title={label}
       onPress={onPress}
       hitSlop={6}
-      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
+      look={({ pressed, hovered }) => ({ opacity: pressed ? 0.6 : hovered ? 0.85 : 1 })}
     >
       <Glass
         interactive
@@ -29,16 +29,21 @@ function Chip({ label, icon, onPress }: { label: string; icon?: IconName; onPres
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
-          minHeight: 40,
-          paddingHorizontal: 14,
-          borderRadius: 20,
+          minHeight: 44,
+          justifyContent: 'center',
+          minWidth: 44,
+          paddingHorizontal: icon ? 0 : 14,
+          borderRadius: radius.md,
           overflow: 'hidden',
         }}
       >
-        {icon ? <Icon name={icon} size={16} /> : null}
-        <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{label}</Text>
+        {icon ? (
+          <Icon name={icon} color={colors.text} />
+        ) : (
+          <Text style={[type.secondary, font.medium, { color: colors.text }]}>{label}</Text>
+        )}
       </Glass>
-    </Pressable>
+    </Tap>
   );
 }
 
