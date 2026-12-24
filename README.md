@@ -109,4 +109,4 @@ Bug reports, ideas and pull requests are welcome: start with [CONTRIBUTING.md](C
 [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Protocol](docs/API_PROTOCOL.md) ·
 [Development](docs/DEVELOPMENT.md) · [Test report](docs/TEST_REPORT.md) · [Project log](HANDOFF.md)
 
-If JARVIS is useful to you, a star helps others find it.
+JARVIS is open source under the [MIT licence](LICENSE). If it is useful to you, a star helps others find it.
