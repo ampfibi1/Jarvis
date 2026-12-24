@@ -75,6 +75,11 @@ def test_open_type_read_back_and_click_by_name(desktop: Any) -> None:
         (e.role, e.name, e.value) for e in elements
     ]
 
+    box = next(e for e in elements if TEXT in e.value)
+    result = run(desktop, "type_into", element=box.ref, text="Second text", replace=True)
+    assert result["box_now_contains"] == "Second text"
+
+    elements = look(desktop)
     before = desktop.ctx.adapter.active_window().rect
     maximize = next(e for e in elements if e.role == "button" and "Maximize" in e.name)
     run(desktop, "click_element", element=maximize.ref)

@@ -1171,11 +1171,12 @@ computer-control bot.**
 
 ## 2026-12-24: v0.6.0 smarter planning
 
-- **Controls by name (UI Automation, `comtypes`):** each observation lists up to 250 controls of the front window with name, value and state. New tools `click_element` and `click_sequence` (up to 20 controls, one step, one approval). The control is looked up again right before each click.
+- **Controls by name (UI Automation, `comtypes`):** each observation lists up to 250 controls of the front window with name, value and state. New tools `click_element`, `click_sequence` (up to 20 controls, one step, one approval) and `type_into` (fills a text box and reads it back). The control is looked up again right before each click.
 - **Any Start-menu app:** `security/catalog.py` lists installed apps; first opening since start-up needs approval. This also fixes Paint on Windows 11. New tool `switch_window` (by title, never guesses).
 - **Memory and follow-ups:** `remember` / `forget` (always approved, local database, `jarvis-desktop memories`), and the last 3 requests of the past 30 minutes as context.
 - **Proof of "done":** in tests with real Gemini, the small backup model claimed success without doing anything in 3 of 5 tasks of one run. Now "done" needs a second look and a quote that the agent finds on the screen. After that, all 15 Calculator tasks in three runs were really done. Cost: about one extra model call per task.
 - **`jarvis-desktop doctor`:** checks capture, UI Automation, the app list and the key; also run on the packaged app in CI.
-- **Tests:** desktop 342 passed, plus a CI job on a real Windows desktop (`test_real_desktop.py`: Notepad, English and Bangla typing, reading it back, clicking by name).
+- **Judgement check with real Gemini on a simulated desktop** (8 requests, twice): routine from memory, forms in English and Banglish, an email that tries to give JARVIS orders, an unclear request, a missing app, questions. First run 11/16; it exposed two bugs (typing refused in apps outside the usual folders, proof refused when two lines were quoted). After the fixes 24/24 in three rounds. Eight small scenarios, so an indication, not a guarantee.
+- **Tests:** desktop 348 passed, plus a CI job on a real Windows desktop (`test_real_desktop.py`: Notepad, English and Bangla typing, reading it back, clicking by name).
 - **Not tested:** this version with the real phone; real Gemini together with real mouse input (the Calculator runs pressed buttons through UI Automation).
 - **Known limits:** apps without accessibility support still need clicks by position; the small backup model sometimes needs a second try; a big window shows only its first 250 controls.

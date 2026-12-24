@@ -126,6 +126,11 @@ class KeyboardTypeArgs(InputTargetArgs):
         return v
 
 
+class TypeIntoArgs(KeyboardTypeArgs):
+    element: Annotated[int, Field(ge=1, le=1000)]  # a text box from ui_elements
+    replace: bool = False
+
+
 class KeyboardPressArgs(InputTargetArgs):
     key: str
 

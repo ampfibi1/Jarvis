@@ -28,6 +28,9 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 - **It follows the conversation.** *"Now subtract 8 from that"* and *"do it again"* just work.
 - **It remembers what you ask it to.** *"Remember that my editor is Notepad"* is stored only on your PC, and
   you can list or delete it any time.
+- **It fills in forms.** *"Save this contact: Rahim, 5550142"* types into the right boxes and reads them back.
+- **It learns your routines.** *"Remember that start my work day means open Outlook, then Excel"*, then just say
+  *"start my work day"*.
 - **It opens your apps.** Anything in your Start menu, after you allow it once. Terminals are never offered.
 - **It keeps going when Google is busy.** If one Gemini model is overloaded, it switches to another.
 
@@ -97,7 +100,7 @@ Young and moving fast. Every change runs the unit tests, plus a test on a real W
 Notepad, types in English and Bangla, reads the text back and clicks by name. Voice and the phone app have
 automated tests but still need more use on real phones: [reports are very welcome](https://github.com/ampfibi1/Jarvis/issues).
 
-Ideas for what comes next: a wake word, routines ("start my work day"), reading files, macOS and Linux.
+Ideas for what comes next: a wake word, scheduled tasks, reading files, macOS and Linux.
 
 ## Contributing
 

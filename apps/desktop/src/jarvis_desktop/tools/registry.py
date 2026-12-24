@@ -37,6 +37,7 @@ from jarvis_desktop.tools.schemas import (
     PointArgs,
     RememberArgs,
     SwitchWindowArgs,
+    TypeIntoArgs,
 )
 
 
@@ -105,9 +106,13 @@ def _check_input_target(ctx: ToolContext, args: InputTargetArgs) -> None:
         raise ToolError(ErrorCode.FOCUS_MISMATCH, "no foreground window to receive input")
     if args.expected_process is not None and (
         win.process_name != args.expected_process.lower()
-        or not ctx.apps.is_trusted_image(win.image_path)
+        # For a built-in app the name alone is not enough: a same-named exe in
+        # Downloads would match. Other apps may be installed anywhere.
+        or (
+            win.process_name in ctx.apps.allowed_process_names()
+            and not ctx.apps.is_trusted_image(win.image_path)
+        )
     ):
-        # Name alone is not enough: a same-named exe in Downloads would match.
         raise ToolError(
             ErrorCode.FOCUS_MISMATCH,
             f"the window in front is not a trusted {args.expected_process.lower()} window; "
@@ -331,6 +336,28 @@ def click_sequence(ctx: ToolContext, args: ClickSequenceArgs) -> dict[str, Any]:
     return {"clicked_in_order": done}
 
 
+def type_into(ctx: ToolContext, args: TypeIntoArgs) -> dict[str, Any]:
+    """Click a text box, type, and report what the box contains afterwards."""
+    _check_input_target(ctx, args)
+    box = _find_again(ctx, args.element)
+    if box.role not in ("edit", "document", "combobox"):
+        raise ToolError(ErrorCode.INVALID_ARGS, f"{box.label()} is not a text box")
+    x, y = box.center
+    _check_point(ctx, x, y)
+    ctx.adapter.mouse_click(x, y)
+    time.sleep(ctx.click_gap_s)
+    _check_input_target(ctx, args)  # the click may have opened something else
+    ctx.adapter.press_keys(["ctrl", "a"] if args.replace else ["ctrl", "end"])
+    ctx.adapter.type_text(args.text)
+    time.sleep(ctx.click_gap_s)
+    hwnd = ctx.seen[0] if ctx.seen else 0
+    after = [e for e in ctx.adapter.ui_elements(hwnd) if e.same_control(box) and e.rect == box.rect]
+    return {
+        "typed_into": box.label(),
+        "box_now_contains": after[0].value if len(after) == 1 else "unknown; look at the screen",
+    }
+
+
 def _memory(ctx: ToolContext) -> MemoryStore:
     if ctx.memory is None:
         raise ToolError(ErrorCode.TOOL_FAILED, "memory is not available")
@@ -445,6 +472,14 @@ TOOLS: dict[str, ToolSpec] = {
             "(e.g. the keys of a calculator). Never include a control you cannot see yet.",
             ClickSequenceArgs,
             click_sequence,
+            True,
+        ),
+        ToolSpec(
+            "type_into",
+            "Click a text box from ui_elements and type into it, in one step. replace=true "
+            "overwrites what is there, otherwise the text is added at the end.",
+            TypeIntoArgs,
+            type_into,
             True,
         ),
         ToolSpec(

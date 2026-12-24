@@ -350,3 +350,65 @@ def test_hung_program_does_not_block_or_pile_up() -> None:
     with pytest.raises(ComBusyError):
         worker.call(lambda: 1, 0.05)
     release.set()
+
+
+# --- text boxes and quotes ---------------------------------------------------
+
+
+def text_box(ref: int, name: str, value: str = "", y: int = 0) -> UiElement:
+    return UiElement(ref, "edit", name, Rect(200, 200 + y, 400, 220 + y), value=value)
+
+
+def test_type_into_clicks_the_box_and_reads_it_back(ai, provider, adapter, window) -> None:  # noqa: F811
+    adapter.elements[window] = [text_box(1, "Name"), text_box(2, "Phone", "123", 40)]
+    provider.decisions = [
+        act("type_into", '{"element": 2, "text": "5550142", "replace": true}'),
+        done(),
+    ]
+    submit(ai)
+    s = wait_until(ai, task_state("completed"))
+    did = [c for c in adapter.calls if c[0] in ("mouse_click", "press_keys", "type_text")]
+    assert [c[0] for c in did] == ["mouse_click", "press_keys", "type_text"]
+    assert did[0][1][:2] == (300, 250) and did[1][1] == ("ctrl", "a") and did[2][1] == "5550142"
+    assert "box_now_contains" in provider.prompts[-1]
+    assert "5550142" not in json.dumps(s["active_task"]["steps"])  # typed text stays private
+
+
+def test_type_into_refuses_a_button(ai, provider, adapter, window) -> None:  # noqa: F811
+    provider.decisions = [
+        act("type_into", '{"element": 1, "text": "x"}'),
+        AgentDecision(status="cannot_do", summary="no"),
+    ]
+    submit(ai)
+    wait_until(ai, task_state("failed"))
+    assert not any(c[0] in ("mouse_click", "type_text") for c in adapter.calls)
+
+
+def test_apps_installed_anywhere_can_be_typed_into_but_not_impostors(invoke, adapter) -> None:
+    ours = adapter.add_window("spotify.exe", "Spotify", image_path=r"D:\Apps\Spotify.exe")
+    adapter.foreground = ours.hwnd
+    args = {"text": "x", "expected_process": "spotify.exe"}
+    assert invoke("keyboard_type", args).status_code == 200
+    fake = adapter.add_window("notepad.exe", "Notepad", image_path=r"D:\Downloads\notepad.exe")
+    adapter.foreground = fake.hwnd
+    r = invoke("keyboard_type", {"text": "x", "expected_process": "notepad.exe"})
+    assert r.json()["payload"]["code"] == "FOCUS_MISMATCH"
+
+
+@pytest.mark.parametrize(
+    ("quote", "accepted"),
+    [
+        ("Total due: 4,250 BDT, Due date: 12 January", True),
+        ('1 text "Total due: 4,250 BDT"; 2 text "Due date: 12 January"', True),
+        ("Total due: 4,250 BDT, Paid in full", False),
+    ],
+)
+def test_every_quoted_line_must_be_there(ai, provider, adapter, window, quote, accepted) -> None:  # noqa: F811
+    provider.confirm_done = False
+    adapter.elements[window] = [
+        UiElement(1, "text", "Total due: 4,250 BDT", Rect(1, 1, 9, 9)),
+        UiElement(2, "text", "Due date: 12 January", Rect(1, 20, 9, 29)),
+    ]
+    provider.decisions = [proof(quote) for _ in range(8)]
+    submit(ai)
+    wait_until(ai, task_state("completed" if accepted else "failed"))

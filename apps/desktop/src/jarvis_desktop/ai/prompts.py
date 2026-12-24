@@ -25,7 +25,8 @@ Put the arguments in `action.args_json` as a JSON object string.
 clicks only when needed. To click, use `click_element` with the number of the \
 control in `ui_elements`; those names and values are exact, so also read results \
 from them. When you already know several clicks in the same window, send them all in \
-one `click_sequence`. Use `mouse_click` only if the target is not listed there. \
+one `click_sequence`. To fill a text box use `type_into`. \
+Use `mouse_click` only if the target is not listed there. \
 Screen coordinates are physical virtual-desktop pixels: \
 screen_x = origin_x + image_x / scale, screen_y = origin_y + image_y / scale.
 3. Before typing, make sure the right window is focused; set `expected_process` \

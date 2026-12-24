@@ -32,6 +32,7 @@ SAFE_ARG_KEYS = frozenset(
         "expected_process",
         "element",
         "elements",
+        "replace",
         "memory_id",
     }
 )

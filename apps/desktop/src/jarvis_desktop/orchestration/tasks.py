@@ -594,6 +594,10 @@ class TaskManager:
                 return "AI clicks need your approval (JARVIS_AI_CLICK_APPROVAL=always)"
             if RISKY_CLICK_RE.search(description):
                 return "this click may send, submit, buy or delete something"
+        if tool == "type_into" and self.click_approval == "always":
+            box = seen_element(self.executor.ctx, int(args["element"]))
+            how = "replace the text in" if args.get("replace") else "type into"
+            return f"JARVIS wants to {how} {box.label()}" if box is not None else None
         if tool in ("click_element", "click_sequence"):
             # The names come from the program itself, not from the model.
             refs = args["elements"] if tool == "click_sequence" else [args["element"]]
@@ -635,12 +639,12 @@ class TaskManager:
             if win
             else None
         )
-        if tool == "click_element":
+        if tool in ("click_element", "type_into"):
             element = seen_element(self.executor.ctx, int(args["element"]))
             if element is not None:
                 x, y = element.center
                 args = {"x": x, "y": y}
-        if tool in ("mouse_click", "click_element") and "x" in args and "y" in args:
+        if tool in ("mouse_click", "click_element", "type_into") and "x" in args and "y" in args:
             vs = adapter.virtual_screen()
             w, h = 360, 220
             left = max(vs.left, min(int(args["x"]) - w // 2, vs.right - w))
@@ -796,9 +800,14 @@ def _proof_problem(evidence: str, observation: dict[str, Any], task: Task) -> st
     lines = [re.sub(r"^\d+ ", "", line) for line in observation.get("ui_elements", [])]
     results = [h.get("result") for h in task.history]
     seen = _words(json.dumps([{**observation, "ui_elements": lines}, results], ensure_ascii=False))
-    if quote in seen or _words(re.sub(r"^\s*\d+ ", "", evidence)) in seen:
+    if quote in seen:
         return None
-    return f'"{evidence}" is not on the screen, so this is not finished; do what is missing'
+    # Several lines may be quoted at once; then every one of them must be there.
+    parts = [re.sub(r"^\s*\d+ (?=[a-z]+ \")", "", p) for p in re.split(r",\s+|[;|\n]", evidence)]
+    if all(_words(p) in seen for p in parts if _words(p).strip()):
+        return None
+    hint = "" if acted else ' (if the TASK is only a question, set evidence to "question")'
+    return f'"{evidence}" is not on the screen, so this is not finished; do what is missing{hint}'
 
 
 def describe_element(e: UiElement) -> str:

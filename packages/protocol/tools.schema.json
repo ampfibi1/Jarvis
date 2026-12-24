@@ -428,6 +428,47 @@
       ],
       "title": "SwitchWindowArgs",
       "type": "object"
+    },
+    "type_into": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "element": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Element",
+          "type": "integer"
+        },
+        "replace": {
+          "default": false,
+          "title": "Replace",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "element"
+      ],
+      "title": "TypeIntoArgs",
+      "type": "object"
     }
   }
 }
