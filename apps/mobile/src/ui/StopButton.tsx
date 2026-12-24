@@ -1,7 +1,8 @@
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text } from 'react-native';
+import { Pressable, StyleSheet, Text } from 'react-native';
 
 import { describeError, emergencyStop } from '../services/session';
+import { notify } from './dialog';
 import { colors } from './theme';
 
 /** Always-visible red emergency stop. One tap, no confirmation. */
@@ -12,7 +13,7 @@ export function StopButton({ compact }: { compact?: boolean }) {
     try {
       await emergencyStop();
     } catch (e) {
-      Alert.alert('STOP could not be delivered', describeError(e));
+      notify('STOP could not be delivered', describeError(e));
     } finally {
       setBusy(false);
     }
@@ -38,9 +39,7 @@ const s = StyleSheet.create({
     borderRadius: 14,
     paddingVertical: 16,
     alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#ff8a8d',
   },
-  compact: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 10 },
+  compact: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999 },
   text: { color: '#fff', fontSize: 22, fontWeight: '800', letterSpacing: 2 },
 });

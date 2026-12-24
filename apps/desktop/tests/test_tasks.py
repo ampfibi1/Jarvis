@@ -6,7 +6,9 @@ still goes through validation, policy, approvals and the executor.
 
 from __future__ import annotations
 
+import asyncio
 import json
+import threading
 import time
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -286,7 +288,7 @@ def test_repeating_a_failed_action_stops_the_task(ai, provider, adapter) -> None
 
 
 def test_step_budget(ai, provider, adapter) -> None:
-    provider.decisions = [act("get_active_window", "{}", f"look {i}") for i in range(20)]
+    provider.decisions = [act("mouse_move", f'{{"x": {i}, "y": 1}}') for i in range(20)]
     submit(ai)
     s = wait_until(ai, task_state("failed"))
     assert "8-step limit" in s["active_task"]["message"]
@@ -542,3 +544,48 @@ def test_replay_buffer_redacts_approval_args(ai_state, ai, provider, adapter) ->
     assert "image_base64" not in json.dumps(buffered)
     # Responses to commands (e.g. the status payloads polled above) are not buffered.
     assert not any(e["type"] == "status" for e in ai_state.events)
+
+
+def test_waiting_for_an_approval_means_there_is_one(ai, ai_state, provider, monkeypatch) -> None:
+    tasks = ai_state.tasks
+    seen = []
+    update = tasks._update
+
+    def watch(task: Any, state: str | None = None, message: str | None = None) -> None:
+        if state == "awaiting_approval":
+            asyncio.get_running_loop().call_soon(
+                lambda: seen.append(len(tasks.approvals.pending()))
+            )
+        update(task, state, message)
+
+    monkeypatch.setattr(tasks, "_update", watch)
+    provider.decisions = [act("keyboard_press", '{"key": "enter"}', "Press Enter")]
+    submit(ai, "press enter")
+    wait_until(ai, task_state("awaiting_approval"))
+    assert seen == [1]
+
+
+@pytest.mark.parametrize("how", ["cancel", "stop"])
+def test_a_stop_just_before_the_approval_is_not_lost(
+    ai, ai_state, provider, adapter, monkeypatch, how
+) -> None:
+    tasks = ai_state.tasks
+    picture, go_on = threading.Event(), threading.Event()
+    context = tasks._approval_context
+
+    def slow(tool: str, args: dict[str, Any]) -> dict[str, Any]:
+        picture.set()
+        go_on.wait(5)
+        return context(tool, args)
+
+    monkeypatch.setattr(tasks, "_approval_context", slow)
+    provider.decisions = [act("keyboard_press", '{"key": "enter"}', "Press Enter")]
+    submit(ai, "press enter")
+    assert picture.wait(5)
+    if how == "cancel":
+        cmd(ai, "task.cancel", {"task_id": tasks.active.task_id})
+    else:
+        cmd(ai, "emergency_stop")
+    go_on.set()
+    wait_until(ai, task_state("cancelled"), timeout=2)
+    assert tasks.approvals.pending() == []

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jarvis-desktop"
-version = "0.6.0"
+version = "0.8.0"
 description = "JARVIS Windows desktop agent: voice-controlled, approval-gated PC automation"
 license = "MIT"
 requires-python = ">=3.13"
@@ -13,6 +13,7 @@ dependencies = [
     "uvicorn==0.57.0",
     "pydantic==2.14.4",
     "google-genai==3.9.0",
+    "httpx==0.29.0",  # OpenRouter
     "websockets==17.4",
     "segno==1.6.6",  # QR code for phone pairing (pure Python)
 ]
@@ -30,7 +31,6 @@ packaging = [
 ]
 dev = [
     "pytest==9.2.0",
-    "httpx==0.29.0",
     "jsonschema==4.26.0",
     "ruff==0.17.7",
     "mypy==2.4.1",
@@ -41,6 +41,8 @@ jarvis-desktop = "jarvis_desktop.main:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/jarvis_desktop"]
+# The browser app, built by `npm run build:web` in apps/mobile; not kept in Git.
+artifacts = ["src/jarvis_desktop/web/**"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -58,6 +60,10 @@ ignore = ["S101"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["S104", "S105", "S106", "S603"]
+# Words in many languages: look-alike letters are meant.
+"**/orchestration/words.py" = ["RUF001"]
+"**/orchestration/instant.py" = ["RUF001"]
+"tests/test_languages.py" = ["S104", "S105", "S106", "S603", "RUF001"]
 
 [tool.mypy]
 python_version = "3.13"

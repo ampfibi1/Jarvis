@@ -44,7 +44,8 @@
         "approval_requested",
         "approval_resolved",
         "control_changed",
-        "screenshot"
+        "screenshot",
+        "routines_changed"
       ],
       "title": "Type",
       "type": "string"

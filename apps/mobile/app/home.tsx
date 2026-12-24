@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 
 import { ApprovalCard } from '../src/features/approvals/ApprovalCard';
+import { RoutineRow } from '../src/features/routines/RoutineRow';
+import { SaveRoutine } from '../src/features/routines/SaveRoutine';
 import { useLiveScreen } from '../src/features/screen/useLiveScreen';
 import { canResume } from '../src/features/tasks/format';
 import { decideSubmission } from '../src/features/tasks/submit';
@@ -26,18 +28,32 @@ import {
   taskCommand,
 } from '../src/services/session';
 import { useAppState } from '../src/state/store';
-import { Button, ErrorText, Input, Tile, styles } from '../src/ui/components';
+import { Button, ErrorText, Input, styles } from '../src/ui/components';
+import { Glass } from '../src/ui/Glass';
+import { Icon } from '../src/ui/Icon';
 import { StatusHero } from '../src/ui/StatusHero';
 import { colors, radius, space } from '../src/ui/theme';
+import { GlassBall, Water } from '../src/ui/Water';
 
-const ORB: Record<TalkPhase, { label: string; color: string }> = {
-  off: { label: 'Tap to talk', color: colors.accent },
-  listening: { label: 'Listening…', color: colors.green },
-  hearing: { label: 'Hearing you…', color: colors.green },
-  thinking: { label: 'Understanding…', color: colors.amber },
-  working: { label: 'Working on it…', color: colors.amber },
-  approval: { label: 'Needs your OK', color: colors.amber },
-  speaking: { label: 'Speaking…', color: colors.accent },
+/** The water in the talk button tells what JARVIS is doing: how high, how fast, which colour. */
+const ORB: Record<TalkPhase, { label: string; color: string; fill: number; period: number }> = {
+  off: { label: 'Tap to talk', color: colors.accent, fill: 0.5, period: 5200 },
+  listening: { label: 'Listening…', color: colors.accent, fill: 0.54, period: 2600 },
+  hearing: { label: 'Hearing you…', color: colors.green, fill: 0.58, period: 1500 },
+  thinking: { label: 'Understanding…', color: colors.accent, fill: 0.62, period: 1300 },
+  working: { label: 'Working on it…', color: colors.accent, fill: 0.7, period: 1800 },
+  approval: { label: 'Needs your OK', color: colors.amber, fill: 0.7, period: 3600 },
+  speaking: { label: 'Speaking…', color: colors.green, fill: 0.62, period: 2200 },
+};
+
+const ORB_SIZE = 92;
+const STOP_SIZE = 64;
+const STOP_DEEP = '#6d0b18';
+
+const TASK_ENDED: Partial<Record<string, string>> = {
+  completed: 'Done.',
+  failed: 'That did not work.',
+  cancelled: 'Cancelled.',
 };
 
 /**
@@ -65,6 +81,12 @@ export default function HomeScreen() {
   const asking = running && current.state === 'needs_user_input';
   const paused = running && canResume(current.state);
   const step = running ? [...current.steps].reverse().find((s) => s.state === 'running') : undefined;
+
+  // Spoken commands get their answer through talk.reply.
+  const typedResult =
+    current && !running && !talk.reply && current.source === 'text'
+      ? current.message ?? TASK_ENDED[current.state]
+      : null;
 
   const onSendTyped = async () => {
     setError(null);
@@ -100,6 +122,8 @@ export default function HomeScreen() {
   };
 
   const orb = ORB[talk.phase];
+  // A typed task moves the water too.
+  const water = running && talk.phase === 'off' ? (approvals.length ? ORB.approval : ORB.working) : orb;
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -131,9 +155,10 @@ export default function HomeScreen() {
               <Text style={st.muted}>{online ? 'Loading your PC screen…' : 'PC screen appears here'}</Text>
             </View>
           )}
-          <View style={st.screenTag}>
-            <Text style={st.screenTagText}>🖐 Tap to control</Text>
-          </View>
+          <Glass style={st.screenTag}>
+            <Icon name="pointer" size={15} />
+            <Text style={st.screenTagText}>Tap to control</Text>
+          </Glass>
         </Pressable>
 
         {approvals.map((a) => (
@@ -148,13 +173,16 @@ export default function HomeScreen() {
             </Text>
           ) : null}
           {running ? (
-            <Text style={st.status} numberOfLines={asking ? 6 : 2}>
-              {asking
-                ? `❓ ${current.question ?? 'JARVIS needs an answer.'}`
-                : paused
-                  ? `⏸ ${current.message ?? 'Paused.'}`
-                  : `⏳ ${step?.description ?? 'Working on it…'}`}
-            </Text>
+            <View style={st.statusRow}>
+              <Icon name={asking ? 'question' : paused ? 'pause' : 'clock'} size={18} color={colors.amber} />
+              <Text style={st.status} numberOfLines={asking ? 6 : 2}>
+                {asking
+                  ? current.question ?? 'JARVIS needs an answer.'
+                  : paused
+                    ? current.message ?? 'Paused.'
+                    : step?.description ?? 'Working on it…'}
+              </Text>
+            </View>
           ) : null}
           {paused || asking ? (
             <View style={styles.row}>
@@ -177,14 +205,23 @@ export default function HomeScreen() {
               {talk.reply}
             </Text>
           ) : null}
-          {!talk.heard && !talk.reply && !running ? (
-            <Text style={st.muted}>
-              Tap the button and just talk, in English, বাংলা or Banglish. For example: "open Chrome
-              and search today's weather". JARVIS does it on your PC and tells you when it's done.
+          {typedResult ? (
+            <Text style={st.jarvis} numberOfLines={4}>
+              <Text style={st.who}>JARVIS  </Text>
+              {typedResult}
             </Text>
           ) : null}
+          {!talk.heard && !talk.reply && !running && !typedResult ? (
+            <Text style={st.muted}>
+              Tap the button and talk in your own language, for example "open Chrome and search
+              today's weather". JARVIS does it on your PC and answers in the same language.
+            </Text>
+          ) : null}
+          {current && !running ? <SaveRoutine key={current.task_id} task={current} /> : null}
           <ErrorText>{error ?? talk.error}</ErrorText>
         </View>
+
+        {running || stopped || !online ? null : <RoutineRow onError={setError} />}
 
         {typing ? (
           <View style={{ gap: space.sm }}>
@@ -195,26 +232,25 @@ export default function HomeScreen() {
               multiline
               autoFocus
               maxLength={MAX_INSTRUCTION_LEN}
+              // On a keyboard Enter sends and Shift+Enter starts a new line.
+              blurOnSubmit={Platform.OS === 'web'}
+              onSubmitEditing={() => {
+                if (Platform.OS === 'web' && online && !busy) void onSendTyped();
+              }}
             />
             <Button title="Send to PC" busy={busy} disabled={!text.trim() || !online} onPress={() => void onSendTyped()} />
           </View>
         ) : null}
-
-        <View style={styles.row}>
-          <Tile icon="🖥️" title="Remote control" onPress={() => router.push('/screen')} />
-          <Tile icon="🕘" title="History" onPress={() => router.push('/history')} />
-          <Tile icon="⚙️" title="Settings" onPress={() => router.push('/settings')} />
-        </View>
       </ScrollView>
 
-      <View style={st.bar}>
+      <Glass style={st.dock}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Type instead"
           onPress={() => setTyping((t) => !t)}
-          style={st.side}
+          style={({ pressed }) => [st.side, { opacity: pressed ? 0.6 : 1 }]}
         >
-          <Text style={st.sideIcon}>⌨️</Text>
+          <Icon name="keyboard" size={24} />
         </Pressable>
         <View style={{ alignItems: 'center', gap: 6 }}>
           <Pressable
@@ -224,12 +260,18 @@ export default function HomeScreen() {
             onPress={() => void (talk.active ? talk.end() : talk.start())}
             style={({ pressed }) => [
               st.orb,
-              { backgroundColor: orb.color, opacity: !online ? 0.4 : pressed ? 0.8 : 1 },
+              { opacity: !online ? 0.4 : pressed ? 0.8 : 1 },
             ]}
           >
-            <Text style={st.orbIcon}>{talk.active ? (talk.phase === 'speaking' ? '🔊' : '🎙️') : '🎙️'}</Text>
+            <Water color={water.color} fill={water.fill} period={water.period} level={talk.level} />
+            <GlassBall size={ORB_SIZE} />
+            <View style={{ zIndex: 1 }}>
+              <Icon name={talk.phase === 'speaking' ? 'sound' : 'mic'} size={32} color="#fff" />
+            </View>
           </Pressable>
-          <Text style={st.orbLabel}>{online ? orb.label : 'Connect to your PC first'}</Text>
+          <Text style={st.orbLabel} accessibilityLiveRegion="polite">
+            {online ? orb.label : 'Connect to your PC first'}
+          </Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -238,11 +280,19 @@ export default function HomeScreen() {
             void talk.end();
             void emergencyStop().catch((e) => setError(describeError(e)));
           }}
-          style={[st.side, { backgroundColor: colors.red, borderColor: colors.red }]}
+          style={({ pressed }) => [
+            st.side,
+            st.stop,
+            { transform: [{ scale: pressed ? 0.94 : 1 }] },
+          ]}
         >
-          <Text style={st.stopText}>STOP</Text>
+          <Water color={colors.red} deep={STOP_DEEP} fill={0.84} period={4600} light={0.4} />
+          <GlassBall size={STOP_SIZE} shade={STOP_DEEP} />
+          <View style={{ zIndex: 1 }}>
+            <Text style={st.stopText}>STOP</Text>
+          </View>
         </Pressable>
-      </View>
+      </Glass>
     </KeyboardAvoidingView>
   );
 }
@@ -258,14 +308,17 @@ const st = StyleSheet.create({
   placeholder: { aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center' },
   screenTag: {
     position: 'absolute',
-    right: 8,
-    bottom: 8,
-    backgroundColor: 'rgba(11,18,32,0.8)',
-    borderRadius: 10,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
+    right: 10,
+    bottom: 10,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderRadius: 16,
+    paddingHorizontal: 12,
+    minHeight: 32,
+    overflow: 'hidden',
   },
-  screenTagText: { color: colors.text, fontSize: 12, fontWeight: '600' },
+  screenTagText: { color: colors.text, fontSize: 14, fontWeight: '600' },
   chat: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
@@ -275,43 +328,53 @@ const st = StyleSheet.create({
     gap: space.sm,
     minHeight: 90,
   },
-  who: { color: colors.muted, fontWeight: '700', fontSize: 12 },
-  you: { color: colors.text, fontSize: 15 },
-  jarvis: { color: colors.text, fontSize: 16, fontWeight: '600' },
-  status: { color: colors.amber, fontSize: 14 },
-  muted: { color: colors.muted, fontSize: 14 },
-  bar: {
+  who: { color: colors.muted, fontWeight: '600', fontSize: 14 },
+  you: { color: colors.text, fontSize: 16, lineHeight: 22 },
+  jarvis: { color: colors.text, fontSize: 17, lineHeight: 24, fontWeight: '600' },
+  statusRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  status: { color: colors.amber, fontSize: 15, lineHeight: 20, flex: 1 },
+  muted: { color: colors.muted, fontSize: 15, lineHeight: 22 },
+  dock: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: space.xl,
-    paddingTop: space.md,
-    paddingBottom: space.lg,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-    backgroundColor: colors.card,
+    width: '92%',
+    maxWidth: 460,
+    alignSelf: 'center',
+    marginTop: space.sm,
+    marginBottom: space.lg,
+    paddingHorizontal: space.lg,
+    paddingVertical: space.md,
+    borderRadius: 36,
+    overflow: 'hidden',
   },
   side: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.cardHi,
   },
-  sideIcon: { fontSize: 24 },
-  stopText: { color: '#fff', fontWeight: '800', fontSize: 14, letterSpacing: 1 },
+  stop: {
+    width: STOP_SIZE,
+    height: STOP_SIZE,
+    borderRadius: STOP_SIZE / 2,
+    borderWidth: 0,
+    backgroundColor: STOP_DEEP,
+    overflow: 'hidden',
+  },
+  stopText: { color: '#fff', fontWeight: '800', fontSize: 14, letterSpacing: 0.5 },
   orb: {
-    width: 96,
-    height: 96,
-    borderRadius: 48,
+    width: ORB_SIZE,
+    height: ORB_SIZE,
+    borderRadius: ORB_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    borderWidth: 5,
-    borderColor: colors.accentSoft,
+    backgroundColor: 'rgba(4, 34, 44, 0.35)', // clear glass: what is behind shows
+    overflow: 'hidden',
   },
-  orbIcon: { fontSize: 38 },
-  orbLabel: { color: colors.muted, fontSize: 13 },
+  orbLabel: { color: colors.text, fontSize: 14 },
 });

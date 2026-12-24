@@ -4,13 +4,15 @@ import { Text, View } from 'react-native';
 import { MAX_ANSWER_LEN, type Task } from '../../protocol/types';
 import { answerTask, describeError, taskCommand } from '../../services/session';
 import { Button, Card, ErrorText, Input, Label, Muted, styles } from '../../ui/components';
+import { Icon } from '../../ui/Icon';
 import { colors } from '../../ui/theme';
+import { SaveRoutine } from '../routines/SaveRoutine';
 import { STEP_ICON, TASK_STATE_LABEL, canCancel, canPause, canResume } from './format';
 
 const STEP_COLOR: Record<string, string> = {
   succeeded: colors.green,
-  failed: colors.red,
-  rejected: colors.red,
+  failed: colors.redText,
+  rejected: colors.redText,
   running: colors.accent,
   awaiting_approval: colors.amber,
 };
@@ -96,22 +98,16 @@ export function TaskTimeline({ task }: { task: Task }) {
         />
       </View>
       <ErrorText>{error}</ErrorText>
+      <SaveRoutine key={task.task_id} task={task} />
 
       <Card>
         <Label>Steps</Label>
         {task.steps.length === 0 ? <Muted>No steps yet.</Muted> : null}
         {task.steps.map((s, i) => (
           <View key={s.step_id} style={[styles.row, { alignItems: 'flex-start' }]}>
-            <Text
-              style={{
-                width: 22,
-                fontSize: 16,
-                fontWeight: '700',
-                color: STEP_COLOR[s.state] ?? colors.muted,
-              }}
-            >
-              {STEP_ICON[s.state] ?? '…'}
-            </Text>
+            <View style={{ width: 24, paddingTop: 2 }}>
+              <Icon name={STEP_ICON[s.state] ?? 'clock'} size={18} color={STEP_COLOR[s.state] ?? colors.muted} />
+            </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.text}>
                 {i + 1}. {s.description}

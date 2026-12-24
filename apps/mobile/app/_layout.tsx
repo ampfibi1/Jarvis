@@ -1,13 +1,15 @@
 import { Stack, useRouter, useSegments } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
-import { AppState } from 'react-native';
+import { AppState, Platform, Pressable, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { setPairingStatus, usePairingStatus } from '../src/features/pairing/pairingState';
 import { reconnectNow, refreshTasks, restoreSession } from '../src/services/session';
 import { store } from '../src/state/store';
 import { StopButton } from '../src/ui/StopButton';
+import { IconButton } from '../src/ui/components';
+import { Icon } from '../src/ui/Icon';
 import { colors } from '../src/ui/theme';
 
 /** If the PC stops accepting this phone, leave whatever screen is open for pairing. */
@@ -21,6 +23,35 @@ function PairingGuard() {
   }, [status, onPair, segments.length, router]);
   return null;
 }
+
+/** After a reload in a browser there is no earlier screen, so Back must still lead home. */
+function WebBack() {
+  const router = useRouter();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Back"
+      onPress={() => (router.canGoBack() ? router.back() : router.replace('/home'))}
+      hitSlop={8}
+      style={{ paddingHorizontal: 16, paddingVertical: 6 }}
+    >
+      <Icon name="back" size={26} />
+    </Pressable>
+  );
+}
+
+/** The other two places, out of the way of the conversation. */
+function HomeActions() {
+  const router = useRouter();
+  return (
+    <View style={{ flexDirection: 'row', gap: 10, marginRight: Platform.OS === 'web' ? 16 : 0 }}>
+      <IconButton icon="history" title="History" size={40} onPress={() => router.push('/history')} />
+      <IconButton icon="settings" title="Settings" size={40} onPress={() => router.push('/settings')} />
+    </View>
+  );
+}
+
+const webBack = Platform.OS === 'web' ? { headerLeft: () => <WebBack /> } : {};
 
 export default function RootLayout() {
   useEffect(() => {
@@ -44,22 +75,28 @@ export default function RootLayout() {
       <PairingGuard />
       <Stack
         screenOptions={{
-          headerStyle: { backgroundColor: colors.card },
+          headerStyle: { backgroundColor: colors.bg },
+          headerShadowVisible: false,
+          headerTitleStyle: { fontWeight: '700' },
           headerTintColor: colors.text,
           contentStyle: { backgroundColor: colors.bg },
-          headerRight: () => <StopButton compact />,
+          headerRight: () => (
+            <View style={{ marginRight: Platform.OS === 'web' ? 12 : 0 }}>
+              <StopButton compact />
+            </View>
+          ),
         }}
       >
         <Stack.Screen name="index" options={{ headerShown: false }} />
         <Stack.Screen name="pair" options={{ title: 'Pair with your PC', headerRight: () => null }} />
         <Stack.Screen
           name="home"
-          options={{ title: 'JARVIS', headerBackVisible: false, headerRight: () => null }}
+          options={{ title: 'JARVIS', headerBackVisible: false, headerRight: () => <HomeActions /> }}
         />
-        <Stack.Screen name="task/[id]" options={{ title: 'Task' }} />
-        <Stack.Screen name="screen" options={{ title: 'PC screen' }} />
-        <Stack.Screen name="history" options={{ title: 'History' }} />
-        <Stack.Screen name="settings" options={{ title: 'Settings' }} />
+        <Stack.Screen name="task/[id]" options={{ title: 'Task', ...webBack }} />
+        <Stack.Screen name="screen" options={{ title: 'PC screen', ...webBack }} />
+        <Stack.Screen name="history" options={{ title: 'History', ...webBack }} />
+        <Stack.Screen name="settings" options={{ title: 'Settings', ...webBack }} />
       </Stack>
     </SafeAreaProvider>
   );

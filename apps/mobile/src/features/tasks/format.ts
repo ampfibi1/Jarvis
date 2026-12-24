@@ -1,13 +1,14 @@
 import type { StepState, TaskState } from '../../protocol/types';
+import type { IconName } from '../../ui/Icon';
 
-export const STEP_ICON: Record<StepState, string> = {
-  pending: '…',
-  awaiting_approval: '?',
-  running: '▶',
-  succeeded: '✓',
-  failed: '✗',
-  rejected: '✗',
-  skipped: '–',
+export const STEP_ICON: Record<StepState, IconName> = {
+  pending: 'clock',
+  awaiting_approval: 'question',
+  running: 'clock',
+  succeeded: 'check',
+  failed: 'close',
+  rejected: 'close',
+  skipped: 'pause',
 };
 
 export const TASK_STATE_LABEL: Record<TaskState, string> = {

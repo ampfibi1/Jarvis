@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from jarvis_desktop import __version__
 from jarvis_desktop.ai.provider import AgentProvider, ProviderError
+from jarvis_desktop.api.webapp import WebApp
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor, Origin
 from jarvis_desktop.orchestration.tasks import TaskManager, screenshot_payload
@@ -40,6 +41,8 @@ from jarvis_desktop.protocol.envelopes import (
     EventEnvelope,
     EventType,
     ManualInputPayload,
+    RoutineRefPayload,
+    RoutineSavePayload,
     ScreenCapturePayload,
     TaskAnswerPayload,
     TaskRefPayload,
@@ -453,6 +456,25 @@ async def _run_command(
     if t == "control.release":
         return state.event("control_changed", release_control(state, principal.name), rid, tid)
 
+    if t == "routine.run":
+        chosen = RoutineRefPayload.model_validate(cmd.payload)
+        if ex.control.owner == "human":
+            raise ToolError(ErrorCode.CONTROL_HELD_BY_HUMAN, "give control back to the AI first")
+        task = await tasks.run_routine(chosen.routine_id, principal.device_id, principal.name)
+        return state.event("task_created", {"task": task.to_dict()}, rid, task.task_id)
+    if t in ("routine.save", "routine.delete"):
+        if t == "routine.save":
+            save = RoutineSavePayload.model_validate(cmd.payload)
+            routine_id = tasks.save_routine(str(save.task_id), save.name)
+        else:
+            routine_id = RoutineRefPayload.model_validate(cmd.payload).routine_id
+            if not tasks.routines.delete(routine_id):
+                raise ToolError(ErrorCode.INVALID_ARGS, "there is no routine with this number")
+        ex.audit.write(t.replace(".", "_"), routine_id=routine_id, actor=principal.name)
+        changed: dict[str, Any] = {"routines": tasks.routines.public()}
+        state.publish("routines_changed", changed)
+        return state.event("routines_changed", changed, rid, tid)
+
     if t == "screen.capture":
         cap = ScreenCapturePayload.model_validate(cmd.payload)
         if not state.screen_shots.try_take():
@@ -519,9 +541,24 @@ def status_payload(state: AgentState) -> dict[str, Any]:
 
 PUBLIC_PATHS = ("/v1/healthz", "/v1/pair")
 LOCAL_ONLY_PATHS = ("/v1/pairing/start", "/v1/devices", "/v1/memories")
+WS_PROTOCOL = "jarvis.v1"
+WS_AUTH_PREFIX = "jarvis.auth."
 
 
-def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
+def ws_credential(headers: Any) -> tuple[str | None, str | None]:
+    """(Authorization value, sub-protocol to accept) of a WebSocket request.
+
+    A browser cannot set Authorization on a WebSocket, so it offers its credential
+    as a sub-protocol: a header too, which unlike a URL is not kept in histories.
+    """
+    offered = [p.strip() for p in headers.get("sec-websocket-protocol", "").split(",")]
+    if WS_PROTOCOL not in offered:
+        return headers.get("authorization"), None
+    credential = next((p for p in offered if p.startswith(WS_AUTH_PREFIX)), "")
+    return f"Bearer {credential.removeprefix(WS_AUTH_PREFIX)}", WS_PROTOCOL
+
+
+def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = None) -> FastAPI:
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI) -> Any:
         state.loop = asyncio.get_running_loop()
@@ -539,6 +576,7 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
         openapi_url="/openapi.json" if dev_mode else None,
     )
     app.state.agent = state
+    web = web or WebApp()
 
     @app.middleware("http")
     async def guard(
@@ -549,6 +587,8 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
             code, message, status = bad
             return _error(state, code, message, record=False, status=status)
         path = request.url.path
+        if web.handles(request.method, path):
+            return web.respond(path, request.headers["host"].lower())
         if path in PUBLIC_PATHS or (dev_mode and path in ("/docs", "/openapi.json")):
             return await call_next(request)
         principal = state.authenticate(request.headers.get("authorization"))
@@ -630,6 +670,10 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
     async def task_history(limit: int = 20) -> dict[str, Any]:
         return {"tasks": state.tasks.history(max(1, min(limit, 100)))}
 
+    @app.get("/v1/routines")
+    async def routines() -> dict[str, Any]:
+        return {"routines": state.tasks.routines.public()}
+
     @app.get("/v1/approvals")
     async def approvals() -> dict[str, Any]:
         return {"approvals": state.approvals.pending()}
@@ -708,7 +752,7 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
             return _error(state, ErrorCode.RATE_LIMITED, "too many transcriptions")
         provider = state.provider_factory()
         if provider is None:
-            return _error(state, ErrorCode.PLANNER_UNAVAILABLE, "Gemini is not configured")
+            return _error(state, ErrorCode.PLANNER_UNAVAILABLE, "no AI key is set up on the PC")
         try:
             result = await provider.transcribe(body, "audio/mp4" if mime == "audio/m4a" else mime)
         except ProviderError as e:
@@ -728,7 +772,8 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
     @app.websocket("/v1/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
         bad = state.check_transport(ws.headers)
-        principal = None if bad else state.authenticate(ws.headers.get("authorization"))
+        authorization, protocol = ws_credential(ws.headers)
+        principal = None if bad else state.authenticate(authorization)
         if principal is None:
             if not bad:
                 await asyncio.sleep(state.auth_failure_delay_s)
@@ -738,7 +783,7 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
         if state.hub.count_for(principal) >= MAX_CONNECTIONS_PER_PRINCIPAL:
             await ws.close(code=1008)
             return
-        await ws.accept()
+        await ws.accept(subprotocol=protocol)
         conn = Connection(ws, principal)
         try:
             hello = json.loads(await asyncio.wait_for(ws.receive_text(), HELLO_TIMEOUT_S))

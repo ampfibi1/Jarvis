@@ -3,6 +3,7 @@ import type {
   Approval,
   ControlOwner,
   ErrorPayload,
+  Routine,
   ScreenshotPayload,
   StatusPayload,
   Step,
@@ -23,6 +24,8 @@ export interface AppState {
   taskOrder: string[];
   /** Task the user most recently submitted / is following. */
   currentTaskId: string | null;
+  /** Saved on the PC, by name. */
+  routines: Routine[];
   /** Pending approvals by approval_id. */
   approvals: Record<string, Approval>;
   /** Final outcome of approvals we saw resolved. */
@@ -41,6 +44,7 @@ export const initialState: AppState = {
   tasks: {},
   taskOrder: [],
   currentTaskId: null,
+  routines: [],
   approvals: {},
   approvalOutcomes: {},
   screenshot: null,
@@ -52,6 +56,7 @@ export type Action =
   | { kind: 'connection'; state: ConnectionState }
   | { kind: 'event'; event: AgentEvent }
   | { kind: 'tasks_loaded'; tasks: Task[] }
+  | { kind: 'routines_loaded'; routines: Routine[] }
   | { kind: 'set_current_task'; taskId: string | null }
   | { kind: 'clear_error' }
   | { kind: 'reset' };
@@ -68,6 +73,8 @@ export function reducer(state: AppState, action: Action): AppState {
       for (const t of action.tasks) next = upsertTask(next, t, false);
       return { ...next, needsResync: false };
     }
+    case 'routines_loaded':
+      return { ...state, routines: action.routines };
     case 'set_current_task':
       return { ...state, currentTaskId: action.taskId };
     case 'clear_error':
@@ -122,6 +129,8 @@ export function applyEvent(state: AppState, ev: AgentEvent): AppState {
     }
     case 'control_changed':
       return { ...state, controlOwner: ev.payload.owner, controlBy: ev.payload.by ?? null };
+    case 'routines_changed':
+      return { ...state, routines: ev.payload.routines };
     case 'screenshot':
       return { ...state, screenshot: ev.payload };
     default:

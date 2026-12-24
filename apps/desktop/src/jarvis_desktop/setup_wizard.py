@@ -1,6 +1,6 @@
 """First-run setup for people who double-click jarvis-desktop.exe.
 
-Asks for the Gemini key (stored in Windows Credential Manager), finds this
+Asks for a free AI key (stored in Windows Credential Manager), finds this
 PC's Tailscale name and remembers it in <data dir>/settings.env, and offers to
 turn on Tailscale Serve. Everything is optional and can be re-run with
 ``jarvis-desktop setup``.
@@ -185,17 +185,27 @@ def _yes(answer: str) -> bool:
 
 def run_setup(settings: Settings, ask: Ask = input, *, force: bool = False) -> Settings:
     """Interactive setup. Returns settings re-read after any change."""
-    from jarvis_desktop.security.secrets import get_api_key, store_api_key
+    from jarvis_desktop.controller import KEY_NOT_USABLE
+    from jarvis_desktop.key_help import KEY_HELP
+    from jarvis_desktop.security.secrets import detect_service, get_api_keys, store_api_key
 
     print("\n=== JARVIS setup ===")
-    if force or not get_api_key():
+    if force or (settings.local_ai is None and not get_api_keys()):
         import getpass
 
-        print("Paste your Gemini API key from https://aistudio.google.com/app/apikey")
-        key = getpass.getpass("Gemini API key (hidden, Enter to skip): ").strip()
-        if key:
+        print("JARVIS needs a free AI key from one of these. You can add the other one later.")
+        for help_ in KEY_HELP.values():
+            print(f"\n{help_.title}: {help_.summary}")
+            for label, url in help_.links:
+                print(f"  {label}: {url}")
+            print(f"  {help_.note}")
+        key = getpass.getpass("\nPaste the key (hidden, Enter to skip): ").strip()
+        ai = detect_service(key)
+        if key and ai is None:
+            print(KEY_NOT_USABLE, file=sys.stderr)
+        elif key and ai:
             try:
-                store_api_key(key)
+                store_api_key(key, ai)
                 print("Key saved in Windows Credential Manager.")
             except Exception as e:  # keyring backend missing, etc.
                 print(f"Could not save the key ({type(e).__name__}).", file=sys.stderr)

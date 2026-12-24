@@ -1,4 +1,4 @@
-"""Provider interface for the model, so Gemini can be swapped or faked."""
+"""Provider interface for the model: Gemini, OpenRouter, several at once, or a fake."""
 
 from __future__ import annotations
 
@@ -17,7 +17,9 @@ class ProviderError(Exception):
 class AgentProvider(Protocol):
     name: str
 
-    async def decide(self, prompt: str, screenshot_jpeg: bytes | None) -> AgentDecision: ...
+    async def decide(
+        self, prompt: str, screenshot_jpeg: bytes | None, closeup_jpeg: bytes | None = None
+    ) -> AgentDecision: ...
 
     async def transcribe(self, audio: bytes, mime_type: str) -> Transcript: ...
 

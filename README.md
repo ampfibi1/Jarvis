@@ -4,7 +4,7 @@
 
 **Talk to your phone. Your Windows PC does the work.**
 
-Speak or type in English, Bangla or Banglish. JARVIS looks at your PC, presses the right buttons,
+Speak or type in your own language. JARVIS looks at your PC, presses the right buttons,
 checks that it worked, and asks you before anything risky.
 
 [**Download for Windows and Android**](https://github.com/ampfibi1/Jarvis/releases/latest) ·
@@ -26,13 +26,30 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 - **It proves its work.** AI models like to say "done" when nothing happened. JARVIS has to quote what is on
   the screen as proof, and the agent checks the quote. If it can't be confirmed, JARVIS tells you so.
 - **It follows the conversation.** *"Now subtract 8 from that"* and *"do it again"* just work.
+- **It speaks your language.** Talk or type in any language the AI knows, mixed ones like Banglish too. JARVIS
+  answers in the same one. "Stop" is understood in about 40 languages.
+- **Simple things are instant.** *"Open Notepad"* or *"volume up"* need no AI call and even work without an AI
+  key. Scrolling and opening the calculator or browser work like this in 67 languages; other languages use the AI.
+- **It stays out of your way.** After setup the PC shows only a small glass bar with flowing water. It grows
+  when JARVIS works, asks or finishes, and has a STOP button.
+
+  ![The water bar: resting, showing steps in English and Bangla, asking for an OK, done](docs/media/water-bar.gif)
+
 - **It remembers what you ask it to.** *"Remember that my editor is Notepad"* is stored only on your PC, and
   you can list or delete it any time.
 - **It fills in forms.** *"Save this contact: Rahim, 5550142"* types into the right boxes and reads them back.
-- **It learns your routines.** *"Remember that start my work day means open Outlook, then Excel"*, then just say
-  *"start my work day"*.
+- **It learns your routines.** When a task went well, say *"save this as my morning report"* or tap **Save as
+  routine**. Next time its name is enough: the steps run again without waiting for the AI, by button name, so a moved
+  window does not matter. If the screen looks different, the AI takes over.
+- **It reads whole pages.** Ask about a long page or document and it reads all of the text, not only the part you
+  see. For tiny print it takes a closer look.
 - **It opens your apps.** Anything in your Start menu, after you allow it once. Terminals are never offered.
-- **It keeps going when Google is busy.** If one Gemini model is overloaded, it switches to another.
+- **It runs on free AI.** Use a free Google Gemini key, a free [OpenRouter](https://openrouter.ai) key, or both. If one
+  model is busy, JARVIS switches to another. It never picks a paid OpenRouter model.
+- **Or on your own AI.** With [Ollama](https://ollama.com) or LM Studio and a strong graphics card, your screen never
+  leaves the PC. *(New and experimental.)*
+- **Other AI tools can use it.** Claude Code, Cursor and others can give JARVIS tasks through
+  [MCP](docs/SETUP.md#let-claude-code-cursor-and-others-use-jarvis). They can press STOP, but never approve anything.
 
 ## Things to try
 
@@ -45,6 +62,10 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 > "What does the error on my screen say?"
 >
 > "Remember that my project folder is called Thesis 2026"
+>
+> "Summarise this page for me"
+>
+> "Save what you just did as my morning report"
 
 ## You stay in control
 
@@ -54,19 +75,27 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 | **STOP always works** | A red button on the phone, one in the PC window, **Ctrl+Alt+Shift+S**, or just say *"stop"*. |
 | **No command line** | The AI can only use a fixed list of tools. It cannot run commands or scripts. |
 | **Private connection** | Phone and PC talk over your own [Tailscale](https://tailscale.com) network. No public port, no JARVIS server in between. |
-| **Your key stays home** | The Gemini key is kept in Windows Credential Manager, never on the phone. |
+| **Your keys stay home** | AI keys are kept in Windows Credential Manager, never on the phone. |
 
-**Good to know:** while a task runs, a picture and the text of your screen go to Google Gemini. On the free
-tier Google may use them to improve its products, so close private things first. Details:
+**Good to know:** while a task runs, a picture and the text of your screen go to the AI you
+chose: Google Gemini, or OpenRouter and the company behind the model. On free plans they may keep this and train on it,
+so close private things first. With an AI on your own PC, only your voice goes to Gemini, and only if you talk. Details:
 [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Get started
 
-You need a Windows 10/11 PC, an Android phone, a free [Gemini API key](https://aistudio.google.com) and a free
-Tailscale account.
+You need a Windows 10/11 PC, a phone or any device with a browser, a free Tailscale account and one free AI key:
 
-1. Run **JARVIS-Setup.exe** on the PC and paste your Gemini key.
-2. Install **JARVIS-Android.apk** on the phone.
+| | Good for | Free limit |
+|---|---|---|
+| [Google Gemini](https://aistudio.google.com/app/apikey) | Voice, in any language | Set by Google per model |
+| [OpenRouter](https://openrouter.ai/settings/keys) | A choice of free models with one key; voice is experimental | 50 requests a day, about 10 to 15 short tasks |
+| Your own: Ollama, LM Studio | Privacy; no key needed. Typing only, unless you add a Gemini key | None, but it needs a strong graphics card |
+
+
+1. Run **JARVIS-Setup.exe** on the PC, choose your AI and follow the steps on screen to get its key.
+2. Install **JARVIS-Android.apk** on an Android phone. On an iPhone, iPad, Mac, Linux or another PC there is
+   nothing to install except Tailscale: JARVIS opens in the browser.
 3. Scan the QR code. Tap once and talk.
 
 Step by step, with every screen explained: **[docs/INSTALL.md](docs/INSTALL.md)**. The files are not
@@ -83,7 +112,7 @@ jarvis-desktop task "open notepad and write a haiku about rain"
 ```mermaid
 flowchart LR
     P["Phone<br/>voice, approvals, STOP"] <-->|Tailscale| A["PC agent"]
-    A -->|"screen + task"| G["Gemini<br/>picks ONE next step"]
+    A -->|"screen + task"| G["Gemini, a free OpenRouter<br/>model or your own AI<br/>picks ONE next step"]
     G --> A
     A --> R{"Rules:<br/>allowed? risky?"}
     R -->|ok| W["Windows apps"]
@@ -91,7 +120,7 @@ flowchart LR
     W -->|"look again, prove it worked"| A
 ```
 
-**Gemini reasons, the agent executes, the phone supervises.** The model never touches the PC directly: each
+**The AI reasons, the agent executes, the phone supervises.** The model never touches the PC directly: each
 step is one structured request that the agent validates, checks against its rules, runs and logs.
 
 ## Project status
@@ -109,4 +138,5 @@ Bug reports, ideas and pull requests are welcome: start with [CONTRIBUTING.md](C
 [Architecture](docs/ARCHITECTURE.md) · [Security](docs/SECURITY.md) · [Protocol](docs/API_PROTOCOL.md) ·
 [Development](docs/DEVELOPMENT.md) · [Test report](docs/TEST_REPORT.md) · [Project log](HANDOFF.md)
 
-JARVIS is open source under the [MIT licence](LICENSE). If it is useful to you, a star helps others find it.
+JARVIS is open source under the [MIT licence](LICENSE). It contains work from other open-source projects:
+[credits](THIRD_PARTY_NOTICES.md). If it is useful to you, a star helps others find it.

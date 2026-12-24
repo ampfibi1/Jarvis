@@ -1,6 +1,6 @@
 import { AgentClient, AgentRequestError, toWsUrl } from './agentClient';
 import { authHeader, clearCredential, loadCredential, type DeviceCredential } from './credentials';
-import { HttpError, httpStop, listTasks } from './http';
+import { HttpError, httpStop, listRoutines, listTasks } from './http';
 import { fastestStop } from './stopRace';
 import { skewOffset } from '../protocol/envelope';
 import { setPairingNotice, setPairingStatus } from '../features/pairing/pairingState';
@@ -36,7 +36,7 @@ export function clockOffset(): number {
 }
 
 export const REMOVED_NOTICE =
-  'This phone is no longer paired with the PC (it was removed there, or JARVIS was reinstalled). Pair it again.';
+  'This device is no longer paired with the PC (it was removed there, or JARVIS was reinstalled). Pair it again.';
 
 /** The PC refused our credential: forget it and go back to pairing. */
 async function onCredentialRejected(): Promise<void> {
@@ -111,7 +111,10 @@ export function reconnectNow(): void {
 }
 
 function handleEvent(ev: AgentEvent): void {
-  if (ev.type === 'hello_ok') clockOffsetMs = skewOffset(Date.parse(ev.ts), Date.now());
+  if (ev.type === 'hello_ok') {
+    clockOffsetMs = skewOffset(Date.parse(ev.ts), Date.now());
+    void refreshRoutines();
+  }
   store.dispatch({ kind: 'event', event: ev });
   if (ev.type === 'resync_required') void refreshTasks();
 }
@@ -125,6 +128,17 @@ export async function refreshTasks(limit = 20): Promise<void> {
   } catch (e) {
     // Offline: the History screen shows what we have.
     if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
+  }
+}
+
+async function refreshRoutines(): Promise<void> {
+  const c = credential;
+  if (!c) return;
+  try {
+    const routines = await listRoutines({ baseUrl: c.baseUrl, authorization: authHeader(c) });
+    if (credential === c) store.dispatch({ kind: 'routines_loaded', routines });
+  } catch {
+    // Not worth an error: they load again with the next connection.
   }
 }
 
@@ -171,6 +185,12 @@ export const taskCommand = (
   taskId: string,
 ) => send(type, { task_id: taskId }, taskId);
 
+export const saveRoutine = (taskId: string, name: string) =>
+  send('routine.save', { task_id: taskId, name });
+export const runRoutine = (routineId: number) => send('routine.run', { routine_id: routineId });
+export const deleteRoutine = (routineId: number) =>
+  send('routine.delete', { routine_id: routineId });
+
 export const answerTask = (taskId: string, answer: string) =>
   send('task.answer', { task_id: taskId, answer }, taskId);
 
@@ -203,7 +223,7 @@ export function describeError(e: unknown): string {
       case 'AGENT_STOPPED':
         return 'JARVIS is stopped. Press "Resume JARVIS" to use it again.';
       case 'PLANNER_UNAVAILABLE':
-        return 'The AI planner is not configured on the PC (Gemini key missing?).';
+        return 'No AI key is set up on the PC. Open the JARVIS window there and add a free one.';
       case 'APPROVAL_MISMATCH':
         return 'This approval expired or no longer matches the step.';
       case 'CLOCK_SKEW':

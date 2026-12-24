@@ -34,6 +34,9 @@ SAFE_ARG_KEYS = frozenset(
         "elements",
         "replace",
         "memory_id",
+        "width",
+        "height",
+        "start",
     }
 )
 

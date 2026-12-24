@@ -3,10 +3,9 @@
     "name": "JARVIS",
     "slug": "jarvis-mobile",
     "scheme": "jarvis",
-    "version": "0.6.0",
+    "version": "0.8.0",
     "orientation": "portrait",
-    "backgroundColor": "#0b1220",
-    "newArchEnabled": true,
+    "backgroundColor": "#06131c",
     "android": {
       "package": "com.jarvis.mobile",
       "permissions": [
@@ -24,7 +23,7 @@
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#2f5be6"
+        "backgroundColor": "#0b2733"
       }
     },
     "ios": {
@@ -37,7 +36,7 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "JARVIS records your voice command while you hold the mic button and sends it to your own PC for transcription.",
+          "microphonePermission": "JARVIS records your voice while a conversation is on and sends it to your own PC for transcription.",
           "recordAudioAndroid": true,
           "enableBackgroundRecording": false,
           "enableBackgroundPlayback": false
@@ -51,12 +50,21 @@
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
         }
-      ]
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": false
     },
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark"
+    "userInterfaceStyle": "dark",
+    "web": {
+      "bundler": "metro",
+      "output": "single",
+      "favicon": "./assets/icon.png",
+      "name": "JARVIS",
+      "themeColor": "#06131c",
+      "backgroundColor": "#06131c"
+    }
   }
 }

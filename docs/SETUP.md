@@ -17,15 +17,15 @@ py -3.13 -m venv .venv
 .venv\Scripts\pip install -e ".[windows]"
 ```
 
-### Gemini API key (free tier)
+### AI key (free)
 
-1. Create a key at Google AI Studio (aistudio.google.com → Get API key).
+1. Create a key at Google AI Studio (aistudio.google.com → Get API key), or at OpenRouter (https://openrouter.ai/settings/keys; allow free models at https://openrouter.ai/settings/privacy). With both, Gemini is asked first and OpenRouter when it fails.
 2. Store it in Windows Credential Manager (it is never written to a file by JARVIS):
    ```powershell
    .venv\Scripts\jarvis-desktop set-api-key
-   .venv\Scripts\jarvis-desktop check-gemini      # verifies the key and the model ids
+   .venv\Scripts\jarvis-desktop check-ai          # verifies the keys and shows the models
    ```
-3. If `check-gemini` says a model is not found, set `GEMINI_TEXT_MODEL` / `GEMINI_TRANSCRIBE_MODEL` to a current Flash model id from the AI Studio model list.
+3. If `check-ai` says a Gemini model is not found, set `GEMINI_TEXT_MODEL` / `GEMINI_TRANSCRIBE_MODEL` to a current Flash model id from the AI Studio model list.
 
 Free-tier notes: requests per minute and per day are limited, so long tasks may pause on HTTP 429 (the agent retries and switches to the models in `GEMINI_FALLBACK_MODELS`, then fails the task honestly). On the free tier Google may use your prompts and screenshots to improve its products. Set `JARVIS_PLANNER_SEND_SCREENSHOT=false` to send only window titles (planning gets much weaker).
 
@@ -44,6 +44,36 @@ Try a task from a second terminal before involving the phone:
 .venv\Scripts\jarvis-desktop approvals          # pending approvals, if any
 .venv\Scripts\jarvis-desktop approve <approval_id>
 ```
+
+### Routines from the command line
+
+```powershell
+.venv\Scripts\jarvis-desktop tasks                                  # shows each task_id
+.venv\Scripts\jarvis-desktop save-routine <task_id> "morning report"
+.venv\Scripts\jarvis-desktop routines                               # list; also: routines run <n>, routines delete <n>
+```
+
+### An AI on this PC instead of a key
+
+Any program with an OpenAI-style address works (Ollama, LM Studio, llama.cpp, Jan). Choose it in the JARVIS window, or set `JARVIS_LOCAL_AI_URL` (for example `http://127.0.0.1:11434/v1`) and `JARVIS_LOCAL_AI_MODEL`. When it is set, the screen is sent only there; a Gemini or OpenRouter key is then used only to understand speech. **Tested against a stand-in server only, not yet with a real model.**
+
+### Let Claude Code, Cursor and others use JARVIS
+
+`jarvis-desktop mcp` offers JARVIS to programs that speak MCP (the Model Context Protocol). JARVIS itself must be running.
+
+Claude Code:
+
+```powershell
+claude mcp add jarvis -- "$env:LOCALAPPDATA\Programs\JARVIS\jarvis-desktop.exe" mcp
+```
+
+Cursor and most others, in their MCP settings (put your own user name in the path):
+
+```json
+{ "mcpServers": { "jarvis": { "command": "C:\\Users\\YOU\\AppData\\Local\\Programs\\JARVIS\\jarvis-desktop.exe", "args": ["mcp"] } } }
+```
+
+They can give JARVIS a task, follow it, answer its questions, cancel it, press STOP and list the routines. They cannot click or type directly, approve a step, or resume after a STOP: that stays with you, on the phone or with `jarvis-desktop approve`. What the program reads back (the results, for example text from your screen) goes to the AI behind that program.
 
 ### Optional: build an .exe and start at logon
 
@@ -96,7 +126,7 @@ Or with Android Studio and a USB phone: `npx expo run:android`.
 
 ## 5. Use it
 
-Hold the mic and speak in English, Bangla or Banglish ("open Edge and search weather in Dhaka", "notepad khulo ar likho ami bhalo achi"). Check the transcript, then **Send**. Watch steps on the task screen; approve or reject the cards that appear. **Screen** shows the PC; **Take control** pauses the AI and lets you tap, type and scroll yourself. **STOP** is on every screen.
+Hold the mic and speak in your own language ("open Edge and search weather in Dhaka", "notepad khulo ar likho ami bhalo achi"). Check the transcript, then **Send**. Watch steps on the task screen; approve or reject the cards that appear. **Screen** shows the PC; **Take control** pauses the AI and lets you tap, type and scroll yourself. **STOP** is on every screen.
 
 What needs your approval by default: every click the AI wants to make, Enter and Space, Ctrl+Enter / Ctrl+S / Alt+F4 / closing tabs, and opening any URL whose host is not on `JARVIS_AI_URL_ALLOWLIST`. Approval cards show the target window and a crop of where the click will land. If anything changes between your approval and the action (pause, takeover, a different window in front), the approval is thrown away and the AI has to ask again.
 

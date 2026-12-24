@@ -1,4 +1,11 @@
-import type { PairResponse, Task, TranscribeResponse, Language } from '../protocol/types';
+import {
+  LANGUAGE_RE,
+  type Language,
+  type PairResponse,
+  type Routine,
+  type Task,
+  type TranscribeResponse,
+} from '../protocol/types';
 import { MAX_AUDIO_BYTES } from '../protocol/types';
 
 export class HttpError extends Error {
@@ -108,6 +115,19 @@ export async function listTasks(opts: HttpClientOptions, limit = 20): Promise<Ta
   return extractTasks(await res.json());
 }
 
+/** GET /v1/routines. A PC older than 0.8 does not know them: then there are none. */
+export async function listRoutines(opts: HttpClientOptions): Promise<Routine[]> {
+  const f = opts.fetchImpl ?? fetch;
+  const res = await fetchWithTimeout(f, `${opts.baseUrl}/v1/routines`, {
+    method: 'GET',
+    headers: { Accept: 'application/json', Authorization: opts.authorization ?? '' },
+  });
+  if (res.status === 404) return [];
+  if (!res.ok) throw await toHttpError(res);
+  const body = (await res.json()) as { routines?: unknown };
+  return Array.isArray(body.routines) ? (body.routines as Routine[]) : [];
+}
+
 export function extractTasks(body: unknown): Task[] {
   if (Array.isArray(body)) return body as Task[];
   if (body && typeof body === 'object') {
@@ -178,7 +198,6 @@ export async function transcribe(
     );
   }
   const lang = body.language;
-  const language: Language =
-    lang === 'en' || lang === 'bn' || lang === 'banglish' || lang === 'mixed' ? lang : 'mixed';
+  const language: Language = typeof lang === 'string' && LANGUAGE_RE.test(lang) ? lang : 'mixed';
   return { text: typeof body.text === 'string' ? body.text : '', language };
 }

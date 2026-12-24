@@ -39,7 +39,10 @@
         "control.take",
         "control.release",
         "manual.input",
-        "screen.capture"
+        "screen.capture",
+        "routine.save",
+        "routine.run",
+        "routine.delete"
       ],
       "title": "Type",
       "type": "string"

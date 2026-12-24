@@ -10,6 +10,8 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { Glass } from './Glass';
+import { Icon, type IconName } from './Icon';
 import { colors, radius, space } from './theme';
 
 export function Card({ children, style }: { children: ReactNode; style?: ViewStyle }) {
@@ -17,6 +19,13 @@ export function Card({ children, style }: { children: ReactNode; style?: ViewSty
 }
 
 type Variant = 'primary' | 'secondary' | 'danger' | 'success';
+
+const LOOK: Record<Variant, { bg: string; ink: string }> = {
+  primary: { bg: colors.accent, ink: colors.onAccent },
+  secondary: { bg: colors.cardHi, ink: colors.text },
+  success: { bg: colors.green, ink: colors.onAccent },
+  danger: { bg: colors.red, ink: '#fff' },
+};
 
 export function Button({
   title,
@@ -33,14 +42,7 @@ export function Button({
   busy?: boolean;
   style?: ViewStyle;
 }) {
-  const bg =
-    variant === 'danger'
-      ? colors.red
-      : variant === 'success'
-        ? colors.green
-        : variant === 'secondary'
-          ? colors.cardHi
-          : colors.accent;
+  const { bg, ink } = LOOK[variant];
   return (
     <Pressable
       accessibilityRole="button"
@@ -54,7 +56,7 @@ export function Button({
         style,
       ]}
     >
-      {busy ? <ActivityIndicator color="#fff" /> : <Text style={styles.buttonText}>{title}</Text>}
+      {busy ? <ActivityIndicator color={ink} /> : <Text style={[styles.buttonText, { color: ink }]}>{title}</Text>}
     </Pressable>
   );
 }
@@ -69,17 +71,29 @@ export function Input(props: TextInputProps) {
   );
 }
 
-/** A square shortcut with an icon and a caption (home screen). */
-export function Tile({ icon, title, onPress }: { icon: string; title: string; onPress: () => void }) {
+/** A round glass button with only an icon; `title` is its name for screen readers. */
+export function IconButton({
+  icon,
+  title,
+  onPress,
+  size = 44,
+}: {
+  icon: IconName;
+  title: string;
+  onPress: () => void;
+  size?: number;
+}) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={title}
       onPress={onPress}
-      style={({ pressed }) => [styles.tile, { opacity: pressed ? 0.7 : 1 }]}
+      hitSlop={6}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
-      <Text style={styles.tileIcon}>{icon}</Text>
-      <Text style={styles.tileText}>{title}</Text>
+      <Glass interactive style={[styles.round, { width: size, height: size, borderRadius: size / 2 }]}>
+        <Icon name={icon} size={size * 0.46} />
+      </Glass>
     </Pressable>
   );
 }
@@ -103,13 +117,13 @@ export function ErrorText({ children }: { children: ReactNode }) {
 
 export const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
-  content: { padding: space.lg, gap: space.md },
+  content: { padding: space.lg, gap: space.md, width: '100%', maxWidth: 820, alignSelf: 'center' },
   card: {
     backgroundColor: colors.card,
     borderRadius: radius.lg,
     borderWidth: 1,
     borderColor: colors.border,
-    padding: space.md,
+    padding: space.lg,
     gap: space.sm,
   },
   button: {
@@ -118,9 +132,9 @@ export const styles = StyleSheet.create({
     paddingHorizontal: 16,
     alignItems: 'center',
     justifyContent: 'center',
-    minHeight: 46,
+    minHeight: 48,
   },
-  buttonText: { color: '#fff', fontWeight: '600', fontSize: 16 },
+  buttonText: { fontWeight: '600', fontSize: 16 },
   input: {
     backgroundColor: colors.bg,
     color: colors.text,
@@ -133,21 +147,10 @@ export const styles = StyleSheet.create({
     textAlignVertical: 'top',
   },
   label: { color: colors.text, fontWeight: '600', fontSize: 15 },
-  text: { color: colors.text, fontSize: 15 },
-  muted: { color: colors.muted, fontSize: 13 },
-  error: { color: colors.red, fontSize: 14 },
+  text: { color: colors.text, fontSize: 16, lineHeight: 22 },
+  muted: { color: colors.muted, fontSize: 14, lineHeight: 20 },
+  error: { color: colors.redText, fontSize: 14 },
   row: { flexDirection: 'row', gap: space.sm, alignItems: 'center' },
   h1: { color: colors.text, fontSize: 22, fontWeight: '700' },
-  tile: {
-    flex: 1,
-    backgroundColor: colors.card,
-    borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.border,
-    paddingVertical: space.md,
-    alignItems: 'center',
-    gap: 4,
-  },
-  tileIcon: { fontSize: 22 },
-  tileText: { color: colors.text, fontSize: 13, fontWeight: '600' },
+  round: { alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
 });

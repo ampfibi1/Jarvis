@@ -16,14 +16,14 @@ export function heroText(
   if (conn === 'online') {
     if (stopped) return { title: 'Stopped', detail: 'Nothing runs until you resume.', tone: 'bad' };
     if (working) return { title: 'Working…', detail: 'Doing your task on the PC.', tone: 'busy' };
-    return { title: 'Ready', detail: 'Hold the mic and say what to do.', tone: 'ok' };
+    return { title: 'Ready', detail: 'Tap the button and say what to do.', tone: 'ok' };
   }
   if (conn === 'connecting' || conn === 'reconnecting') {
     return { title: 'Connecting…', detail: 'Reaching your PC.', tone: 'warn' };
   }
   return {
     title: "Can't reach your PC",
-    detail: 'Check that Tailscale says Connected on this phone and JARVIS is open on the PC.',
+    detail: 'Check that Tailscale says Connected on this device and JARVIS is open on the PC.',
     tone: 'bad',
   };
 }
@@ -73,9 +73,10 @@ const st = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5 },
   pc: { color: colors.muted, fontSize: 13, flexShrink: 1 },
   pill: {
-    color: '#fff',
+    color: colors.onAccent,
     backgroundColor: colors.amber,
-    fontSize: 11,
+    fontWeight: '600',
+    fontSize: 13,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 8,
@@ -89,7 +90,8 @@ const st = StyleSheet.create({
     borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
-    paddingVertical: 8,
+    backgroundColor: colors.cardHi,
+    paddingVertical: 11,
     paddingHorizontal: 14,
   },
   retryText: { color: colors.text, fontWeight: '600' },

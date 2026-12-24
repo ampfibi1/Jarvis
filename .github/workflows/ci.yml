@@ -59,6 +59,8 @@ jobs:
         run: npm run typecheck
       - name: Tests
         run: npm test -- --ci
+      - name: Browser app builds
+        run: npm run build:web
 
   secrets:
     # Fails the build if a key, token or password pattern appears anywhere in

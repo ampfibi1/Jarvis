@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   Image,
   Pressable,
@@ -17,10 +17,13 @@ import {
 } from '../../services/session';
 import { useAppState } from '../../state/store';
 import { Button, Card, ErrorText, Input, Muted, styles } from '../../ui/components';
-import { colors } from '../../ui/theme';
+import { Glass } from '../../ui/Glass';
+import { Icon } from '../../ui/Icon';
+import { colors, radius } from '../../ui/theme';
 import { movePointer, screenCenter, screenToView, scrollNotches, viewToScreen } from './coords';
 import { CursorMarker, FullScreen } from './FullScreen';
 import { InputQueue } from './inputQueue';
+import { PICTURE_MOUSE, usePictureMouse } from './pictureMouse';
 import { Touchpad, type TouchpadHandlers } from './Touchpad';
 import { useLiveScreen } from './useLiveScreen';
 
@@ -31,7 +34,7 @@ type TapMode = 'click' | 'double' | 'right';
 const TAP_MODES: Array<{ mode: TapMode; label: string }> = [
   { mode: 'click', label: 'Click' },
   { mode: 'double', label: 'Double' },
-  { mode: 'right', label: 'Right-click' },
+  { mode: 'right', label: 'Right' },
 ];
 /** Keys and shortcuts the agent allows in manual control (see tools/keys.py, policy.py). */
 const KEYS: Array<{ key: string; label: string }> = [
@@ -153,9 +156,10 @@ export function ScreenPanel({
     }
   };
 
-  const onTap = (e: GestureResponderEvent) => {
+  const clickPicture = (viewX: number, viewY: number, right: boolean, repeat: boolean) => {
     if (!inControl || !shot) return;
-    const pt = viewToScreen(e.nativeEvent.locationX, e.nativeEvent.locationY, shot, layout);
+    // The second half of a double-click must land on the same spot as the first.
+    const pt = repeat && lastTap ? lastTap : viewToScreen(viewX, viewY, shot, layout);
     if (!pt) return;
     setLastTap(pt);
     placeCursor(pt);
@@ -164,12 +168,26 @@ export function ScreenPanel({
       args: {
         x: pt.x,
         y: pt.y,
-        button: tapMode === 'right' ? 'right' : 'left',
+        button: right || tapMode === 'right' ? 'right' : 'left',
         count: tapMode === 'double' ? 2 : 1,
       },
     });
     if (tapMode !== 'click') setTapMode('click'); // one-shot, like a long-press menu
   };
+  const onTap = (e: GestureResponderEvent) =>
+    clickPicture(e.nativeEvent.locationX, e.nativeEvent.locationY, false, false);
+
+  const picture = useRef<ComponentRef<typeof View>>(null);
+  usePictureMouse(picture, inControl && shot !== null, {
+    onClick: (x, y, button, repeat) => clickPicture(x, y, button === 'right', repeat),
+    onWheel: (x, y, dy) => {
+      const pt = shot ? viewToScreen(x, y, shot, layout) : null;
+      if (!pt) return;
+      const { notches, rest } = scrollNotches(scrollRest.current + dy);
+      scrollRest.current = rest;
+      if (notches !== 0) queue.push({ tool: 'mouse_scroll', args: { x: pt.x, y: pt.y, notches } });
+    },
+  });
 
   const onLayout = (e: LayoutChangeEvent) => {
     const { width, height } = e.nativeEvent.layout;
@@ -209,10 +227,10 @@ export function ScreenPanel({
 
       <View>
         <Pressable
-          onPress={onTap}
+          onPress={PICTURE_MOUSE ? undefined : onTap}
           disabled={!inControl}
           style={{
-            borderRadius: 8,
+            borderRadius: radius.md,
             overflow: 'hidden',
             borderWidth: 2,
             borderColor: inControl ? colors.amber : 'transparent',
@@ -220,6 +238,7 @@ export function ScreenPanel({
         >
           {/* locationX/Y are relative to this view (the Image fills it exactly). */}
           <View
+            ref={picture}
             onLayout={onLayout}
             pointerEvents="box-only"
             style={{ width: '100%', aspectRatio: aspect, backgroundColor: '#000' }}
@@ -244,17 +263,23 @@ export function ScreenPanel({
           accessibilityLabel="Full screen"
           onPress={() => setFull(true)}
           hitSlop={8}
-          style={({ pressed }) => ({
-            position: 'absolute',
-            right: 8,
-            top: 8,
-            paddingHorizontal: 10,
-            paddingVertical: 6,
-            borderRadius: 14,
-            backgroundColor: pressed ? colors.accent : 'rgba(15,23,42,0.8)',
-          })}
+          style={({ pressed }) => ({ position: 'absolute', right: 10, top: 10, opacity: pressed ? 0.6 : 1 })}
         >
-          <Text style={{ color: colors.text, fontWeight: '700', fontSize: 13 }}>⛶ Full screen</Text>
+          <Glass
+            interactive
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 6,
+              paddingHorizontal: 12,
+              minHeight: 36,
+              borderRadius: 18,
+              overflow: 'hidden',
+            }}
+          >
+            <Icon name="expand" size={16} />
+            <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>Full screen</Text>
+          </Glass>
         </Pressable>
       </View>
       <Muted>
@@ -281,7 +306,7 @@ export function ScreenPanel({
             <Text
               selectable={false}
               pointerEvents="none"
-              style={{ color: colors.muted, fontSize: 12, textAlign: 'center' }}
+              style={{ color: colors.muted, fontSize: 13, lineHeight: 20, textAlign: 'center' }}
             >
               {'Touchpad\nDrag to move · Tap to click\nTwo fingers: drag to scroll, tap to right-click'}
             </Text>
@@ -402,7 +427,7 @@ export function ScreenPanel({
         onClick={clickAtCursor}
       />
       {shot ? (
-        <Text style={{ color: colors.muted, fontSize: 11 }}>
+        <Text style={{ color: colors.muted, fontSize: 13 }}>
           Monitor {shot.monitor} · {shot.width}×{shot.height} · scale {shot.scale.toFixed(3)}
         </Text>
       ) : null}
@@ -423,7 +448,7 @@ function PadButton({ label, onPress, flex }: { label: string; onPress: () => voi
         borderRadius: 12,
         alignItems: 'center',
         justifyContent: 'center',
-        backgroundColor: pressed ? colors.accent : colors.card,
+        backgroundColor: pressed ? colors.accentSoft : colors.card,
         borderWidth: 1,
         borderColor: colors.border,
       })}

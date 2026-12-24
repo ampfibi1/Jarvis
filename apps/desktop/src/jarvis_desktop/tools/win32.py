@@ -294,6 +294,8 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         self._abort = abort
         self._com = ComWorker()
         self._uia = UiaReader(self._com)
+        # Called with the target before every mouse move (the water bar steps aside).
+        self.before_pointer: Callable[[int, int], None] | None = None
 
     # -- helpers ---------------------------------------------------------
     def _check_abort(self) -> None:
@@ -392,16 +394,22 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
             mime=f"image/{fmt}",
         )
 
-    def capture_region(self, left: int, top: int, width: int, height: int) -> Screenshot:
+    def capture_region(
+        self, left: int, top: int, width: int, height: int, enlarge: int = 1
+    ) -> Screenshot:
         import mss
         from PIL import Image
 
         with mss.mss() as sct:
             shot = sct.grab({"left": left, "top": top, "width": width, "height": height})
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+        if enlarge > 1:
+            size = (img.width * enlarge, img.height * enlarge)
+            img = img.resize(size, Image.Resampling.LANCZOS)
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=75)
-        return Screenshot(buf.getvalue(), img.width, img.height, left, top, 0, 1.0, "image/jpeg")
+        scale = float(enlarge)
+        return Screenshot(buf.getvalue(), img.width, img.height, left, top, 0, scale, "image/jpeg")
 
     def active_window(self) -> WindowInfo | None:
         hwnd = user32.GetForegroundWindow()
@@ -513,8 +521,18 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
             log.info("ui elements unavailable", extra={"fields": {"error": type(e).__name__}})
             return []
 
+    def window_text(self, hwnd: int, limit: int) -> str:
+        """All text of a window, or "" if the program does not tell."""
+        try:
+            return self._uia.text(hwnd, limit)
+        except Exception as e:
+            log.info("window text unavailable", extra={"fields": {"error": type(e).__name__}})
+            return ""
+
     def mouse_move(self, x: int, y: int) -> None:
         self._check_abort()
+        if self.before_pointer is not None:
+            self.before_pointer(x, y)
         if not user32.SetCursorPos(x, y):
             raise DesktopError("SetCursorPos failed")
 

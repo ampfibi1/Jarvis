@@ -36,14 +36,15 @@ const st = StyleSheet.create({
   dot: { width: 10, height: 10, borderRadius: 5 },
   text: { color: colors.text, fontSize: 14 },
   pill: {
-    fontSize: 12,
+    fontSize: 13,
     paddingHorizontal: 8,
     paddingVertical: 2,
     borderRadius: 8,
     overflow: 'hidden',
-    color: '#fff',
+    color: colors.onAccent,
+    fontWeight: '600',
   },
   ai: { backgroundColor: colors.accent },
   human: { backgroundColor: colors.amber },
-  stopped: { backgroundColor: colors.red },
+  stopped: { backgroundColor: colors.red, color: '#fff' },
 });

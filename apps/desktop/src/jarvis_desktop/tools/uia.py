@@ -16,6 +16,9 @@ from jarvis_desktop.tools.desktop import Rect, UiElement
 
 READ_TIMEOUT_S = 3.0
 MAX_TEXT = 160
+TEXT_TIMEOUT_S = 6.0
+MAX_DOCUMENTS = 40
+SHORT_TEXT = 200  # less than this is a search box rather than a document
 _CUIAUTOMATION = "{ff48dba4-60ef-4201-aa87-54103eef594e}"
 _TREE_DESCENDANTS = 4
 
@@ -41,6 +44,8 @@ ROLES: dict[int, str] = {
 
 _RECT, _TYPE, _NAME, _ENABLED, _AUTOMATION_ID = 30001, 30003, 30005, 30010, 30011
 _PASSWORD, _OFFSCREEN, _VALUE, _SELECTED, _TOGGLE = 30019, 30022, 30045, 30079, 30086
+_HAS_TEXT, _TEXT_PATTERN = 30040, 10014
+_EDIT, _DOCUMENT = 50004, 50030
 _PROPERTIES = (
     _RECT,
     _TYPE,
@@ -59,6 +64,12 @@ def _clean(value: Any) -> str:
     return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
 
 
+def _tidy(text: Any) -> str:
+    """One line per paragraph; pictures and other objects leave a U+FFFC behind."""
+    lines = (" ".join(line.replace("\ufffc", " ").split()) for line in str(text or "").splitlines())
+    return "\n".join(line for line in lines if line)
+
+
 class UiaReader:
     def __init__(self, worker: ComWorker) -> None:
         self._worker = worker
@@ -68,6 +79,49 @@ class UiaReader:
 
     def read(self, hwnd: int, limit: int) -> list[UiElement]:
         return self._worker.call(lambda: self._read(hwnd, limit), READ_TIMEOUT_S)
+
+    def text(self, hwnd: int, limit: int) -> str:
+        """The text of a window's document, also what is scrolled out of sight."""
+        return self._worker.call(lambda: self._text(hwnd, limit), TEXT_TIMEOUT_S)
+
+    def _text(self, hwnd: int, limit: int) -> str:
+        if self._automation is None:
+            self._connect()
+        automation = self._automation
+        import comtypes.gen.UIAutomationClient as client
+
+        readable = automation.CreateAndCondition(
+            automation.CreatePropertyCondition(_HAS_TEXT, True),
+            automation.CreatePropertyCondition(_PASSWORD, False),
+        )
+        root = automation.ElementFromHandle(hwnd)
+        best = ""
+        # A browser has the page and its address bar: the longest text is the page.
+        found = root.FindAll(_TREE_DESCENDANTS, readable)
+        for i in range(min(found.Length, MAX_DOCUMENTS)):
+            with contextlib.suppress(Exception):
+                pattern = found.GetElement(i).GetCurrentPattern(_TEXT_PATTERN)
+                pattern = pattern.QueryInterface(client.IUIAutomationTextPattern)
+                best = max(best, _tidy(pattern.DocumentRange.GetText(limit)), key=len)
+        # Plain text boxes have no document, but all of their text as a value.
+        boxes = automation.CreateAndCondition(
+            automation.CreateOrCondition(
+                automation.CreatePropertyCondition(_TYPE, _EDIT),
+                automation.CreatePropertyCondition(_TYPE, _DOCUMENT),
+            ),
+            automation.CreatePropertyCondition(_PASSWORD, False),
+        )
+        found = root.FindAll(_TREE_DESCENDANTS, boxes)
+        for i in range(min(found.Length, MAX_DOCUMENTS)):
+            with contextlib.suppress(Exception):
+                value = found.GetElement(i).GetCurrentPropertyValue(_VALUE)
+                best = max(best, _tidy(value), key=len)
+        if len(best) >= SHORT_TEXT:
+            return best[:limit]
+        # Programs without a document still name their labels.
+        labels = [e.value or e.name for e in self._read(hwnd, 400) if e.role != "button"]
+        listed = "\n".join(dict.fromkeys(t for t in labels if t and t != "(password, hidden)"))
+        return max(best, listed, key=len)[:limit]
 
     def _connect(self) -> None:
         # MTA: this thread has no message loop. Must be set before the import.

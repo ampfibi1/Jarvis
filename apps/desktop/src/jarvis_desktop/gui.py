@@ -2,12 +2,13 @@
 
 First run is a three-step setup:
 
-1. Add the Gemini API key.
+1. Choose a free AI and add its key.
 2. Connect (sets up Tailscale so the phone can reach this PC from anywhere).
 3. Pair a phone by scanning a QR code.
 
-After that the window is a small dashboard: status, STOP / Resume, paired
-phones (add or remove) and settings.
+After that only the water bar stays on the screen (island.py). Clicking it, or
+starting JARVIS again, opens this window as a small dashboard: status, STOP /
+Resume, paired phones (add or remove) and settings.
 
 The agent runs in a background thread of this process; the window talks to it
 through the loopback API (see controller.py). The GUI-free logic lives in
@@ -26,6 +27,7 @@ import time
 import tkinter as tk
 import webbrowser
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any
@@ -33,30 +35,35 @@ from typing import Any
 from jarvis_desktop import __version__
 from jarvis_desktop.config import ConfigError, Settings
 from jarvis_desktop.controller import Controller, Pairing, qr_matrix
+from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.logging_setup import configure_logging
 
 log = logging.getLogger("jarvis_desktop")
 
+LOCAL = "local"  # the page for the user's own AI, next to the key services
+OWN_AI = "An AI on this PC"
 RELEASES_URL = "https://github.com/ampfibi1/Jarvis/releases/latest"
-GEMINI_KEY_URL = "https://aistudio.google.com/app/apikey"
+TAILSCALE_URL = "https://tailscale.com/download"
 TAILSCALE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
 
-# Palette (Tailwind-like neutrals with one blue accent).
-BG = "#f1f5f9"
-CARD = "#ffffff"
-BORDER = "#e2e8f0"
-TEXT = "#0f172a"
-MUTED = "#64748b"
-ACCENT = "#2563eb"
-ACCENT_DARK = "#1d4ed8"
-HEADER = "#0f172a"
-GREEN = "#16a34a"
-AMBER = "#d97706"
-RED = "#dc2626"
-RED_DARK = "#b91c1c"
+# Deep water, the same colours as the phone app and the water bar.
+BG = "#06131c"
+CARD = "#0c202c"
+CARD_HI = "#143241"
+BORDER = "#24475a"
+TEXT = "#eef7fa"
+MUTED = "#a3bcc8"
+ACCENT = "#62d2e8"
+ACCENT_DARK = "#8fe2f2"  # under the mouse
+INK = "#04222c"  # words on the light colours
+GREEN = "#52dfa0"
+AMBER = "#f6bd55"
+RED = "#d9363e"
+RED_DARK = "#b92b33"
+RED_TEXT = "#ff9a9d"  # red words; the button red is too dark to read
 FONT = "Segoe UI"
 
-STEP_TITLES = ("Gemini key", "Connect", "Phone")
+STEP_TITLES = ("AI key", "Connect", "Phone")
 
 
 def _redirect_stdio(data_dir: Path) -> None:
@@ -82,7 +89,7 @@ def current_step(has_key: bool, connected: bool, has_phone: bool) -> int:
 
 def next_step(has_key: bool, connected: bool, has_phone: bool) -> str:
     return (
-        "Next: get a free Gemini key and paste it below.",
+        "Next: choose a free AI and add its key.",
         "Next: press Connect and follow the browser.",
         "Next: pair your phone by scanning the QR code.",
         "All set. Give JARVIS instructions from your phone.",
@@ -119,7 +126,6 @@ def _setup_style(root: tk.Tk) -> ttk.Style:
     style.theme_use("clam")
     style.configure(".", background=BG, foreground=TEXT, font=(FONT, 10))
     style.configure("Card.TFrame", background=CARD)
-    style.configure("Header.TFrame", background=HEADER)
     style.configure("TLabel", background=BG, foreground=TEXT)
     style.configure("Card.TLabel", background=CARD, foreground=TEXT)
     style.configure("Muted.TLabel", background=CARD, foreground=MUTED)
@@ -128,16 +134,42 @@ def _setup_style(root: tk.Tk) -> ttk.Style:
     style.configure("Link.TLabel", background=CARD, foreground=ACCENT, font=(FONT, 10, "underline"))
     style.configure("Code.TLabel", background=CARD, foreground=TEXT, font=("Consolas", 16, "bold"))
     style.configure(
-        "TEntry", fieldbackground="#f8fafc", bordercolor=BORDER, lightcolor=BORDER, padding=6
+        "TEntry",
+        fieldbackground=BG,
+        foreground=TEXT,
+        insertcolor=TEXT,
+        bordercolor=BORDER,
+        lightcolor=BORDER,
+        padding=6,
     )
-    for name, bg, active in (
-        ("Primary", ACCENT, ACCENT_DARK),
-        ("Danger", RED, RED_DARK),
+    style.configure(
+        "TCombobox",
+        fieldbackground=BG,
+        background=CARD_HI,
+        foreground=TEXT,
+        arrowcolor=TEXT,
+        bordercolor=BORDER,
+        lightcolor=BORDER,
+        darkcolor=BORDER,
+        padding=6,
+    )
+    style.map(
+        "TCombobox",
+        fieldbackground=[("readonly", BG), ("disabled", CARD)],
+        foreground=[("readonly", TEXT), ("disabled", MUTED)],
+        selectbackground=[("readonly", BG)],
+        selectforeground=[("readonly", TEXT)],
+    )
+    for part, colour in (("background", BG), ("foreground", TEXT), ("selectBackground", BORDER)):
+        root.option_add(f"*TCombobox*Listbox.{part}", colour)
+    for name, bg, ink, active in (
+        ("Primary", ACCENT, INK, ACCENT_DARK),
+        ("Danger", RED, "white", RED_DARK),
     ):
         style.configure(
             f"{name}.TButton",
             background=bg,
-            foreground="white",
+            foreground=ink,
             bordercolor=bg,
             lightcolor=bg,
             darkcolor=bg,
@@ -147,7 +179,7 @@ def _setup_style(root: tk.Tk) -> ttk.Style:
         )
         style.map(
             f"{name}.TButton",
-            background=[("disabled", "#94a3b8"), ("active", active)],
+            background=[("disabled", "#5b7a88"), ("active", active)],
             bordercolor=[("active", active)],
             lightcolor=[("active", active)],
             darkcolor=[("active", active)],
@@ -155,19 +187,33 @@ def _setup_style(root: tk.Tk) -> ttk.Style:
     style.configure("Big.Danger.TButton", font=(FONT, 16, "bold"), padding=(16, 14))
     style.configure(
         "TButton",
-        background="#f8fafc",
+        background=CARD_HI,
+        foreground=TEXT,
         bordercolor=BORDER,
-        lightcolor="#f8fafc",
+        lightcolor=CARD_HI,
         darkcolor=BORDER,
         focuscolor=BORDER,
         padding=(12, 6),
     )
-    style.map("TButton", background=[("active", "#e2e8f0")])
+    style.map("TButton", background=[("active", BORDER)], foreground=[("disabled", MUTED)])
+    style.configure(
+        "TCheckbutton",
+        background=CARD,
+        foreground=TEXT,
+        indicatorbackground=BG,
+        indicatorforeground=ACCENT,
+        focuscolor=CARD,
+    )
+    style.map(
+        "TCheckbutton",
+        background=[("active", CARD)],
+        indicatorbackground=[("active", CARD_HI)],
+    )
     return style
 
 
 class Card(ttk.Frame):
-    """A white panel with a thin border."""
+    """A panel with a thin border."""
 
     def __init__(self, parent: tk.Misc, **pack: Any) -> None:
         outer = tk.Frame(parent, bg=BORDER)
@@ -177,26 +223,83 @@ class Card(ttk.Frame):
 
 
 class QrPanel:
-    """QR code + one-time code + countdown, used by step 3 and 'Add a phone'."""
+    """How to pair, the QR code, the one-time code and a countdown.
 
-    SIZE = 240
+    Used by step 3 and 'Add another device'. Android phones use the app; every
+    other device opens JARVIS in its browser, with a different QR code.
+    """
+
+    SIZE = 205
 
     def __init__(self, parent: tk.Misc) -> None:
+        self.browser = False
+        self.pairing: Pairing | None = None
         self.frame = ttk.Frame(parent, style="Card.TFrame")
+        row = ttk.Frame(self.frame, style="Card.TFrame")
+        row.pack(anchor="w", pady=(0, 8))
+        self.kind_buttons = {
+            False: ttk.Button(row, text="Android phone", command=lambda: self.choose(False)),
+            True: ttk.Button(
+                row, text="iPhone, tablet or computer", command=lambda: self.choose(True)
+            ),
+        }
+        for button in self.kind_buttons.values():
+            button.pack(side="left", padx=(0, 8))
+        self.steps = ttk.Frame(self.frame, style="Card.TFrame")
+        self.steps.pack(anchor="w", fill="x")
         self.canvas = tk.Canvas(
             self.frame, width=self.SIZE, height=self.SIZE, bg="white", highlightthickness=0
         )
-        self.canvas.pack(pady=(4, 6))
-        self.code_lbl = ttk.Label(self.frame, text="", style="Code.TLabel")
-        self.code_lbl.pack()
-        self.info_lbl = ttk.Label(self.frame, text="", style="Muted.TLabel")
-        self.info_lbl.pack()
-        self.pairing: Pairing | None = None
+        self.canvas.pack(pady=(4, 2))
+        code = ttk.Frame(self.frame, style="Card.TFrame")
+        code.pack()
+        self.code_lbl = ttk.Label(code, text="", style="Code.TLabel")
+        self.code_lbl.pack(side="left")
+        self.info_lbl = ttk.Label(code, text="", style="Muted.TLabel")
+        self.info_lbl.pack(side="left", padx=(10, 0))
+        self.choose(False)
+
+    def choose(self, browser: bool) -> None:
+        self.browser = browser
+        for kind, button in self.kind_buttons.items():
+            button.config(style="Primary.TButton" if kind == browser else "TButton")
+        self.refresh()
+
+    def step_lines(self) -> tuple[tuple[str, str | None, str | None], ...]:
+        """(text, link text, link) for each step."""
+        if not self.browser:
+            return (
+                ("1. Install the JARVIS app.", "Download APK", RELEASES_URL),
+                ("2. Install Tailscale, same account as here.", "Play Store", TAILSCALE_PLAY_URL),
+                ("3. Open JARVIS and tap 'Scan QR code'.", None, None),
+            )
+        link = self.pairing.browser_link if self.pairing else None
+        address = link.split("/pair#")[0] if link else "the address shown here"
+        return (
+            ("1. Install Tailscale, same account as here.", "Get it", TAILSCALE_URL),
+            ("2. Scan this with the camera, or open this page there:", None, None),
+            (f"    {address}", None, None),
+        )
 
     def show(self, pairing: Pairing) -> None:
         self.pairing = pairing
-        self.draw(pairing.link or "")
+        self.refresh()
         self.tick()
+
+    def refresh(self) -> None:
+        for child in self.steps.winfo_children():
+            child.destroy()
+        for text, link_text, url in self.step_lines():
+            row = ttk.Frame(self.steps, style="Card.TFrame")
+            row.pack(anchor="w", fill="x", pady=1)
+            ttk.Label(row, text=text, style="Card.TLabel").pack(side="left")
+            if link_text and url:
+                link = ttk.Label(row, text=link_text, style="Link.TLabel", cursor="hand2")
+                link.pack(side="left", padx=(6, 0))
+                link.bind("<Button-1>", _open(url))
+        if self.pairing is not None:
+            p = self.pairing
+            self.draw((p.browser_link if self.browser else p.link) or "")
 
     def draw(self, text: str) -> None:
         self.canvas.delete("all")
@@ -256,7 +359,12 @@ class JarvisWindow:
         self._failure_shown = False
         # Does Tailscale Serve really forward to JARVIS? None until checked.
         self.remote_ok: bool | None = None
+        self._key_service: str | None = None  # whose instructions are open
+        self._key_busy = False
         self._remote_checked_at = 0.0
+
+        self.island: Any = None
+        self._hidden = False  # only the water bar is on the screen
 
         root.title("JARVIS")
         root.configure(bg=BG)
@@ -265,26 +373,25 @@ class JarvisWindow:
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         _setup_style(root)
         self._set_icon()
+        self._dark_title_bar()
 
-        header = tk.Frame(root, bg=HEADER)
+        header = tk.Frame(root, bg=BG)
         header.pack(fill="x")
-        inner = tk.Frame(header, bg=HEADER)
+        inner = tk.Frame(header, bg=BG)
         inner.pack(fill="x", padx=16, pady=12)
-        tk.Label(inner, text="JARVIS", bg=HEADER, fg="white", font=(FONT, 18, "bold")).pack(
-            side="left"
-        )
+        tk.Label(inner, text="JARVIS", bg=BG, fg=TEXT, font=(FONT, 18, "bold")).pack(side="left")
         tk.Label(
             inner,
             text=f"  PC assistant  v{__version__}",
-            bg=HEADER,
-            fg="#94a3b8",
+            bg=BG,
+            fg=MUTED,
             font=(FONT, 10),
         ).pack(side="left", pady=(6, 0))
         self.pill = tk.Label(
             inner,
             text="Starting",
-            bg="#334155",
-            fg="white",
+            bg=CARD_HI,
+            fg=TEXT,
             font=(FONT, 9, "bold"),
             padx=10,
             pady=3,
@@ -312,6 +419,17 @@ class JarvisWindow:
         except (tk.TclError, OSError):
             log.debug("window icon not available")
 
+    def _dark_title_bar(self) -> None:
+        if sys.platform != "win32":
+            return
+        import ctypes
+
+        self.root.update_idletasks()
+        on, use_dark = ctypes.c_int(1), 20  # DWMWA_USE_IMMERSIVE_DARK_MODE
+        ctypes.WinDLL("dwmapi").DwmSetWindowAttribute(
+            ctypes.c_void_p(int(self.root.wm_frame(), 16)), use_dark, ctypes.byref(on), 4
+        )
+
     def in_background(self, work: Callable[[], Any], done: Callable[[Any], None]) -> None:
         def runner() -> None:
             try:
@@ -336,13 +454,80 @@ class JarvisWindow:
 
     @property
     def step(self) -> int:
-        actual = current_step(self.c.has_api_key(), self.connected, bool(self.devices))
+        actual = current_step(self.c.has_ai(), self.connected, bool(self.devices))
         if self._editing_step is not None and self._editing_step <= actual:
             return self._editing_step
         return actual
 
+    # --- the water bar ---------------------------------------------------------------
+    @property
+    def set_up(self) -> bool:
+        """Setup was finished once, even if Tailscale is off right now."""
+        return self.c.has_ai() and self.c.public_url is not None and bool(self.devices)
+
+    def settle(self) -> None:
+        """Show the bar once setup is finished, and the window while it is not."""
+        if not self.devices_loaded:
+            return
+        if self.set_up and self.c.settings.island and self.island is None and self.start_island():
+            self.hide()
+        if self._hidden and self.island is None:
+            self.show()
+
+    def start_island(self) -> bool:
+        if sys.platform != "win32":
+            return False
+        from jarvis_desktop.island_window import IslandWindow
+
+        try:
+            self.island = IslandWindow(
+                self.root,
+                lambda: None if self.server_failed() else self.c.live_status(),
+                self.show,
+                self.stop,
+                place=self.c.settings.island_place,
+                on_place=self.c.set_island_place,
+                hello="JARVIS is ready · click to open",
+            )
+        except Exception:  # JARVIS works without it
+            log.exception("the water bar could not start")
+            return False
+        self.c.before_pointer(self.island.let_through)
+        return True
+
+    def stop_island(self) -> None:
+        if self.island is not None:
+            self.c.before_pointer(None)
+            self.island.close()
+            self.island = None
+
+    def toggle_island(self) -> None:
+        on = not self.c.settings.island
+        self.c.set_island(on)
+        if on:
+            self.start_island()
+        else:
+            self.stop_island()
+
+    def hide(self) -> None:
+        self._hidden = True
+        self.root.withdraw()
+
+    def show(self) -> None:
+        self._hidden = False
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def watch_show_requests(self, asked: Callable[[], bool]) -> None:
+        """Starting JARVIS a second time opens this window."""
+        if asked():
+            self.show()
+        self.root.after(400, lambda: self.watch_show_requests(asked))
+
     # --- rendering -----------------------------------------------------------------
     def render(self, force: bool = False) -> None:
+        self.settle()
         step = self.step
         view: tuple[Any, ...]
         if not self.devices_loaded or self.remote_ok is None:
@@ -369,14 +554,14 @@ class JarvisWindow:
         bar.pack(fill="x", padx=16, pady=(0, 12))
         for i, title in enumerate(STEP_TITLES):
             done = i < step
-            colour = GREEN if done else (ACCENT if i == step else "#cbd5e1")
+            colour = GREEN if done else (ACCENT if i == step else CARD_HI)
             cell = ttk.Frame(bar)
             cell.pack(side="left", expand=True, fill="x")
             dot = tk.Label(
                 cell,
                 text="✓" if done else str(i + 1),
                 bg=colour,
-                fg="white",
+                fg=MUTED if colour == CARD_HI else INK,
                 font=(FONT, 10, "bold"),
                 width=3,
                 pady=2,
@@ -390,6 +575,12 @@ class JarvisWindow:
             ).pack(pady=(4, 0))
 
     def render_setup(self, step: int) -> None:
+        if step == 0 and self._key_service == LOCAL:
+            self.render_own_ai()
+            return
+        if step == 0 and self._key_service is not None:
+            self.render_key_help(self._key_service)  # needs the whole window
+            return
         ttk.Label(
             self.body,
             text="Welcome! Three quick steps and you're done.",
@@ -405,44 +596,198 @@ class JarvisWindow:
 
     def go_to_step(self, step: int | None) -> None:
         self._editing_step = step
+        self._key_service = None
+        self.render(force=True)
+
+    def choose_service(self, service: str | None) -> None:
+        self._key_service = service
         self.render(force=True)
 
     def render_key_step(self) -> None:
+        """Step 1a: which free AI to use. Its instructions open after the choice."""
+        saved = self.c.saved_services()
         card = Card(self.body)
-        ttk.Label(card, text="Add your Gemini key", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(card, text="Choose your free AI", style="Title.TLabel").pack(anchor="w")
         ttk.Label(
             card,
-            text="JARVIS uses Google's Gemini AI to understand what you ask. "
-            "A key is free: sign in with Google, press 'Create API key', copy it, "
-            "and paste it here.",
+            text="Pick one, and the next page shows how. With two keys, one takes over when the "
+            "other is busy.",
             style="Muted.TLabel",
             wraplength=440,
             justify="left",
         ).pack(anchor="w", pady=(4, 10))
-        link = ttk.Label(
-            card, text="Get a free key (opens your browser)", style="Link.TLabel", cursor="hand2"
+        for service, help_ in KEY_HELP.items():
+            known = service in saved
+            self._ai_choice(
+                card,
+                help_.title,
+                help_.summary,
+                "✓ Saved" if known else "",
+                ("Change", "TButton") if known else ("Get a key", "Primary.TButton"),
+                partial(self.choose_service, service),
+                partial(self.remove_key, service) if known else None,
+            )
+        own = self.c.settings.local_ai
+        self._ai_choice(
+            card,
+            OWN_AI,
+            f"{own[1]}. Nothing from your screen leaves this PC."
+            if own
+            else "Ollama or LM Studio. Nothing from your screen leaves this PC, but it needs a "
+            "strong graphics card.",
+            "✓ In use" if own else "",
+            ("Change" if own else "Set up", "TButton"),
+            partial(self.choose_service, LOCAL),
+            partial(self.use_own_ai, None) if own else None,
         )
-        link.pack(anchor="w", pady=(0, 10))
-        link.bind("<Button-1>", _open(GEMINI_KEY_URL))
+        self.key_msg = ttk.Label(card, text="", style="Muted.TLabel", wraplength=440)
+        self.key_msg.pack(anchor="w")
+        if self.c.has_ai():
+            self._back_link(card, None, "Done")
+
+    def _ai_choice(
+        self,
+        card: Card,
+        title: str,
+        summary: str,
+        mark: str,
+        button: tuple[str, str],
+        choose: Callable[[], None],
+        remove: Callable[[], None] | None,
+    ) -> None:
+        """One AI: its name with the buttons beside it, and a line about it below."""
+        row = ttk.Frame(card, style="Card.TFrame")
+        row.pack(fill="x", pady=(8, 2))
+        ttk.Label(row, text=title, style="Card.TLabel", font=(FONT, 11, "bold")).pack(side="left")
+        ttk.Label(row, text=mark, style="Card.TLabel", foreground=GREEN).pack(
+            side="left", padx=(8, 0)
+        )
+        ttk.Button(row, text=button[0], style=button[1], command=choose).pack(side="right")
+        if remove is not None:
+            ttk.Button(row, text="Remove", command=remove).pack(side="right", padx=(0, 8))
+        ttk.Label(card, text=summary, style="Muted.TLabel", wraplength=440, justify="left").pack(
+            anchor="w"
+        )
+
+    def render_own_ai(self) -> None:
+        """Step 1c: pick a model of an AI program that runs on this PC."""
+        card = Card(self.body)
+        back = ttk.Label(card, text="Back: choose another AI", style="Link.TLabel", cursor="hand2")
+        back.pack(anchor="w", pady=(0, 8))
+        back.bind("<Button-1>", lambda _e: self.choose_service(None))
+        ttk.Label(card, text=OWN_AI, style="Title.TLabel").pack(anchor="w")
+        ttk.Label(
+            card,
+            text="1.  Install Ollama or LM Studio and download a model that sees pictures, "
+            "for example gemma3:12b or qwen2.5vl:7b.\n"
+            "2.  Set its context length to 16384 or more. With less it forgets half the question.\n"
+            "3.  Start it, then press Search.",
+            style="Card.TLabel",
+            wraplength=440,
+            justify="left",
+        ).pack(anchor="w", pady=(6, 8))
+        self.own_models: dict[str, tuple[str, str]] = {}
+        self.own_choice = ttk.Combobox(card, state="disabled", font=(FONT, 10))
+        self.own_choice.pack(fill="x", ipady=2)
+        row = ttk.Frame(card, style="Card.TFrame")
+        row.pack(fill="x", pady=(10, 0))
+        ttk.Button(row, text="Search", command=self.search_own_ai).pack(side="left")
+        self.key_btn = ttk.Button(
+            row,
+            text="Use this model",
+            style="Primary.TButton",
+            command=lambda: self.use_own_ai(self.own_models.get(self.own_choice.get())),
+        )
+        self.key_btn.state(["disabled"])
+        self.key_btn.pack(side="right")
+        self.key_msg = ttk.Label(card, text="", style="Muted.TLabel", wraplength=440)
+        self.key_msg.pack(anchor="w", pady=(8, 0))
+        ttk.Label(
+            card,
+            text="Your own AI cannot listen. To talk to JARVIS, add a Gemini key as well: it then "
+            "hears your voice and gets nothing else.",
+            style="Muted.TLabel",
+            wraplength=440,
+            justify="left",
+        ).pack(anchor="w", pady=(8, 0))
+        self.search_own_ai()
+
+    def search_own_ai(self) -> None:
+        self.key_msg.config(text="Looking for an AI program on this PC…", foreground=MUTED)
+
+        def done(r: Any) -> None:
+            if self._key_service != LOCAL:
+                return
+            found = [] if isinstance(r, Exception) else r
+            self.own_models = {
+                f"{model}  ({program})": (url, model)
+                for program, url, models in found
+                for model in models
+            }
+            names = list(self.own_models)
+            self.own_choice.config(values=names, state="readonly" if names else "disabled")
+            self.key_btn.state(["!disabled"] if names else ["disabled"])
+            if names:
+                self.own_choice.current(0)
+                self.key_msg.config(text=f"{len(names)} found.", foreground=MUTED)
+            else:
+                self.key_msg.config(
+                    text="Nothing found. Is the program running, with a model downloaded? "
+                    "In LM Studio, also start its server.",
+                    foreground=RED_TEXT,
+                )
+
+        self.in_background(self.c.find_local_ai, done)
+
+    def use_own_ai(self, choice: tuple[str, str] | None) -> None:
+        problem = self.c.set_local_ai(choice)
+        if problem:
+            self.key_msg.config(text=problem, foreground=RED_TEXT)
+        elif choice:
+            self.go_to_step(None)
+        else:
+            self.render(force=True)
+
+    def render_key_help(self, service: str) -> None:
+        """Step 1b: how to get this key, and where to paste it."""
+        help_ = KEY_HELP[service]
+        card = Card(self.body)
+        back = ttk.Label(card, text="Back: choose another AI", style="Link.TLabel", cursor="hand2")
+        back.pack(anchor="w", pady=(0, 8))
+        back.bind("<Button-1>", lambda _e: self.choose_service(None))
+        ttk.Label(card, text=f"Get a free {help_.title} key", style="Title.TLabel").pack(anchor="w")
+        steps = ttk.Frame(card, style="Card.TFrame")
+        steps.pack(fill="x", pady=(6, 8))
+        for n, text in enumerate(help_.steps, 1):
+            ttk.Label(steps, text=f"{n}.", style="Card.TLabel", font=(FONT, 10, "bold")).grid(
+                row=n, column=0, sticky="nw", padx=(0, 8), pady=2
+            )
+            ttk.Label(steps, text=text, style="Card.TLabel", wraplength=410, justify="left").grid(
+                row=n, column=1, sticky="w", pady=2
+            )
+        links = ttk.Frame(card, style="Card.TFrame")
+        links.pack(fill="x", pady=(0, 10))
+        for name, url in help_.links:
+            ttk.Button(links, text=name, command=_open(url)).pack(side="left", padx=(0, 8))
         self.key_entry = ttk.Entry(card, show="•", font=(FONT, 11))
         self.key_entry.pack(fill="x", ipady=2)
         self.key_entry.bind("<Return>", lambda _e: self.save_key())
         self.key_entry.focus_set()
         row = ttk.Frame(card, style="Card.TFrame")
         row.pack(fill="x", pady=(10, 0))
-        self.key_msg = ttk.Label(row, text="", style="Muted.TLabel", wraplength=280)
+        self.key_msg = ttk.Label(row, text="", style="Muted.TLabel", wraplength=300)
         self.key_msg.pack(side="left")
-        ttk.Button(row, text="Save key", style="Primary.TButton", command=self.save_key).pack(
-            side="right"
+        self.key_btn = ttk.Button(
+            row, text="Save key", style="Primary.TButton", command=self.save_key
         )
+        self.key_btn.pack(side="right")
         ttk.Label(
             card,
-            text="Stored safely in Windows Credential Manager. Never shown again or uploaded.",
+            text=f"{help_.note} The key itself stays in Windows Credential Manager on this PC.",
             style="Muted.TLabel",
             wraplength=440,
+            justify="left",
         ).pack(anchor="w", pady=(10, 0))
-        if self.c.has_api_key():
-            self._back_link(card, None, "Keep my current key")
 
     def render_connect_step(self) -> None:
         card = Card(self.body)
@@ -470,37 +815,23 @@ class JarvisWindow:
         if self.connected:
             self._back_link(card, None, "Cancel: keep the current connection")
         else:
-            self._back_link(card, 0, "Back: change Gemini key")
+            self._back_link(card, 0, "Back: change AI key")
         if not self.connect_busy and not self.connect_msg:
             self.detect_tailscale()
 
     def render_phone_step(self) -> None:
         card = Card(self.body)
-        ttk.Label(card, text="Pair your phone", style="Title.TLabel").pack(anchor="w")
-        steps = ttk.Frame(card, style="Card.TFrame")
-        steps.pack(anchor="w", fill="x", pady=(6, 8))
-        lines: tuple[tuple[str, str | None, str | None], ...] = (
-            ("1. On the phone, install the JARVIS app.", "Download APK", RELEASES_URL),
-            (
-                "2. Install Tailscale and sign in with the same account.",
-                "Play Store",
-                TAILSCALE_PLAY_URL,
-            ),
-            ("3. Open JARVIS on the phone and tap 'Scan QR code'.", None, None),
+        ttk.Label(card, text="Pair your phone or another device", style="Title.TLabel").pack(
+            anchor="w", pady=(0, 6)
         )
-        for text, link_text, url in lines:
-            r = ttk.Frame(steps, style="Card.TFrame")
-            r.pack(anchor="w", fill="x", pady=1)
-            ttk.Label(r, text=text, style="Card.TLabel").pack(side="left")
-            if link_text and url:
-                lk = ttk.Label(r, text=link_text, style="Link.TLabel", cursor="hand2")
-                lk.pack(side="left", padx=(6, 0))
-                lk.bind("<Button-1>", _open(url))
         self.qr = QrPanel(card)
-        self.qr.frame.pack(pady=(4, 0))
-        self.qr.info_lbl.config(text="")
-        ttk.Button(card, text="New code", command=self.pair).pack(pady=(8, 0))
-        self._back_link(card, 1, "Back: connection settings")
+        self.qr.frame.pack(fill="x")
+        row = ttk.Frame(card, style="Card.TFrame")
+        row.pack(fill="x", pady=(6, 0))
+        back = ttk.Label(row, text="Back: connection settings", style="Link.TLabel", cursor="hand2")
+        back.pack(side="left")
+        back.bind("<Button-1>", lambda _e: self.go_to_step(1))
+        ttk.Button(row, text="New code", command=self.pair).pack(side="right")
         self.pair()
 
     def render_dashboard(self) -> None:
@@ -531,7 +862,7 @@ class JarvisWindow:
             ttk.Button(
                 r, text="Remove", command=functools.partial(self.revoke, device_id, name)
             ).pack(side="right")
-        ttk.Button(phones, text="+ Add another phone", command=self.open_pair_window).pack(
+        ttk.Button(phones, text="+ Add another device", command=self.open_pair_window).pack(
             anchor="w", pady=(12, 0)
         )
 
@@ -545,18 +876,25 @@ class JarvisWindow:
         ).pack(anchor="w", pady=(4, 8))
         r = ttk.Frame(settings, style="Card.TFrame")
         r.pack(fill="x")
-        ttk.Button(r, text="Change Gemini key", command=lambda: self.go_to_step(0)).pack(
-            side="left"
-        )
+        ttk.Button(r, text="AI keys", command=lambda: self.go_to_step(0)).pack(side="left")
         ttk.Button(r, text="Reconnect", command=lambda: self.go_to_step(1)).pack(
             side="left", padx=(8, 0)
         )
+        ttk.Button(r, text="Quit JARVIS", command=self.quit).pack(side="right")
+        if sys.platform == "win32":
+            self.island_on = tk.BooleanVar(value=self.c.settings.island)
+            ttk.Checkbutton(
+                settings,
+                text="Show the water bar at the top of the screen",
+                variable=self.island_on,
+                command=self.toggle_island,
+            ).pack(anchor="w", pady=(10, 0))
 
     def update_dynamic(self) -> None:
         label, colour, sentence = status_view(self.status)
         if not self.status_loaded:
-            label, colour = "Starting", "#334155"
-        self.pill.config(text=label, bg=colour)
+            label, colour = "Starting", CARD_HI
+        self.pill.config(text=label, bg=colour, fg=INK if colour in (GREEN, AMBER) else "white")
         if self.view and self.view[0] == "dash":
             self.dash_title.config(text={"Ready": "Ready", "Working": "Working…"}.get(label, label))
             self.dash_text.config(text=sentence)
@@ -572,14 +910,36 @@ class JarvisWindow:
 
     # --- actions -----------------------------------------------------------------
     def save_key(self) -> None:
-        key = self.key_entry.get()
-        err = self.c.save_api_key(key)
-        if err:
-            self.key_msg.config(text=err, foreground=RED)
+        if self._key_busy:
             return
-        self.key_entry.delete(0, "end")
-        self._editing_step = None
+        key = self.key_entry.get()
+        self._key_busy = True
+        self.key_btn.state(["disabled"])
+        self.key_msg.config(text="Checking the key…", foreground=MUTED)
+        page = self._key_service
+
+        def done(r: Any) -> None:
+            self._key_busy = False
+            problem = "Something went wrong. Try again." if isinstance(r, Exception) else r
+            if page is None or self._key_service != page:  # the user went elsewhere
+                self.render(force=True)
+                return
+            if problem:
+                self.key_btn.state(["!disabled"])
+                self.key_msg.config(text=problem, foreground=RED_TEXT)
+                return
+            self.go_to_step(None)
+
+        self.in_background(lambda: self.c.save_api_key(key), done)
+
+    def remove_key(self, service: str) -> None:
+        name = KEY_HELP[service].title
+        if not messagebox.askyesno("JARVIS", f"Remove the {name} key from this PC?"):
+            return
+        problem = self.c.remove_api_key(service)
         self.render(force=True)
+        if problem:
+            self.key_msg.config(text=problem, foreground=RED_TEXT)
 
     def check_remote(self, force: bool = False) -> None:
         """Re-check Tailscale Serve (read-only) at start and every 30 s."""
@@ -686,18 +1046,13 @@ class JarvisWindow:
             self.pair_window.lift()
             return
         win = tk.Toplevel(self.root)
-        win.title("Add a phone")
+        win.title("Add a device")
         win.configure(bg=CARD)
         win.resizable(False, False)
         win.transient(self.root)
         frame = ttk.Frame(win, style="Card.TFrame", padding=20)
         frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Scan with the JARVIS phone app", style="Title.TLabel").pack()
-        ttk.Label(
-            frame,
-            text="The phone needs Tailscale signed in to the same account.",
-            style="Muted.TLabel",
-        ).pack(pady=(2, 8))
+        ttk.Label(frame, text="Add a device", style="Title.TLabel").pack(anchor="w", pady=(0, 8))
         self.pair_qr = QrPanel(frame)
         self.pair_qr.frame.pack()
 
@@ -770,7 +1125,21 @@ class JarvisWindow:
         self.devices = devices
         self.devices_loaded = True
 
+    def quit(self) -> None:
+        if messagebox.askyesno(
+            "JARVIS", "Quit JARVIS? Your phone can't use this PC until you start it again."
+        ):
+            self.shut_down()
+
+    def shut_down(self) -> None:
+        self.stop_island()
+        self.runtime.request_exit()
+        self.root.after(300, self.root.destroy)
+
     def on_close(self) -> None:
+        if self.island is not None:
+            self.hide()  # the bar stays, and opens this window again
+            return
         answer = messagebox.askyesnocancel(
             "JARVIS",
             "Keep JARVIS running in the background so your phone can use this PC?\n\n"
@@ -781,8 +1150,7 @@ class JarvisWindow:
         if answer:
             self.root.iconify()
             return
-        self.runtime.request_exit()
-        self.root.after(300, self.root.destroy)
+        self.shut_down()
 
 
 def _already_running(settings: Settings) -> bool:
@@ -796,18 +1164,41 @@ def _already_running(settings: Settings) -> bool:
         return False
 
 
-def _bring_existing_to_front() -> bool:  # pragma: no cover - Windows only
-    if sys.platform != "win32":
-        return False
-    import ctypes
+class ShowRequest:  # pragma: no cover - Windows only
+    """How a second start of JARVIS asks the running one to open its window."""
 
-    user32 = ctypes.windll.user32
-    hwnd = user32.FindWindowW(None, "JARVIS")
-    if not hwnd:
-        return False
-    user32.ShowWindow(hwnd, 9)  # SW_RESTORE
-    user32.SetForegroundWindow(hwnd)
-    return True
+    _k: Any
+    _event: Any
+
+    def __init__(self, port: int) -> None:
+        import ctypes
+        from ctypes import wintypes
+
+        if sys.platform != "win32":
+            raise OSError("Windows only")
+        self._k = ctypes.WinDLL("kernel32")
+        self._k.CreateEventW.argtypes = (
+            ctypes.c_void_p,
+            wintypes.BOOL,
+            wintypes.BOOL,
+            wintypes.LPCWSTR,
+        )
+        self._k.CreateEventW.restype = wintypes.HANDLE
+        self._k.SetEvent.argtypes = (wintypes.HANDLE,)
+        self._k.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        # Opens the same event if it exists. "Local": this Windows session only.
+        self._event = self._k.CreateEventW(None, False, False, f"Local\\JARVIS-show-{port}")
+
+    def send(self) -> None:
+        import ctypes
+
+        if sys.platform != "win32":
+            raise OSError("Windows only")
+        ctypes.WinDLL("user32").AllowSetForegroundWindow(-1)  # any process may come forward
+        self._k.SetEvent(self._event)
+
+    def asked(self) -> bool:
+        return bool(self._k.WaitForSingleObject(self._event, 0) == 0)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -823,7 +1214,9 @@ def main(argv: list[str] | None = None) -> int:
     _redirect_stdio(settings.data_dir)
     configure_logging(settings.log_level)
     if _already_running(settings):
-        if not _bring_existing_to_front():
+        if sys.platform == "win32":
+            ShowRequest(settings.port).send()
+        else:
             tk.Tk().withdraw()
             messagebox.showinfo("JARVIS", "JARVIS is already running (check the taskbar).")
         return 0
@@ -858,9 +1251,14 @@ def main(argv: list[str] | None = None) -> int:
     server.start()
 
     root = tk.Tk()
-    window = JarvisWindow(root, Controller(settings, runtime), runtime)
+    controller = Controller(settings, runtime)
+    window = JarvisWindow(root, controller, runtime)
     window.server_failed = lambda: bool(failures) or not server.is_alive()
-    if ns.minimized:
+    if sys.platform == "win32":
+        window.watch_show_requests(ShowRequest(settings.port).asked)
+        if settings.island and controller.has_ai() and controller.public_url:
+            window.hide()  # probably set up: settle() shows the window if it is not
+    if ns.minimized and not window._hidden:
         root.iconify()
     root.mainloop()
     runtime.request_exit()

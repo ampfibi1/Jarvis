@@ -1,6 +1,6 @@
-"""Gemini API key lookup: environment first, then the OS credential store.
+"""AI key lookup: environment first, then the OS credential store.
 
-On Windows, ``keyring`` stores the key in Windows Credential Manager. The key
+On Windows, ``keyring`` stores the keys in Windows Credential Manager. A key
 is never written to config files, logs, or sent to the phone.
 """
 
@@ -10,12 +10,35 @@ import os
 from collections.abc import Mapping
 
 SERVICE = "jarvis-desktop"
-KEY_NAME = "gemini_api_key"
+GEMINI = "gemini"
+OPENROUTER = "openrouter"
+# AI service -> (name shown to people, environment variable, name in the store)
+AI_SERVICES = {
+    GEMINI: ("Google Gemini", "GEMINI_API_KEY", "gemini_api_key"),
+    OPENROUTER: ("OpenRouter", "OPENROUTER_API_KEY", "openrouter_api_key"),
+}
 
 
-def get_api_key(env: Mapping[str, str] | None = None) -> str | None:
+def service_name(service: str) -> str:
+    return AI_SERVICES[service][0]
+
+
+def detect_service(key: str) -> str | None:
+    """Which AI service a pasted key belongs to; None if JARVIS cannot use it."""
+    key = key.strip()
+    if len(key) < 20 or any(c.isspace() for c in key):
+        return None
+    if key.startswith("sk-or-"):
+        return OPENROUTER
+    if key.startswith(("sk-", "sk_", "gsk_")):  # OpenAI, OpenCode, Anthropic, Groq, ...
+        return None
+    return GEMINI  # Google has changed its key format before, so do not insist on one
+
+
+def get_api_key(env: Mapping[str, str] | None = None, service: str = GEMINI) -> str | None:
     env = os.environ if env is None else env
-    value = (env.get("GEMINI_API_KEY") or "").strip()
+    _, variable, key_name = AI_SERVICES[service]
+    value = (env.get(variable) or "").strip()
     if value:
         return value
     try:
@@ -23,19 +46,25 @@ def get_api_key(env: Mapping[str, str] | None = None) -> str | None:
     except ImportError:
         return None
     try:
-        stored = keyring.get_password(SERVICE, KEY_NAME)
+        stored = keyring.get_password(SERVICE, key_name)
     except Exception:  # no backend available
         return None
     return stored.strip() if stored else None
 
 
-def store_api_key(value: str) -> None:
+def get_api_keys() -> dict[str, str]:
+    """Every saved AI key, by service."""
+    found = {s: get_api_key(service=s) for s in AI_SERVICES}
+    return {s: key for s, key in found.items() if key}
+
+
+def store_api_key(value: str, service: str = GEMINI) -> None:
     import keyring
 
-    keyring.set_password(SERVICE, KEY_NAME, value.strip())
+    keyring.set_password(SERVICE, AI_SERVICES[service][2], value.strip())
 
 
-def delete_api_key() -> None:
+def delete_api_key(service: str = GEMINI) -> None:
     import keyring
 
-    keyring.delete_password(SERVICE, KEY_NAME)
+    keyring.delete_password(SERVICE, AI_SERVICES[service][2])
