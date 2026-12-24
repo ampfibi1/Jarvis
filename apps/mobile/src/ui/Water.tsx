@@ -1,302 +1,133 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Animated, Easing, Image, Platform, StyleSheet, View } from 'react-native';
-import Svg, { Circle, Defs, Ellipse, LinearGradient, Path, RadialGradient, Stop } from 'react-native-svg';
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Platform, View, type Animated } from 'react-native';
+import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
 
 import { useReducedMotion } from './useAccessibility';
-import { litPath, mix, wavePath } from './wave';
+import { listenForShaking } from './water/shake';
+import type { Body, Rgb, WaterLook } from './water/sim';
+import { Stage } from './water/stage';
+import { Surface } from './water/Surface';
+import { waterPath } from './wave';
 
-/** Animations run on the UI thread, so a busy app never makes the water stutter. */
+/** Animations run on the UI thread, so a busy app never makes them stutter. */
 export const NATIVE = Platform.OS !== 'web';
 
-const DEEP = '#04222c';
-/** The net of light under water; repeats sideways (scripts/make_caustics.py). */
-const CAUSTICS = require('../../assets/caustics.png');
+const rgb = (r: number, g: number, b: number): Rgb => [r / 255, g / 255, b / 255];
+/** The colours of the water bar on the PC (island.py). */
+export const WATER = {
+  blue: { lit: rgb(143, 208, 238), deep: rgb(11, 63, 115) },
+  green: { lit: rgb(143, 240, 192), deep: rgb(10, 90, 60) },
+  amber: { lit: rgb(255, 213, 138), deep: rgb(122, 67, 0) },
+  red: { lit: rgb(255, 138, 146), deep: rgb(176, 12, 34) },
+} as const;
+
+/** Keeps words readable where a bright streak passes behind them. */
+export const ON_WATER = {
+  textShadowColor: 'rgba(30, 0, 6, 0.75)',
+  textShadowOffset: { width: 0, height: 1 },
+  textShadowRadius: 4,
+} as const;
 
 /**
- * Seen a little from above: the far edge with the lit surface in front of it, then the
- * near side, which gets darker with depth. They slide in opposite directions.
- */
-const LAYERS = [
-  { near: false, pace: 1.7, phase: 0.4, drop: 0, swell: 0.045, back: true },
-  { near: true, pace: 1, phase: 4, drop: 0.12, swell: 0.07, back: false },
-];
-
-/**
- * Flowing water that fills its parent up to `fill` (0..1). `level` lifts it with the
- * voice. The parent sets the shape and clips it. Still when motion is reduced.
+ * Water in place of a button's background. It has no fixed shape: it flows, sloshes when the
+ * phone or the window is shaken, parts under the mouse, and splashes over the edge of its
+ * parent, so the parent must not clip it. One still picture when motion is reduced.
  */
 export function Water({
-  color,
-  fill,
-  period = 2600,
+  colour,
+  pace = 0.7,
+  wild = 0.1,
+  dense = 0.9,
+  spill = 18,
   level,
-  deep = DEEP,
-  light = 1,
+  hits = 0,
+  always = false,
 }: {
-  color: string;
-  /** The colour far below the surface. */
-  deep?: string;
-  /** How clearly light plays in it; less behind words. */
-  light?: number;
-  fill: number;
-  /** Milliseconds for one swell to pass. */
-  period?: number;
+  colour: keyof typeof WATER;
+  /** How fast it flows. */
+  pace?: number;
+  /** 0 still .. 1 splashing. */
+  wild?: number;
+  /** 0 clear .. 1 dark enough to read words on. */
+  dense?: number;
+  /** Room around the parent for splashes and drops. */
+  spill?: number;
+  /** The voice, 0..1; lifts the water and makes it splash. */
   level?: Animated.Value;
+  /** Count it up and something falls in. */
+  hits?: number;
+  /** It is there on every page, as in the sidebar. */
+  always?: boolean;
 }) {
   const still = useReducedMotion();
   const [size, setSize] = useState({ w: 0, h: 0 });
-  const height = useRef(new Animated.Value(fill)).current;
+  const [plain, setPlain] = useState(false);
+  const onFail = useCallback(() => setPlain(true), []);
 
+  const look = useMemo<WaterLook>(() => ({ ...WATER[colour], pace, wild, dense }), [colour, pace, wild, dense]);
+  const width = size.w + 2 * spill;
+  const height = size.h + 2.5 * spill; // more room below, for falling drops
+  const body = useMemo<Body>(
+    // A little smaller than the parent: swells and folds reach over the edge.
+    () => [width / 2, spill + size.h / 2, (size.w / 2) * 0.98, (size.h / 2) * 0.9],
+    [width, size.w, size.h, spill],
+  );
+  const stage = useRef<Stage | null>(null);
+  stage.current ??= new Stage(look, body);
+  const water = stage.current;
+
+  useEffect(() => water.setLook(look, still), [water, look, still]);
+  useEffect(() => water.setBody(body), [water, body]);
   useEffect(() => {
-    Animated.timing(height, {
-      toValue: fill,
-      duration: still ? 0 : 500,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: NATIVE,
-    }).start();
-  }, [fill, height, still]);
+    if (hits > 0 && !still) water.hit(0.5, 1);
+  }, [water, hits, still]);
+  useEffect(() => {
+    if (!level || still) return;
+    const id = level.addListener(({ value }) => {
+      water.level = value;
+    });
+    return () => {
+      level.removeListener(id);
+      water.level = 0;
+    };
+  }, [water, level, still]);
+  useEffect(() => (still || plain ? undefined : listenForShaking()), [still, plain]);
 
-  // The whole surface leans to and fro, as water in a ball does when you carry it.
-  const lean = useLoop(period * 1.7, still, true);
-  const calm = useRef(new Animated.Value(0)).current;
-  const lift = Animated.add(height, Animated.multiply(still || !level ? calm : level, 0.3));
   return (
     <View
       pointerEvents="none"
-      style={StyleSheet.absoluteFill}
+      style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
       onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
     >
       {size.w > 0 ? (
-        <Animated.View
-          style={{
-            position: 'absolute',
-            left: -size.w * 0.25,
-            width: size.w * 1.5,
-            top: 0,
-            height: size.h * 1.3,
-            transform: [
-              { translateY: lift.interpolate({ inputRange: [0, 1.3], outputRange: [size.h, -size.h * 0.3] }) },
-              { rotate: lean.interpolate({ inputRange: [0, 1], outputRange: ['-3.5deg', '3.5deg'] }) },
-            ],
-          }}
-        >
-          {LAYERS.map((layer, i) => (
-            <Layer key={i} {...layer} color={color} deep={deep} width={size.w * 1.5} height={size.h} period={period} still={still} />
-          ))}
-          <Light width={size.w * 1.5} height={size.h} period={period * 3.1} opacity={0.26 * light} still={still} />
-          <Light width={size.w * 1.5} height={size.h} period={period * 4.3} opacity={0.2 * light} still={still} back />
-          {still || period > 3000
-            ? null
-            : BUBBLES.map((b, i) => <Bubble key={i} {...b} width={size.w} height={size.h} period={period} />)}
-        </Animated.View>
+        <View style={{ position: 'absolute', left: -spill, top: -spill, width, height }}>
+          {plain ? (
+            <Plain body={body} look={look} width={width} height={height} />
+          ) : (
+            <Surface stage={water} width={width} height={height} still={still} always={always} onFail={onFail} />
+          )}
+        </View>
       ) : null}
     </View>
   );
 }
 
-/** Runs 0 to 1 for ever; with `swing` it goes back the same way, slowing at the ends. */
-function useLoop(duration: number, still: boolean, swing = false): Animated.Value {
-  const value = useRef(new Animated.Value(swing ? 0.5 : 0)).current;
-  useEffect(() => {
-    if (still) return;
-    const go = (toValue: number) =>
-      Animated.timing(value, {
-        toValue,
-        duration,
-        easing: swing ? Easing.inOut(Easing.sin) : Easing.linear,
-        useNativeDriver: NATIVE,
-      });
-    value.setValue(0);
-    const loop = Animated.loop(swing ? Animated.sequence([go(1), go(0)]) : go(1));
-    loop.start();
-    return () => loop.stop();
-  }, [value, duration, still, swing]);
-  return value;
-}
+const css = (c: Rgb) => `rgb(${c.map((v) => Math.round(v * 255)).join(', ')})`;
 
-/** Light that plays in the water. Two of them slide against each other. */
-function Light({
-  width,
-  height,
-  period,
-  opacity,
-  still,
-  back = false,
-}: {
-  width: number;
-  height: number;
-  period: number;
-  opacity: number;
-  still: boolean;
-  back?: boolean;
-}) {
-  const slide = useLoop(period, still);
-  const tile = Math.max(width, height * 1.6);
+/** The same shape in flat colours, for devices that cannot draw the real one. */
+function Plain({ body, look, width, height }: { body: Body; look: WaterLook; width: number; height: number }) {
+  // Gradient names are shared by the whole page in browsers, so each needs its own.
+  const id = `w${useId().replace(/[^A-Za-z0-9]/g, '')}`;
   return (
-    <Animated.View
-      style={{
-        position: 'absolute',
-        top: height * 0.17,
-        left: 0,
-        flexDirection: 'row',
-        opacity,
-        transform: [
-          { translateX: slide.interpolate({ inputRange: [0, 1], outputRange: back ? [-tile, 0] : [0, -tile] }) },
-        ],
-      }}
-    >
-      {[0, 1].map((i) => (
-        <Image key={i} source={CAUSTICS} style={{ width: tile, height: height * 0.9 }} resizeMode="stretch" />
-      ))}
-    </Animated.View>
-  );
-}
-
-const BUBBLES = [
-  { at: 0.3, size: 4, pace: 1.1 },
-  { at: 0.62, size: 3, pace: 0.8 },
-  { at: 0.76, size: 5, pace: 1.5 },
-];
-
-function Bubble({
-  at,
-  size,
-  pace,
-  width,
-  height,
-  period,
-}: (typeof BUBBLES)[number] & { width: number; height: number; period: number }) {
-  const rise = useLoop(period * pace, false);
-  return (
-    <Animated.View
-      style={{
-        position: 'absolute',
-        left: width * (0.25 + at),
-        top: 0,
-        width: size,
-        height: size,
-        borderRadius: size / 2,
-        borderWidth: 1,
-        borderColor: 'rgba(255, 255, 255, 0.7)',
-        opacity: rise.interpolate({ inputRange: [0, 0.15, 0.85, 1], outputRange: [0, 1, 1, 0] }),
-        transform: [
-          { translateY: rise.interpolate({ inputRange: [0, 1], outputRange: [height * 0.75, height * 0.24] }) },
-          { translateX: rise.interpolate({ inputRange: [0, 0.3, 0.7, 1], outputRange: [0, 3, -2, 1] }) },
-        ],
-      }}
-    />
-  );
-}
-
-function Layer({
-  near,
-  pace,
-  phase,
-  drop,
-  swell,
-  back,
-  color,
-  deep,
-  width,
-  height,
-  period,
-  still,
-}: (typeof LAYERS)[number] & { color: string; deep: string; width: number; height: number; period: number; still: boolean }) {
-  const slide = useLoop(period * pace, still);
-
-  // Wider than the shape, or the swell would look like a sawtooth in a small one.
-  const length = Math.max(width * 1.05, 90);
-  const tall = height * 1.3;
-  const id = useSvgId();
-  const { body, lit } = useMemo(
-    () => ({
-      body: wavePath(length, tall, height * swell, phase),
-      lit: litPath(length, height * swell, phase),
-    }),
-    [length, tall, height, swell, phase],
-  );
-  return (
-    <Animated.View
-      style={{
-        position: 'absolute',
-        top: height * drop,
-        left: 0,
-        transform: [
-          { translateX: slide.interpolate({ inputRange: [0, 1], outputRange: back ? [-length, 0] : [0, -length] }) },
-        ],
-      }}
-    >
-      <Svg width={length * 2} height={tall}>
-        <Defs>
-          {near ? (
-            <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={mix(color, '#ffffff', 0.2)} stopOpacity={0.85} />
-              <Stop offset="0.14" stopColor={mix(color, deep, 0.3)} stopOpacity={0.86} />
-              <Stop offset="0.36" stopColor={mix(color, deep, 0.78)} stopOpacity={0.92} />
-              <Stop offset="1" stopColor={deep} stopOpacity={0.95} />
-            </LinearGradient>
-          ) : (
-            <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-              <Stop offset="0" stopColor={mix(color, deep, 0.45)} stopOpacity={0.6} />
-              <Stop offset="0.2" stopColor={mix(color, '#ffffff', 0.35)} stopOpacity={0.8} />
-            </LinearGradient>
-          )}
-        </Defs>
-        <Path d={body} fill={`url(#${id})`} stroke="#ffffff" strokeOpacity={near ? 0.35 : 0.25} strokeWidth={1} />
-        {near ? (
-          <Path d={lit} fill="none" stroke="#ffffff" strokeOpacity={0.85} strokeWidth={1.8} strokeLinecap="round" />
-        ) : null}
-      </Svg>
-    </Animated.View>
-  );
-}
-
-/** Gradient names are shared by the whole page in browsers, so each needs its own. */
-function useSvgId(): string {
-  return `w${useId().replace(/[^A-Za-z0-9]/g, '')}`;
-}
-
-/**
- * The clear ball around the water, `size` wide: a gloss at the top left, a bright rim,
- * a darker edge where thick glass bends the light, and shade behind the icon.
- */
-export function GlassBall({ size, shade = DEEP }: { size: number; shade?: string }) {
-  const id = useSvgId();
-  const r = size / 2;
-  return (
-    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      <Svg width={size} height={size}>
-        <Defs>
-          <RadialGradient id={`${id}e`} cx="0.5" cy="0.5" r="0.5">
-            <Stop offset="0.7" stopColor={shade} stopOpacity={0} />
-            <Stop offset="1" stopColor={shade} stopOpacity={0.6} />
-          </RadialGradient>
-          <RadialGradient id={`${id}i`} cx="0.5" cy="0.5" r="0.34">
-            <Stop offset="0.35" stopColor={shade} stopOpacity={0.55} />
-            <Stop offset="1" stopColor={shade} stopOpacity={0} />
-          </RadialGradient>
-          <RadialGradient id={`${id}g`} cx="0.5" cy="0.5" r="0.5">
-            <Stop offset="0" stopColor="#ffffff" stopOpacity={0.85} />
-            <Stop offset="1" stopColor="#ffffff" stopOpacity={0} />
-          </RadialGradient>
-          <LinearGradient id={`${id}r`} x1="0.1" y1="0" x2="0.9" y2="1">
-            <Stop offset="0" stopColor="#ffffff" stopOpacity={0.95} />
-            <Stop offset="0.5" stopColor="#ffffff" stopOpacity={0.25} />
-            <Stop offset="1" stopColor="#ffffff" stopOpacity={0.65} />
-          </LinearGradient>
-        </Defs>
-        <Circle cx={r} cy={r} r={r} fill={`url(#${id}e)`} />
-        <Circle cx={r} cy={r} r={r} fill={`url(#${id}i)`} />
-        <Ellipse
-          cx={r * 0.66}
-          cy={r * 0.36}
-          rx={r * 0.4}
-          ry={r * 0.17}
-          fill={`url(#${id}g)`}
-          transform={`rotate(-28 ${r * 0.66} ${r * 0.36})`}
-        />
-        <Circle cx={r} cy={r} r={r - 0.75} fill="none" stroke={`url(#${id}r)`} strokeWidth={1.5} />
-      </Svg>
-    </View>
+    <Svg width={width} height={height}>
+      <Defs>
+        <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={css(look.lit)} />
+          <Stop offset="0.35" stopColor={css(look.deep)} />
+          <Stop offset="1" stopColor={css(look.deep)} />
+        </LinearGradient>
+      </Defs>
+      <Path d={waterPath(body)} fill={`url(#${id})`} stroke={css(look.lit)} strokeOpacity={0.8} strokeWidth={1} />
+    </Svg>
   );
 }

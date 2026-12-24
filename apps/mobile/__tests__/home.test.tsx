@@ -11,7 +11,7 @@ const mockSave = jest.fn((_id: string, _name: string) => Promise.resolve());
 const mockRun = jest.fn((_id: number) => Promise.resolve());
 const mockTask = jest.fn((_type: string, _id: string) => Promise.resolve());
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/home' }));
 jest.mock('../src/features/screen/useLiveScreen', () => ({ useLiveScreen: () => undefined }));
 jest.mock('../src/features/voice/useConversation', () => ({
   useConversation: () => ({ phase: 'off', heard: null, reply: null, error: null, active: false, level: undefined }),
@@ -36,7 +36,7 @@ const textOf = (n: TestInstance | string): string =>
   typeof n === 'string' ? n : n.children.map(textOf).join('');
 const screen = () => textOf(root.container);
 const press = (title: string) => {
-  const hit = all((i) => typeof i.props.onClick === 'function' && textOf(i).trim() === title);
+  const hit = all((i) => typeof i.props.onClick === 'function' && (textOf(i).trim() === title || i.props.accessibilityLabel === title));
   if (hit.length === 0) throw new Error(`no button "${title}" in: ${screen()}`);
   return act(async () => hit[0]!.props.onClick({ stopPropagation: () => undefined }));
 };

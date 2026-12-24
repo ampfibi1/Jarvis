@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   Image,
   Pressable,
+  StyleSheet,
   Text,
   View,
   type GestureResponderEvent,
@@ -16,10 +17,21 @@ import {
   takeControl,
 } from '../../services/session';
 import { useAppState } from '../../state/store';
-import { Button, Card, ErrorText, Input, Muted, styles } from '../../ui/components';
-import { Glass } from '../../ui/Glass';
-import { Icon } from '../../ui/Icon';
-import { colors, radius } from '../../ui/theme';
+import {
+  Button,
+  Card,
+  Dot,
+  ErrorText,
+  IconButton,
+  Input,
+  Segmented,
+  styles,
+  useControlHeight,
+} from '../../ui/components';
+import { FadeIn } from '../../ui/FadeIn';
+import { Tap } from '../../ui/Tap';
+import { colors, font, radius, space, type } from '../../ui/theme';
+import { useLayout } from '../../ui/useLayout';
 import { movePointer, screenCenter, screenToView, scrollNotches, viewToScreen } from './coords';
 import { CursorMarker, FullScreen } from './FullScreen';
 import { InputQueue } from './inputQueue';
@@ -31,20 +43,20 @@ export { REFRESH_MS, SCREEN_MAX_WIDTH } from './useLiveScreen';
 const SCROLL_NOTCHES = 3;
 
 type TapMode = 'click' | 'double' | 'right';
-const TAP_MODES: Array<{ mode: TapMode; label: string }> = [
-  { mode: 'click', label: 'Click' },
-  { mode: 'double', label: 'Double' },
-  { mode: 'right', label: 'Right' },
+const TAP_MODES: Array<{ value: TapMode; label: string }> = [
+  { value: 'click', label: 'Click' },
+  { value: 'double', label: 'Double' },
+  { value: 'right', label: 'Right' },
 ];
 /** Keys and shortcuts the agent allows in manual control (see tools/keys.py, policy.py). */
 const KEYS: Array<{ key: string; label: string }> = [
   { key: 'esc', label: 'Esc' },
   { key: 'tab', label: 'Tab' },
+  { key: 'delete', label: 'Del' },
   { key: 'up', label: '↑' },
   { key: 'down', label: '↓' },
   { key: 'left', label: '←' },
   { key: 'right', label: '→' },
-  { key: 'delete', label: 'Del' },
 ];
 const HOTKEYS: Array<{ keys: string[]; label: string }> = [
   { keys: ['ctrl', 'c'], label: 'Copy' },
@@ -80,6 +92,9 @@ export function ScreenPanel({
   const shotRef = useRef(shot);
   shotRef.current = shot;
   const inControl = owner === 'human';
+
+  const desktop = useLayout() === 'desktop';
+  const height = useControlHeight();
 
   const { refresh, kick, error: screenError } = useLiveScreen(auto);
 
@@ -197,226 +212,185 @@ export function ScreenPanel({
   const aspect = shot ? shot.width / shot.height : 16 / 9;
   const marker = shot && cursor ? screenToView(cursor, shot, layout) : null;
 
-  return (
-    <View style={{ gap: 12 }}>
-      <View style={styles.row}>
-        {inControl ? (
-          <Button
-            title="Give back to AI"
-            variant="secondary"
-            style={{ flex: 1 }}
-            busy={busy === 'release'}
-            onPress={() => void act('release', releaseControl)}
+  const scroll = (notches: number) =>
+    shot && send({ tool: 'mouse_scroll', args: { ...screenCenter(shot), notches } });
+  const typeText = () => {
+    // Newlines would act as Enter; the agent rejects control chars.
+    const clean = text.replace(/[\r\n\t]/g, ' ');
+    if (!clean) return;
+    send({ tool: 'keyboard_type', args: { text: clean } });
+    setText('');
+  };
+  const pressKey = (key: string) => send({ tool: 'keyboard_press', args: { key } });
+
+  const toolbar = (
+    <View style={[styles.row, { justifyContent: 'space-between' }]}>
+      {inControl ? (
+        <Button
+          title="Give back to AI"
+          variant="secondary"
+          busy={busy === 'release'}
+          onPress={() => void act('release', releaseControl)}
+        />
+      ) : (
+        <Button
+          title="Take control"
+          icon="pointer"
+          busy={busy === 'take'}
+          disabled={!online}
+          onPress={() => void act('take', takeControl)}
+        />
+      )}
+      <View style={[styles.row, { gap: 4 }]}>
+        <Tap
+          title={auto ? 'Live picture is on' : 'Live picture is off'}
+          onPress={() => setAuto((a) => !a)}
+          look={({ hovered }) => [st.live, { height }, hovered ? { backgroundColor: colors.cardHi } : null]}
+        >
+          <Dot tone={auto && online ? 'ok' : 'neutral'} size={6} />
+          <Text style={[type.secondary, font.medium]}>{auto ? 'Live' : 'Not live'}</Text>
+        </Tap>
+        <IconButton icon="refresh" title="Refresh" size={height} disabled={!online} onPress={() => void refresh()} />
+        <IconButton icon="expand" title="Full screen" size={height} onPress={() => setFull(true)} />
+      </View>
+    </View>
+  );
+
+  const pictureBox = (
+    <Pressable
+      onPress={PICTURE_MOUSE ? undefined : onTap}
+      disabled={!inControl}
+      style={[st.picture, inControl ? { borderColor: colors.amber } : null]}
+    >
+      {/* locationX/Y are relative to this view (the Image fills it exactly). */}
+      <View
+        ref={picture}
+        onLayout={onLayout}
+        pointerEvents="box-only"
+        style={{ width: '100%', aspectRatio: aspect, backgroundColor: colors.card }}
+      >
+        {shot ? (
+          <Image
+            source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
+            style={{ width: '100%', height: '100%' }}
+            resizeMode="contain"
+            fadeDuration={0}
           />
         ) : (
-          <Button
-            title="Take control"
-            style={{ flex: 1 }}
-            busy={busy === 'take'}
-            disabled={!online}
-            onPress={() => void act('take', takeControl)}
-          />
+          <View style={[styles.center, { flex: 1 }]}>
+            <Text style={type.small}>{online ? 'Loading your PC screen…' : 'Not connected'}</Text>
+          </View>
         )}
-        <Button
-          title={auto ? 'Auto: on' : 'Auto: off'}
-          variant="secondary"
-          onPress={() => setAuto((a) => !a)}
-        />
-        <Button title="Refresh" variant="secondary" disabled={!online} onPress={() => void refresh()} />
+        {marker && inControl ? <CursorMarker x={marker.x} y={marker.y} /> : null}
       </View>
+    </Pressable>
+  );
 
-      <View>
-        <Pressable
-          onPress={PICTURE_MOUSE ? undefined : onTap}
-          disabled={!inControl}
-          style={{
-            borderRadius: radius.md,
-            overflow: 'hidden',
-            borderWidth: 2,
-            borderColor: inControl ? colors.amber : 'transparent',
-          }}
-        >
-          {/* locationX/Y are relative to this view (the Image fills it exactly). */}
-          <View
-            ref={picture}
-            onLayout={onLayout}
-            pointerEvents="box-only"
-            style={{ width: '100%', aspectRatio: aspect, backgroundColor: '#000' }}
-          >
-            {shot ? (
-              <Image
-                source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
-                style={{ width: '100%', height: '100%' }}
-                resizeMode="contain"
-                fadeDuration={0}
-              />
-            ) : (
-              <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                <Muted>{online ? 'Loading screen…' : 'Offline'}</Muted>
-              </View>
-            )}
-            {marker && inControl ? <CursorMarker x={marker.x} y={marker.y} /> : null}
-          </View>
-        </Pressable>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Full screen"
-          onPress={() => setFull(true)}
-          hitSlop={8}
-          style={({ pressed }) => ({ position: 'absolute', right: 10, top: 10, opacity: pressed ? 0.6 : 1 })}
-        >
-          <Glass
-            interactive
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 6,
-              paddingHorizontal: 12,
-              minHeight: 36,
-              borderRadius: 18,
-              overflow: 'hidden',
-            }}
-          >
-            <Icon name="expand" size={16} />
-            <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>Full screen</Text>
-          </Glass>
-        </Pressable>
-      </View>
-      <Muted>
+  const caption = (
+    <View style={st.caption}>
+      <Text style={[type.small, { flexShrink: 1 }]}>
         {inControl
-          ? `You have control. Use the touchpad below, or tap the picture to ${tapMode === 'right' ? 'right-click' : tapMode === 'double' ? 'double-click' : 'click'} there.${lastTap ? ` Last: ${lastTap.x}, ${lastTap.y}` : ''}`
-          : 'View only. Take control to click and type (the AI pauses).'}
-      </Muted>
-
-      {inControl ? (
-        <View style={{ gap: 8 }}>
-          <Touchpad
-            {...pad}
-            onActive={onTouchpadActive}
-            style={{
-              height: 190,
-              borderRadius: 14,
-              backgroundColor: colors.cardHi,
-              borderWidth: 1,
-              borderColor: colors.border,
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Text
-              selectable={false}
-              pointerEvents="none"
-              style={{ color: colors.muted, fontSize: 13, lineHeight: 20, textAlign: 'center' }}
-            >
-              {'Touchpad\nDrag to move · Tap to click\nTwo fingers: drag to scroll, tap to right-click'}
-            </Text>
-          </Touchpad>
-          <View style={{ flexDirection: 'row', gap: 6 }}>
-            <PadButton label="Left click" onPress={() => clickAtCursor('left', 1)} flex={2} />
-            <PadButton label="Double" onPress={() => clickAtCursor('left', 2)} flex={1} />
-            <PadButton label="Right click" onPress={() => clickAtCursor('right', 1)} flex={2} />
-          </View>
-        </View>
+          ? `You have control. ${desktop ? 'Click' : 'Tap'} the picture to ${tapMode === 'right' ? 'right-click' : tapMode === 'double' ? 'double-click' : 'click'} there${lastTap ? ` (last: ${lastTap.x}, ${lastTap.y})` : ''}`
+          : 'View only. Take control to click and type; the AI pauses while you do'}
+      </Text>
+      {shot ? (
+        <Text style={[type.small, { fontVariant: ['tabular-nums'] }]}>
+          Monitor {shot.monitor}, {shot.width} × {shot.height}, {Math.round(shot.scale * 100)}%
+        </Text>
       ) : null}
-      {/* Below the touchpad, so a message never shifts the pad under a finger. */}
-      <ErrorText>{error}</ErrorText>
+    </View>
+  );
 
-      {inControl ? (
-        <Card>
-          <Muted>Tapping the picture does:</Muted>
-          <View style={styles.row}>
-            {TAP_MODES.map((m) => (
-              <Button
-                key={m.mode}
-                title={m.label}
-                variant={tapMode === m.mode ? 'primary' : 'secondary'}
-                style={{ flex: 1 }}
-                onPress={() => setTapMode(m.mode)}
-              />
-            ))}
-          </View>
-          <View style={styles.row}>
-            <Button
-              title="Scroll up"
-              variant="secondary"
-              style={{ flex: 1 }}
-              disabled={!shot}
-              onPress={() =>
-                shot &&
-                send({
-                  tool: 'mouse_scroll',
-                  args: { ...screenCenter(shot), notches: SCROLL_NOTCHES },
-                })
-              }
-            />
-            <Button
-              title="Scroll down"
-              variant="secondary"
-              style={{ flex: 1 }}
-              disabled={!shot}
-              onPress={() =>
-                shot &&
-                send({
-                  tool: 'mouse_scroll',
-                  args: { ...screenCenter(shot), notches: -SCROLL_NOTCHES },
-                })
-              }
-            />
-          </View>
+  const mouse = (
+    <Card style={{ gap: space.md }}>
+      <Text style={type.heading}>Mouse</Text>
+      <View style={{ gap: space.sm }}>
+        <Touchpad {...pad} onActive={onTouchpadActive} style={[st.pad, { height: desktop ? 150 : 190 }]}>
+          <Text selectable={false} pointerEvents="none" style={[type.small, { textAlign: 'center' }]}>
+            {'Drag to move, tap to click\nTwo fingers: drag to scroll, tap to right-click'}
+          </Text>
+        </Touchpad>
+        <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <Button title="Left click" variant="secondary" style={{ flex: 1, paddingHorizontal: 4 }} onPress={() => clickAtCursor('left', 1)} />
+          <Button title="Double" variant="secondary" style={{ flex: 1, paddingHorizontal: 4 }} onPress={() => clickAtCursor('left', 2)} />
+          <Button title="Right click" variant="secondary" style={{ flex: 1, paddingHorizontal: 4 }} onPress={() => clickAtCursor('right', 1)} />
+        </View>
+      </View>
+      <View style={{ gap: 6 }}>
+        <Text style={type.small}>{desktop ? 'A click' : 'A tap'} on the picture does</Text>
+        <Segmented options={TAP_MODES} value={tapMode} onChange={setTapMode} />
+      </View>
+      <View style={styles.row}>
+        <Button title="Scroll up" variant="secondary" style={{ flex: 1 }} disabled={!shot} onPress={() => scroll(SCROLL_NOTCHES)} />
+        <Button title="Scroll down" variant="secondary" style={{ flex: 1 }} disabled={!shot} onPress={() => scroll(-SCROLL_NOTCHES)} />
+      </View>
+    </Card>
+  );
+
+  const keyboard = (
+    <Card style={{ gap: space.md }}>
+      <Text style={type.heading}>Keyboard</Text>
+      <View style={styles.row}>
+        <View style={{ flex: 1 }}>
           <Input
             value={text}
             onChangeText={setText}
-            placeholder="Type on the PC…"
+            placeholder="Text to type on the PC"
             maxLength={MAX_KEYBOARD_TYPE_LEN}
+            onSubmitEditing={typeText}
+            blurOnSubmit={false}
           />
-          <View style={styles.row}>
-            <Button
-              title="Type"
-              style={{ flex: 1 }}
-              disabled={!text}
-              onPress={() => {
-                // Newlines would act as Enter; the agent rejects control chars.
-                const clean = text.replace(/[\r\n\t]/g, ' ');
-                if (!clean) return;
-                send({ tool: 'keyboard_type', args: { text: clean } });
-                setText('');
-              }}
-            />
-            <Button
-              title="Enter"
-              variant="secondary"
-              onPress={() => send({ tool: 'keyboard_press', args: { key: 'enter' } })}
-            />
-            <Button
-              title="Bksp"
-              variant="secondary"
-              onPress={() => send({ tool: 'keyboard_press', args: { key: 'backspace' } })}
-            />
+        </View>
+        <Button title="Type" disabled={!text} onPress={typeText} />
+      </View>
+      <View style={st.keys}>
+        <Key label="Enter" wide onPress={() => pressKey('enter')} />
+        <Key label="Backspace" wide onPress={() => pressKey('backspace')} />
+        {KEYS.map((k) => (
+          <Key key={k.key} label={k.label} onPress={() => pressKey(k.key)} />
+        ))}
+      </View>
+      <View style={st.keys}>
+        {HOTKEYS.map((h) => (
+          <Key
+            key={h.label}
+            label={h.label}
+            wide
+            onPress={() => send({ tool: 'keyboard_hotkey', args: { keys: h.keys } })}
+          />
+        ))}
+      </View>
+    </Card>
+  );
+
+  return (
+    <View style={{ gap: space.md }}>
+      {desktop ? (
+        <View style={{ flexDirection: 'row', gap: space.xl, alignItems: 'flex-start' }}>
+          <View style={{ flex: 1, gap: space.md, minWidth: 0 }}>
+            {toolbar}
+            {pictureBox}
+            {caption}
+            <ErrorText>{error}</ErrorText>
           </View>
-          <View style={[styles.row, { flexWrap: 'wrap' }]}>
-            {KEYS.map((k) => (
-              <Button
-                key={k.key}
-                title={k.label}
-                variant="secondary"
-                style={{ minWidth: 52, paddingHorizontal: 10 }}
-                onPress={() => send({ tool: 'keyboard_press', args: { key: k.key } })}
-              />
-            ))}
-          </View>
-          <View style={[styles.row, { flexWrap: 'wrap' }]}>
-            {HOTKEYS.map((h) => (
-              <Button
-                key={h.label}
-                title={h.label}
-                variant="secondary"
-                style={{ flexGrow: 1 }}
-                onPress={() => send({ tool: 'keyboard_hotkey', args: { keys: h.keys } })}
-              />
-            ))}
-          </View>
-        </Card>
-      ) : null}
+          {inControl ? (
+            <FadeIn style={{ width: 320, gap: space.lg }}>
+              {mouse}
+              {keyboard}
+            </FadeIn>
+          ) : null}
+        </View>
+      ) : (
+        <>
+          {toolbar}
+          {pictureBox}
+          {caption}
+          {inControl ? mouse : null}
+          {/* Below the touchpad, so a message never shifts the pad under a finger. */}
+          <ErrorText>{error}</ErrorText>
+          {inControl ? keyboard : null}
+        </>
+      )}
       <FullScreen
         visible={full}
         onClose={() => setFull(false)}
@@ -426,34 +400,49 @@ export function ScreenPanel({
         handlers={pad}
         onClick={clickAtCursor}
       />
-      {shot ? (
-        <Text style={{ color: colors.muted, fontSize: 13 }}>
-          Monitor {shot.monitor} · {shot.width}×{shot.height} · scale {shot.scale.toFixed(3)}
-        </Text>
-      ) : null}
     </View>
   );
 }
 
-/** The wide buttons under the touchpad, like a laptop's. */
-function PadButton({ label, onPress, flex }: { label: string; onPress: () => void; flex: number }) {
+/** One key, drawn as a keycap. */
+function Key({ label, wide, onPress }: { label: string; wide?: boolean; onPress: () => void }) {
+  const height = useControlHeight();
   return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
+    <Tap
+      title={label}
       onPress={onPress}
-      style={({ pressed }) => ({
-        flex,
-        height: 54,
-        borderRadius: 12,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: pressed ? colors.accentSoft : colors.card,
-        borderWidth: 1,
-        borderColor: colors.border,
-      })}
+      look={({ pressed, hovered }) => [
+        st.key,
+        { height, minWidth: height, paddingHorizontal: wide ? 12 : 8 },
+        hovered || pressed ? { backgroundColor: colors.hover } : null,
+        pressed ? { borderBottomWidth: 1, marginTop: 1 } : null,
+      ]}
     >
-      <Text style={{ color: colors.text, fontWeight: '700' }}>{label}</Text>
-    </Pressable>
+      <Text style={[type.small, font.medium, { color: colors.text }]}>{label}</Text>
+    </Tap>
   );
 }
+
+const st = StyleSheet.create({
+  live: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: 10, borderRadius: radius.md },
+  picture: { borderRadius: radius.lg, overflow: 'hidden', borderWidth: 1, borderColor: colors.border },
+  caption: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', columnGap: space.lg, rowGap: 2 },
+  pad: {
+    borderRadius: radius.md,
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  keys: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  key: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: radius.sm,
+    borderWidth: 1,
+    borderBottomWidth: 2,
+    borderColor: colors.border,
+    backgroundColor: colors.cardHi,
+  },
+});

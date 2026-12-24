@@ -3,7 +3,7 @@ import { useRef } from 'react';
 import { Linking, Text, View } from 'react-native';
 
 import { Button, Muted } from '../../ui/components';
-import { colors } from '../../ui/theme';
+import { colors, radius, space, type } from '../../ui/theme';
 import { PairTarget, parsePairLink } from './pairLink';
 
 /** Full-width camera that reports the first valid JARVIS pairing QR code. */
@@ -20,7 +20,7 @@ export function QrScanner({
   if (!permission) return null;
   if (!permission.granted) {
     return (
-      <View style={{ gap: 12 }}>
+      <View style={{ gap: space.lg }}>
         <Muted>JARVIS needs the camera only to read the pairing QR code on your PC screen.</Muted>
         {permission.canAskAgain ? (
           <Button title="Allow camera" onPress={() => void requestPermission()} />
@@ -32,8 +32,8 @@ export function QrScanner({
     );
   }
   return (
-    <View style={{ gap: 12 }}>
-      <View style={{ aspectRatio: 1, borderRadius: 12, overflow: 'hidden' }}>
+    <View style={{ gap: space.lg }}>
+      <View style={{ aspectRatio: 1, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' }}>
         <CameraView
           style={{ flex: 1 }}
           facing="back"
@@ -48,8 +48,8 @@ export function QrScanner({
           }}
         />
       </View>
-      <Text style={{ color: colors.muted, textAlign: 'center' }}>
-        Point the camera at the QR code in the JARVIS window on your PC.
+      <Text style={[type.secondary, { textAlign: 'center' }]}>
+        Point the camera at the QR code in the JARVIS window on your PC
       </Text>
       <Button title="Cancel" variant="secondary" onPress={onCancel} />
     </View>

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -11,13 +12,14 @@ from jarvis_desktop.island import (
     LOOKS,
     MAX_OPEN,
     MIN_OPEN,
-    REST,
     RESULT_SECONDS,
     Island,
+    Look,
     Spring,
     open_width,
 )
-from jarvis_desktop.water import Pool, draw, stop_drop, wave_height
+from jarvis_desktop.water import DROPS, Scene, Water, draw, lettering, shape_values, stop_drop
+from jarvis_desktop.water_gl import SHADER, Painter
 
 
 def status(state: str | None = None, **over: Any) -> dict[str, Any]:
@@ -93,59 +95,121 @@ def test_spring_arrives_and_stays_calm_after_a_late_frame() -> None:
     assert -20 < s.value < 100
 
 
-def test_sizes_and_waves_stay_in_bounds() -> None:
+def test_sizes_stay_in_bounds() -> None:
     assert open_width(10, False) == MIN_OPEN
     assert open_width(5000, True) == MAX_OPEN
-    for layer in range(2):
-        assert all(-1 <= wave_height(x, t / 7, layer) <= 1 for x in range(400) for t in range(9))
 
 
-def test_draws_every_look_with_clear_corners() -> None:
+BODY = (100.0, 40.0, 80.0, 20.0)
+
+
+def scene(look: Look, scale: float, words: Any = None) -> Scene:
+    size = (200, 90)
+    water = Water()
+    water.splash(BODY, 0.5, 1.0)
+    water.step(0.05, BODY)
+    values = {**shape_values(size, BODY, look, 0.3, 1.0), **water.values()}
+    return Scene(size, scale, values, words=words, words_at=(60, 40), stop_at=(150, 40))
+
+
+def check_picture(painter: Painter | None) -> None:
+    """The same promises with and without the graphics chip."""
     image = pytest.importorskip("PIL.Image")
-    words = image.new("L", (90, 40), 255)
-    for look in LOOKS.values():
-        rest = draw(*REST, 0.3, look)
-        assert rest.size == REST
-        assert rest.mode == "RGBa"
-        grown = draw(300, 40, 0.3, look, scale=1.5, text=words, stop=True)
-        assert grown.size == (450, 60)
-        assert grown.getpixel((0, 0))[3] < 20
-        # Clear glass above the water, much denser under the words and in the water.
-        assert rest.getpixel((75, 6))[3] < rest.getpixel((75, 22))[3] - 20
-        assert grown.getpixel((330, 12))[3] > 150
-        assert rest.getpixel((75, 22))[3] > 150
+    for scale in (1.0, 2.0):
+        words = lettering(image.new("L", (round(30 * scale), round(12 * scale)), 255), scale)
+        for look in LOOKS.values():
+            picture = draw(painter, scene(look, scale, words))
+            assert picture.mode == "RGBa"
+            assert picture.size == (200 * scale, 90 * scale)
+
+            def at(
+                x: float, y: float, picture: Any = picture, scale: float = scale
+            ) -> tuple[int, ...]:
+                return tuple(picture.getpixel((round(x * scale), round(y * scale))))
+
+            # No box around it: clear in the corners, beside the ends, and far above and below.
+            for x, y in ((0, 0), (199, 0), (0, 89), (199, 89), (8, 40), (192, 40), (60, 85)):
+                assert at(x, y)[3] == 0
+            assert at(110, 46)[3] > 180  # dense where words are
+            assert min(at(75, 40)) > 240  # the words themselves
+            assert at(150, 40) == (255, 255, 255, 255)  # the sign on the STOP drop
+
+
+def test_draws_water_without_a_graphics_chip() -> None:
+    check_picture(None)
+
+
+def test_draws_water_with_the_graphics_chip() -> None:
+    try:
+        painter = Painter()
+    except OSError as e:
+        pytest.skip(str(e))
+    try:
+        check_picture(painter)
+    finally:
+        painter.close()
+
+
+def test_the_app_draws_the_same_water() -> None:
+    copy = Path(__file__).parents[2] / "mobile/src/ui/water/shader.ts"
+    # Different? Run: python scripts/sync_water.py
+    assert SHADER.read_text(encoding="utf-8") in copy.read_text(encoding="utf-8")
+
+
+def test_stop_drop_is_red() -> None:
+    pytest.importorskip("PIL.Image")
+    for flow in (0.0, 0.4, 3.3):
+        drop = stop_drop(None, 2.0, flow)
+        assert drop.getpixel((0, 0))[3] == 0
+        red, green, blue, alpha = drop.getpixel((20, 40))
+        assert alpha > 180
+        assert red > 1.5 * max(green, blue)
 
 
 def test_water_sloshes_and_comes_to_rest() -> None:
-    pool = Pool()
-    pool.poke(0.3, 1.5)
+    water = Water()
+    water.splash(BODY, 0.3, 0.9)
+    assert water.drops
     peak = 0.0
     for _ in range(12):
-        pool.step(0.036)
-        peak = max(peak, max(map(abs, pool.heights)))
-        assert abs(sum(pool.heights)) < 0.3  # none is lost or added
-    assert 0.02 < peak <= 0.22
+        water.step(0.036, BODY)
+        peak = max(peak, max(map(abs, water.heights)))
+        assert abs(sum(water.heights)) < 0.6  # none is lost or added
+    assert 0.02 < peak <= 0.5
     for _ in range(300):
-        pool.step(0.036)
-    assert pool.calm
+        water.step(0.036, BODY)
+    assert water.calm
+    assert not water.drops
 
 
-def test_water_leans_when_the_bar_is_pushed() -> None:
-    pool = Pool()
+def test_water_leans_when_the_bar_is_pushed_and_leaves_drops_behind() -> None:
+    water = Water()
     for _ in range(4):
-        pool.step(0.036, push=6)  # speeding up to the right: it piles up on the left
-    assert pool.heights[0] > 0 > pool.heights[-1]
+        water.step(0.036, BODY, push=6)  # speeding up to the right: it piles up on the left
+    assert water.heights[0] > 0 > water.heights[-1]
+    for _ in range(20):
+        water.step(0.036, BODY, push=35)
+    assert water.drops
 
 
-def test_stop_drop_is_red_round_and_shows_the_sign() -> None:
-    pytest.importorskip("PIL.Image")
-    for flow in (0.0, 0.4, 3.3):
-        drop = stop_drop(40, flow)
-        assert drop.getpixel((0, 0))[3] == 0
-        assert drop.getpixel((20, 21)) == (255, 255, 255, 255)
-        red, green, blue, alpha = drop.getpixel((9, 22))
-        assert alpha == 255
-        assert red > 1.8 * max(green, blue)
+def test_news_falls_in_and_splashes() -> None:
+    water = Water()
+    water.pour(BODY)
+    assert len(water.drops) == 1
+    seen = 0
+    for _ in range(20):
+        water.step(0.036, BODY)
+        seen = max(seen, len(water.drops))
+    assert seen > 1
+
+
+def test_busy_water_never_has_more_drops_than_the_shader_takes() -> None:
+    water = Water()
+    for i in range(400):
+        water.splash(BODY, i % 10 / 10, 1.2)
+        water.step(0.036, BODY, wild=1.0)
+        assert len(water.drops) <= DROPS
+        assert all(-0.5 <= h <= 0.5 for h in water.heights)
 
 
 def test_settings() -> None:

@@ -1,13 +1,17 @@
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
-import { currentCredential, reconnectNow } from '../services/session';
+import { TASK_STATE_LABEL, TASK_TONE } from '../features/tasks/format';
+import { currentCredential, describeError, reconnectNow, send } from '../services/session';
 import { isTerminal } from '../state/reducer';
 import { useAppState } from '../state/store';
-import { colors, radius, space } from './theme';
+import { Badge, Button, Dot, TONE, type Tone } from './components';
+import { notify } from './dialog';
+import { FadeIn } from './FadeIn';
+import { colors, radius, space, type } from './theme';
 
-export type HeroTone = 'ok' | 'busy' | 'warn' | 'bad';
+export type HeroTone = Extract<Tone, 'ok' | 'busy' | 'warn' | 'bad'>;
 
-/** What the top card says, from the connection and agent state (pure, tested). */
+/** How JARVIS is, from the connection and agent state (pure, tested). */
 export function heroText(
   conn: string,
   stopped: boolean,
@@ -28,71 +32,76 @@ export function heroText(
   };
 }
 
-const TONE = { ok: colors.green, busy: colors.amber, warn: colors.amber, bad: colors.red };
-
-export function StatusHero() {
+export function useAgentState() {
   const conn = useAppState((s) => s.connection);
   const stopped = useAppState((s) => s.status?.state === 'stopped');
-  const working = useAppState((s) => {
-    const t = s.status?.active_task;
-    return Boolean(t && !isTerminal(s.tasks[t.task_id] ?? t));
+  const state = useAppState((s) => {
+    const known = s.status?.active_task;
+    const t = (s.currentTaskId && s.tasks[s.currentTaskId]) || (known && (s.tasks[known.task_id] ?? known));
+    return t && !isTerminal(t) ? t.state : null;
   });
-  const owner = useAppState((s) => s.controlOwner);
-  const pc = currentCredential()?.agentName ?? 'your PC';
-  const { title, detail, tone } = heroText(conn, stopped, working);
-  const offline = conn === 'offline' || conn === 'idle';
+  const working = state !== null;
+  const inControl = useAppState((s) => s.connection === 'online' && s.controlOwner === 'human');
+  const text = heroText(conn, stopped, working);
+  return {
+    ...text,
+    // It waits for you, so it is not working.
+    ...(text.tone === 'busy' && state && TASK_TONE[state] === 'warn'
+      ? { title: TASK_STATE_LABEL[state], tone: 'warn' as const }
+      : {}),
+    pc: currentCredential()?.agentName ?? 'Your PC',
+    online: conn === 'online',
+    offline: conn === 'offline' || conn === 'idle',
+    stopped,
+    working,
+    inControl,
+  };
+}
+
+export function resumeAgent(): void {
+  void send('resume', {}).catch((e) => notify('Could not resume', describeError(e)));
+}
+
+/** One quiet line: the dot, the PC, how it is. */
+export function StatusLine({ name = true }: { name?: boolean }) {
+  const s = useAgentState();
   return (
-    <View style={[st.card, { borderColor: TONE[tone] }]}>
-      <View style={st.row}>
-        <View style={[st.dot, { backgroundColor: TONE[tone] }]} />
-        <Text style={st.pc} numberOfLines={1}>
-          {pc}
-        </Text>
-        {conn === 'online' && owner === 'human' ? <Text style={st.pill}>You have control</Text> : null}
-      </View>
-      <Text style={st.title}>{title}</Text>
-      <Text style={st.detail}>{detail}</Text>
-      {offline ? (
-        <Pressable accessibilityRole="button" onPress={reconnectNow} style={st.retry}>
-          <Text style={st.retryText}>Try again</Text>
-        </Pressable>
-      ) : null}
+    <View style={st.line} accessibilityLiveRegion="polite">
+      <Dot tone={s.tone} />
+      <Text style={[type.small, { flexShrink: 1 }]} numberOfLines={1}>
+        {name ? <Text style={{ color: colors.secondary }}>{s.pc}  </Text> : null}
+        {s.title}
+      </Text>
+      {s.inControl ? <Badge tone="warn">You have control</Badge> : null}
     </View>
   );
 }
 
+/** Only when something needs you: not reachable, or stopped. */
+export function StatusHero() {
+  const s = useAgentState();
+  if (s.online && !s.stopped) return null;
+  return (
+    <FadeIn style={[st.notice, { backgroundColor: TONE[s.tone].soft }]}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text style={type.heading}>{s.title}</Text>
+        <Text style={type.secondary}>{s.detail}</Text>
+      </View>
+      {s.offline ? <Button title="Try again" variant="secondary" small onPress={reconnectNow} /> : null}
+      {s.online && s.stopped ? <Button title="Resume JARVIS" small onPress={resumeAgent} /> : null}
+    </FadeIn>
+  );
+}
+
 const st = StyleSheet.create({
-  card: {
-    backgroundColor: colors.card,
+  line: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 20 },
+  notice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: space.lg,
     borderRadius: radius.lg,
     borderWidth: 1,
-    padding: space.lg,
-    gap: 4,
-  },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  dot: { width: 10, height: 10, borderRadius: 5 },
-  pc: { color: colors.muted, fontSize: 13, flexShrink: 1 },
-  pill: {
-    color: colors.onAccent,
-    backgroundColor: colors.amber,
-    fontWeight: '600',
-    fontSize: 13,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 8,
-    overflow: 'hidden',
-  },
-  title: { color: colors.text, fontSize: 24, fontWeight: '700', marginTop: 2 },
-  detail: { color: colors.muted, fontSize: 14 },
-  retry: {
-    alignSelf: 'flex-start',
-    marginTop: space.sm,
-    borderRadius: radius.md,
-    borderWidth: 1,
     borderColor: colors.border,
-    backgroundColor: colors.cardHi,
-    paddingVertical: 11,
-    paddingHorizontal: 14,
+    padding: space.lg,
   },
-  retryText: { color: colors.text, fontWeight: '600' },
 });

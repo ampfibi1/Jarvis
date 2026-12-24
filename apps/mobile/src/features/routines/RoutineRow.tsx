@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { describeError, runRoutine } from '../../services/session';
 import { useAppState } from '../../state/store';
 import { Icon } from '../../ui/Icon';
-import { colors, space } from '../../ui/theme';
+import { Tap } from '../../ui/Tap';
+import { colors, font, radius, space, type } from '../../ui/theme';
 
 /** The saved routines, one tap each. */
 export function RoutineRow({ onError }: { onError: (message: string | null) => void }) {
@@ -25,29 +26,35 @@ export function RoutineRow({ onError }: { onError: (message: string | null) => v
   };
 
   return (
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0 }}
-      contentContainerStyle={{ gap: space.sm }}
-      keyboardShouldPersistTaps="handled"
-    >
-      {routines.map((r) => (
-        <Pressable
-          key={r.routine_id}
-          accessibilityRole="button"
-          accessibilityLabel={`Run ${r.name}`}
-          disabled={starting}
-          onPress={() => void run(r.routine_id)}
-          style={({ pressed }) => [st.chip, { opacity: starting ? 0.5 : pressed ? 0.7 : 1 }]}
-        >
-          <Icon name="play" size={16} color={colors.accent} />
-          <Text style={st.name} numberOfLines={1}>
-            {r.name}
-          </Text>
-        </Pressable>
-      ))}
-    </ScrollView>
+    <View style={{ gap: space.sm }}>
+      <Text style={type.small}>Routines</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0 }}
+        contentContainerStyle={{ gap: space.sm }}
+        keyboardShouldPersistTaps="handled"
+      >
+        {routines.map((r) => (
+          <Tap
+            key={r.routine_id}
+            title={`Run ${r.name}`}
+            disabled={starting}
+            onPress={() => void run(r.routine_id)}
+            look={({ pressed, hovered }) => [
+              st.chip,
+              hovered || pressed ? { backgroundColor: colors.hover } : null,
+              { opacity: starting ? 0.5 : 1 },
+            ]}
+          >
+            <Icon name="play" size={14} color={colors.accent} />
+            <Text style={st.name} numberOfLines={1}>
+              {r.name}
+            </Text>
+          </Tap>
+        ))}
+      </ScrollView>
+    </View>
   );
 }
 
@@ -56,13 +63,13 @@ const st = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: space.sm,
-    minHeight: 44,
+    minHeight: 40,
     maxWidth: 260,
-    paddingHorizontal: space.lg,
-    borderRadius: 22,
+    paddingHorizontal: 14,
+    borderRadius: radius.md,
     borderWidth: 1,
     borderColor: colors.border,
     backgroundColor: colors.cardHi,
   },
-  name: { color: colors.text, fontSize: 15, fontWeight: '600', flexShrink: 1 },
+  name: { ...type.secondary, ...font.medium, color: colors.text, flexShrink: 1 },
 });

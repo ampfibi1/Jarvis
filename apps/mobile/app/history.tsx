@@ -1,20 +1,22 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, Text, View } from 'react-native';
+import { ActivityIndicator, RefreshControl, SectionList, Text, View } from 'react-native';
 
-import { TASK_STATE_LABEL, formatTime } from '../src/features/tasks/format';
-import { refreshTasks } from '../src/services/session';
+import { groupByDay } from '../src/features/tasks/format';
+import { TaskRow } from '../src/features/tasks/TaskRow';
 import type { Task } from '../src/protocol/types';
+import { refreshTasks } from '../src/services/session';
 import { useAppState } from '../src/state/store';
-import { Card, Muted, styles } from '../src/ui/components';
-import { colors } from '../src/ui/theme';
+import { Empty, IconButton, styles } from '../src/ui/components';
+import { PageHeader } from '../src/ui/Shell';
+import { colors, space, type } from '../src/ui/theme';
 
 export default function HistoryScreen() {
   const router = useRouter();
   const tasksMap = useAppState((s) => s.tasks);
   const order = useAppState((s) => s.taskOrder);
-  const tasks = useMemo(
-    () => order.map((id) => tasksMap[id]).filter((t): t is Task => t !== undefined),
+  const days = useMemo(
+    () => groupByDay(order.map((id) => tasksMap[id]).filter((t): t is Task => t !== undefined)),
     [tasksMap, order],
   );
   const [refreshing, setRefreshing] = useState(false);
@@ -32,34 +34,43 @@ export default function HistoryScreen() {
   );
 
   return (
-    <FlatList
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      data={tasks}
-      keyExtractor={(t) => t.task_id}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} tintColor={colors.text} />}
-      ListEmptyComponent={<Muted>No tasks yet.</Muted>}
-      renderItem={({ item }) => (
-        <Pressable onPress={() => router.push(`/task/${item.task_id}`)}>
-          <Card>
-            <Text style={styles.text} numberOfLines={2}>
-              {item.instruction}
-            </Text>
-            <View style={[styles.row, { justifyContent: 'space-between' }]}>
-              <Text style={{ color: stateColor(item.state), fontWeight: '600' }}>
-                {TASK_STATE_LABEL[item.state] ?? item.state}
-              </Text>
-              <Muted>{formatTime(item.created_at)}</Muted>
-            </View>
-          </Card>
-        </Pressable>
-      )}
-    />
+    <View style={styles.screen}>
+      <PageHeader title="History">
+        {refreshing ? (
+          <View style={[styles.center, { width: 36, height: 36 }]}>
+            <ActivityIndicator size="small" color={colors.muted} />
+          </View>
+        ) : (
+          <IconButton icon="refresh" title="Refresh" size={36} onPress={() => void load()} />
+        )}
+      </PageHeader>
+      <SectionList
+        style={{ flex: 1 }}
+        contentContainerStyle={[styles.content, { gap: 0, paddingTop: space.xl }]}
+        sections={days}
+        keyExtractor={(t) => t.task_id}
+        stickySectionHeadersEnabled={false}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} tintColor={colors.text} />}
+        ListEmptyComponent={
+          refreshing ? undefined : (
+            <Empty icon="history" title="No tasks yet">
+              Everything you ask JARVIS is listed here, with each step it took
+            </Empty>
+          )
+        }
+        renderSectionHeader={({ section }) => (
+          <Text style={[type.small, { marginBottom: space.sm }]}>{section.title}</Text>
+        )}
+        renderSectionFooter={() => <View style={{ height: space.xl }} />}
+        renderItem={({ item, index, section }) => (
+          <TaskRow
+            task={item}
+            first={index === 0}
+            last={index === section.data.length - 1}
+            onPress={() => router.push(`/task/${item.task_id}`)}
+          />
+        )}
+      />
+    </View>
   );
-}
-
-function stateColor(s: string) {
-  if (s === 'completed') return colors.green;
-  if (s === 'failed' || s === 'cancelled') return colors.redText;
-  return colors.amber;
 }

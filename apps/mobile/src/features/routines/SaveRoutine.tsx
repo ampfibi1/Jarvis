@@ -18,7 +18,11 @@ export function SaveRoutine({ task }: { task: Task }) {
   if (saved) return <Muted>{`Saved. Say "${saved}" or tap it to do this again.`}</Muted>;
   if (!task.can_save) return null;
   if (!naming) {
-    return <Button title="Save as routine" variant="secondary" onPress={() => setNaming(true)} />;
+    return (
+      <View style={{ alignItems: 'flex-start' }}>
+        <Button title="Save as routine" icon="save" variant="secondary" small onPress={() => setNaming(true)} />
+      </View>
+    );
   }
 
   const wanted = name.trim();
@@ -51,8 +55,8 @@ export function SaveRoutine({ task }: { task: Task }) {
       />
       {replaces ? <Muted>This replaces the routine with the same name.</Muted> : null}
       <View style={styles.row}>
-        <Button title="Save" style={{ flex: 1 }} busy={busy} disabled={wanted.length < 2} onPress={() => void save()} />
-        <Button title="Not now" variant="secondary" style={{ flex: 1 }} onPress={() => setNaming(false)} />
+        <Button title="Save" busy={busy} disabled={wanted.length < 2} onPress={() => void save()} />
+        <Button title="Not now" variant="ghost" onPress={() => setNaming(false)} />
       </View>
       <ErrorText>{error}</ErrorText>
     </View>

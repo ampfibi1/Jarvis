@@ -9,7 +9,7 @@ export default function Index() {
   if (status === 'unknown') {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bg }}>
-        <ActivityIndicator color={colors.accent} />
+        <ActivityIndicator color={colors.muted} />
       </View>
     );
   }

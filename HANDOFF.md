@@ -1173,7 +1173,7 @@ computer-control bot.**
 
 - **Languages:** any BCP-47 tag instead of three languages. The AI answers and names its steps in the user's language (`action.say`); the English description stays for the rules. Risky words, stop words and spoken sentences cover many languages (`orchestration/words.py`, `apps/mobile/src/i18n/spoken.ts`).
 - **Instant commands** (`orchestration/instant.py`): opening apps, volume, scrolling and the like without an AI call. Phrases from Opensky, idea from Freefall; see `THIRD_PARTY_NOTICES.md`.
-- **App design:** deep-water colours, line icons, `expo-glass-effect` (`src/ui/Glass.tsx`), and a glass ball with 3D water as the talk button (`src/ui/Water.tsx`).
+- **App design:** deep-water colours, line icons, `expo-glass-effect` (`src/ui/Glass.tsx`), and water as the talk button (`src/ui/Water.tsx`; since replaced, see "water without a fixed shape").
 - **Water bar on the PC** (`island.py` decides, `water.py` moves and draws the water, `island_window.py` shows it): a clear layered window drawn with Pillow. The words are drawn by Windows (GDI), so every script has a font. About 3 % of one core at rest on the owner's PC, about 15 % while working. Starting JARVIS a second time opens the window through a named event.
 - **Not checked:** Liquid Glass on a real iPhone, an Android build with the new native modules, voice in other languages with real recordings, the bar on two screens with different scaling. The translations of the short sentences were not read by native speakers.
 
@@ -1220,3 +1220,21 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **Tests:** desktop 348 passed, plus a CI job on a real Windows desktop (`test_real_desktop.py`: Notepad, English and Bangla typing, reading it back, clicking by name).
 - **Not tested:** this version with the real phone; real Gemini together with real mouse input (the Calculator runs pressed buttons through UI Automation).
 - **Known limits:** apps without accessibility support still need clicks by position; the small backup model sometimes needs a second try; a big window shows only its first 250 controls.
+
+## 2026-12-25: one design for the app and the window (part of v0.8.0)
+
+- **Rule:** neutral graphite everywhere; water (talk button, STOP, bar on the PC) is the only decoration. One off-white button per page is the main action; light blue means focus or "on". Geist typeface.
+- **App:** values in `apps/mobile/src/ui/theme.ts`, parts in `components.tsx`, frame in `Shell.tsx`. Three layouts (`useLayout.ts`): phone below 720, tablet with an icon rail, computer from 1080 with a sidebar. Questions use `DialogHost.tsx`, not the browser's own boxes.
+- **Window:** `window_kit.py` has the same values and draws round cards, buttons, fields and the switch as pictures for ttk; `gui.py` only builds pages. Pictures must be opaque (`on=`) and about as large as the control, or Tk draws slowly. The fonts are loaded for this program only; without them it uses Segoe UI.
+- Nothing in the agent, the protocol or the rules changed.
+- **Checked:** every page at phone, tablet and computer size with a pretend desktop; every window page at 100, 125 and 150 %, small and wide; `tests/test_window.py` builds each page.
+- **Not checked:** the new look on a real phone, Safari and Firefox.
+
+## 2026-12-25: water without a fixed shape (part of v0.8.0)
+
+- **One shader for all:** `apps/desktop/src/jarvis_desktop/assets/water.glsl` draws the bar on the PC, the window's STOP, and the talk and STOP buttons of the app. After a change run `python scripts/sync_water.py`; a test compares the two copies. The body is a capsule with round ends and uneven, moving sides; light bends at the back and the front of the water, which gives the clear places, streaks and dark edges.
+- **Movement** is a small simulation, the same in `water.py` and `apps/mobile/src/ui/water/sim.ts`: 12 surface points that pull at each other, and up to 12 drops on threads that tear.
+- **PC:** `water_gl.py` uses the OpenGL of the graphics driver through ctypes (a hidden message-only window, a frame buffer, read back into memory). It runs on its own thread (`Studio`), so the window never waits. Without OpenGL, `water._plain` draws a simpler picture. `water_button.py` is the window's STOP. Bar on the owner's PC (Intel Iris Xe): about 3 % of one core at rest and 15 % while working.
+- **App:** `expo-gl` on phones. In browsers all water is drawn in one hidden WebGL area and copied, because browsers allow only a few. `expo-sensors` (accelerometer, no permission) makes it lean and splash; in browsers dragging the window does. Reduced motion shows a still picture; without graphics support there is a plain one.
+- The owner's pictures and videos of water were only the model for the look. They carry watermarks of stock libraries, so nothing of them is in the repository.
+- **Not checked:** a real phone (the Android build with `expo-gl` and `expo-sensors`, speed, battery, the direction of the lean), Safari and Firefox.
