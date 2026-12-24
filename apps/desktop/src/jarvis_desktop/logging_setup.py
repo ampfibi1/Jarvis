@@ -61,3 +61,4 @@ def configure_logging(level: str) -> None:
     root.setLevel(level.upper())
     # Never emit per-request access logs (they would include headers/paths).
     logging.getLogger("uvicorn.access").disabled = True
+    logging.getLogger("comtypes").setLevel(logging.WARNING)  # chatty at import

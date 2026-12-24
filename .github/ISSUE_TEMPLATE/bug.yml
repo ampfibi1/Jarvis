@@ -1,0 +1,24 @@
+name: Something doesn't work
+description: Tell us what you said and what JARVIS did
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you ask, and what happened?
+      placeholder: 'I said "open Spotify". JARVIS answered ... but I expected ...'
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: JARVIS, Windows and Android version
+      placeholder: JARVIS 0.6.0, Windows 11, Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of "jarvis-desktop doctor" (optional)
+      description: It prints counts only. Never paste your Gemini key or private screenshots.
+      render: text

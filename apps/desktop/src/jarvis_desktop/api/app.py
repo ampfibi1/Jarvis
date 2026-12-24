@@ -518,7 +518,7 @@ def status_payload(state: AgentState) -> dict[str, Any]:
 # --------------------------------------------------------------------------
 
 PUBLIC_PATHS = ("/v1/healthz", "/v1/pair")
-LOCAL_ONLY_PATHS = ("/v1/pairing/start", "/v1/devices")
+LOCAL_ONLY_PATHS = ("/v1/pairing/start", "/v1/devices", "/v1/memories")
 
 
 def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
@@ -678,6 +678,20 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
             release_control(state, "this PC")  # a removed phone can no longer do it
         state.executor.audit.write("device_revoked", device_id=device_id)
         return JSONResponse({"revoked": device_id})
+
+    # --- memory ----------------------------------------------------------------
+    @app.get("/v1/memories")
+    async def memories() -> dict[str, Any]:
+        store = state.executor.ctx.memory
+        return {"memories": store.all() if store else []}
+
+    @app.post("/v1/memories/{memory_id}/forget")
+    async def forget_memory(memory_id: int) -> Response:
+        store = state.executor.ctx.memory
+        if store is None or not store.forget(memory_id):
+            return _error(state, ErrorCode.INVALID_ARGS, "no memory with this number")
+        state.executor.audit.write("memory_forgotten", memory_id=memory_id)
+        return JSONResponse({"forgotten": memory_id})
 
     # --- voice -------------------------------------------------------------------
     @app.post("/v1/transcribe")

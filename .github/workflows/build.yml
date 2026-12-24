@@ -53,6 +53,9 @@ jobs:
           # keyring must find the Windows Credential Manager backend when frozen
           & $exe check-keyring
           if ($LASTEXITCODE -ne 0) { throw "keyring backend not found in the packaged app" }
+          # screen capture, UI Automation and the app list must work when frozen
+          & $exe doctor
+          if ($LASTEXITCODE -ne 0) { throw "a Windows feature is missing from the packaged app" }
       - name: Build installer (Inno Setup)
         shell: pwsh
         working-directory: .

@@ -13,6 +13,7 @@ import contextlib
 import ctypes
 import io
 import logging
+import os
 import subprocess
 import sys
 import threading
@@ -22,6 +23,7 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
+from jarvis_desktop.tools.com_worker import ComWorker
 from jarvis_desktop.tools.desktop import (
     ActionAbortedError,
     DesktopError,
@@ -29,9 +31,11 @@ from jarvis_desktop.tools.desktop import (
     MouseButton,
     Rect,
     Screenshot,
+    UiElement,
     WindowInfo,
 )
 from jarvis_desktop.tools.keys import EXTENDED_KEYS, VK_CODES
+from jarvis_desktop.tools.uia import UiaReader
 
 log = logging.getLogger(__name__)
 
@@ -288,6 +292,8 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         if sys.platform != "win32":
             raise RuntimeError("Win32DesktopAdapter requires Windows")
         self._abort = abort
+        self._com = ComWorker()
+        self._uia = UiaReader(self._com)
 
     # -- helpers ---------------------------------------------------------
     def _check_abort(self) -> None:
@@ -464,6 +470,48 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
             creationflags=CREATE_NEW_PROCESS_GROUP,
         )
         return proc.pid
+
+    def launch_app(self, launch_id: str) -> None:
+        # ``launch_id`` comes from Windows' own app list (installed_apps), never
+        # from the model. Explorer is how the Start menu opens every kind of app.
+        explorer = Path(os.environ["SYSTEMROOT"]) / "explorer.exe"
+        subprocess.Popen(  # noqa: S603
+            [str(explorer), f"shell:AppsFolder\\{launch_id}"],
+            shell=False,
+            close_fds=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+    def installed_apps(self) -> list[tuple[str, str, str]]:
+        """(name, launch id, target path) of everything in the Start menu."""
+
+        def collect() -> list[tuple[str, str, str]]:
+            sys.coinit_flags = 0  # type: ignore[attr-defined]
+            import comtypes.client
+
+            shell = comtypes.client.CreateObject("Shell.Application", dynamic=True)
+            items = shell.NameSpace("shell:AppsFolder").Items()
+            found = []
+            for i in range(items.Count):
+                item = items.Item(i)
+                target = item.ExtendedProperty("System.Link.TargetParsingPath")
+                found.append((str(item.Name), str(item.Path), str(target or "")))
+            return found
+
+        return self._com.call(collect, timeout_s=30)
+
+    def read_controls(self, hwnd: int, limit: int = 250) -> list[UiElement]:
+        return self._uia.read(hwnd, limit)
+
+    def ui_elements(self, hwnd: int, limit: int = 250) -> list[UiElement]:
+        """Controls of a window, or nothing if the program does not answer."""
+        try:
+            return self.read_controls(hwnd, limit)
+        except Exception as e:
+            log.info("ui elements unavailable", extra={"fields": {"error": type(e).__name__}})
+            return []
 
     def mouse_move(self, x: int, y: int) -> None:
         self._check_abort()

@@ -10,13 +10,18 @@
 # one-file builds. No secrets are bundled: the Gemini key lives in Windows
 # Credential Manager, the session token is created at runtime.
 # ruff: noqa
+import comtypes.client
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+
+# Generates comtypes.gen.UIAutomationClient now, so the packaged app has it.
+comtypes.client.GetModule("UIAutomationCore.dll")
 
 hidden = (
     collect_submodules("uvicorn")
     + collect_submodules("websockets")
     + collect_submodules("google.genai")
-    + ["keyring.backends.Windows"]
+    + collect_submodules("comtypes.gen")
+    + ["keyring.backends.Windows", "comtypes.client.dynamic", "comtypes.stream"]
 )
 # keyring finds its Windows backend through package entry points, and some
 # libraries read their own version from metadata: ship that metadata.

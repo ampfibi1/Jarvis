@@ -70,6 +70,7 @@ class Runtime:
         from jarvis_desktop.security.secrets import get_api_key
         from jarvis_desktop.storage.audit import AuditLog
         from jarvis_desktop.storage.database import Database
+        from jarvis_desktop.storage.memory import MemoryStore
         from jarvis_desktop.tools.registry import ToolContext
 
         self.settings = settings
@@ -89,9 +90,12 @@ class Runtime:
         ctx = ToolContext(
             self.adapter, apps, kill, screenshot_max_width=settings.screenshot_max_width
         )
+        self.ctx = ctx
         self.executor = Executor(ctx, self.audit, timeout_s=settings.tool_timeout_s)
         self.provider = build_provider(settings, get_api_key())
         self.db = Database(settings.db_path)
+        ctx.memory = MemoryStore(self.db)
+        threading.Thread(target=self._find_apps, name="jarvis-apps", daemon=True).start()
         token = generate_token()
         REDACTOR.add_secret(token)
         self.token_path = write_token_file(settings.data_dir, token)
@@ -123,6 +127,17 @@ class Runtime:
         self.server = uvicorn.Server(config)
         self.hotkey: Any = None
         self._closed = False
+
+    def _find_apps(self) -> None:
+        """List the Start menu in the background; it takes a few seconds."""
+        from jarvis_desktop.security.catalog import build_catalog
+
+        try:
+            self.ctx.catalog = build_catalog(self.adapter.installed_apps())
+        except Exception as e:  # JARVIS still works with the built-in apps
+            log.warning("app list unavailable", extra={"fields": {"error": type(e).__name__}})
+            return
+        log.info("installed apps found", extra={"fields": {"count": len(self.ctx.catalog)}})
 
     def _log_startup(self) -> None:
         s = self.settings

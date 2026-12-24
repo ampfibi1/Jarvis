@@ -1,0 +1,10 @@
+name: Idea
+description: Something JARVIS should be able to do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to say to JARVIS, and what should it do?
+    validations:
+      required: true

@@ -44,7 +44,8 @@ security/
   secrets.py          Gemini key from env or Windows Credential Manager
 tools/
   schemas.py          typed argument models (extra fields forbidden)
-  registry.py         the 12 registered tools + guards (bounds, focus, elevation)
+  registry.py         the registered tools + guards (bounds, focus, elevation, control still there)
+  uia.py com_worker.py  names, values and places of controls (UI Automation, own thread)
   desktop.py          DesktopAdapter Protocol
   win32.py            ctypes SendInput / Win32 windows / mss screenshots (Windows only)
   fake.py             in-memory adapter for tests and `serve --fake`

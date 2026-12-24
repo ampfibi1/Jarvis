@@ -19,7 +19,21 @@ TITLE_MAX = 40
 
 # Validated argument keys whose values are safe to record verbatim.
 SAFE_ARG_KEYS = frozenset(
-    {"x", "y", "button", "count", "notches", "monitor", "app", "key", "keys", "expected_process"}
+    {
+        "x",
+        "y",
+        "button",
+        "count",
+        "notches",
+        "monitor",
+        "app",
+        "key",
+        "keys",
+        "expected_process",
+        "element",
+        "elements",
+        "memory_id",
+    }
 )
 
 

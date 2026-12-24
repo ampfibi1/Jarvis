@@ -174,7 +174,12 @@ class Executor:
                 audit_fields["approval"] = "required"
                 raise ToolError(ErrorCode.APPROVAL_REQUIRED, decision.reason)
 
-        if spec.is_input or tool in ("open_application", "focus_window", "open_url"):
+        if spec.is_input or tool in (
+            "open_application",
+            "focus_window",
+            "switch_window",
+            "open_url",
+        ):
             if origin == "ai" and self.control.owner == "human":
                 raise ToolError(
                     ErrorCode.CONTROL_HELD_BY_HUMAN, "a person has manual control; AI is paused"

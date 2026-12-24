@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jarvis-desktop"
-version = "0.5.1"
+version = "0.6.0"
 description = "JARVIS Windows desktop agent: voice-controlled, approval-gated PC automation"
 requires-python = ">=3.13"
 dependencies = [
@@ -22,6 +22,7 @@ windows = [
     "mss==10.2.0",
     "pillow==13.0.0",
     "keyring==25.7.0",
+    "comtypes==1.5.1; sys_platform == 'win32'",  # UI Automation: read buttons and text by name
 ]
 packaging = [
     "pyinstaller==6.22.3",
@@ -67,7 +68,7 @@ packages = ["jarvis_desktop"]
 platform = "win32"
 
 [[tool.mypy.overrides]]
-module = ["mss", "mss.*", "keyring", "keyring.*"]
+module = ["mss", "mss.*", "keyring", "keyring.*", "comtypes", "comtypes.*"]
 ignore_missing_imports = true
 
 [tool.ruff.lint.isort]

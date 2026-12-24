@@ -35,6 +35,11 @@ jobs:
           mypy --platform linux --exclude "tools/win32\.py"
       - name: Tests (unit + mocked integration; no real desktop input)
         run: python -m pytest -q -rs
+      - name: Real Windows desktop (opens Notepad, types, reads it back, clicks)
+        if: runner.os == 'Windows'
+        env:
+          JARVIS_REAL_DESKTOP_TESTS: "1"
+        run: python -m pytest -q -rs tests/test_real_desktop.py
 
   mobile:
     runs-on: ubuntu-latest

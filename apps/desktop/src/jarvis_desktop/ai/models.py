@@ -49,6 +49,8 @@ class AgentDecision(BaseModel):
     summary: Annotated[str, _clip(600), Field(max_length=600)] = ""
     action: ProposedAction | None = None
     question: Annotated[str, _clip(500), Field(max_length=500)] | None = None
+    # With "done": text copied from the screen that proves it. Checked by the agent.
+    evidence: Annotated[str, _clip(300), Field(max_length=300)] = ""
 
 
 # JSON Schema handed to Gemini (kept to widely supported keywords).
@@ -70,6 +72,10 @@ DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
             "required": ["tool", "args_json", "description"],
         },
         "question": {"type": "string"},
+        "evidence": {
+            "type": "string",
+            "description": "Only with status done: exact text copied from OBSERVATION as proof",
+        },
     },
     "required": ["status", "summary"],
 }

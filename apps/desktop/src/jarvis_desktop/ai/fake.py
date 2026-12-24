@@ -19,18 +19,24 @@ class ScriptedProvider:
     prompts: list[str] = field(default_factory=list)
     screenshots: list[bytes | None] = field(default_factory=list)
     name: str = "scripted"
+    # Answer the agent's proof check for "done" without a scripted decision.
+    confirm_done: bool = True
+    _done: AgentDecision | None = None
 
     async def decide(self, prompt: str, screenshot_jpeg: bytes | None) -> AgentDecision:
         self.prompts.append(prompt)
         self.screenshots.append(screenshot_jpeg)
+        if self.confirm_done and self._done is not None and "PROOF CHECK:" in prompt:
+            confirmed, self._done = self._done, None
+            return confirmed.model_copy(update={"evidence": "question"})
         if not self.decisions:
             return AgentDecision(status="cannot_do", summary="script exhausted")
         item = self.decisions.pop(0)
         if isinstance(item, ProviderError):
             raise item
-        if callable(item):
-            return item(prompt)
-        return item
+        decision = item(prompt) if callable(item) else item
+        self._done = decision if decision.status == "done" else None
+        return decision
 
     async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
         return self.transcript
