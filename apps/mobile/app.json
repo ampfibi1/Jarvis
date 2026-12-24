@@ -3,7 +3,7 @@
     "name": "JARVIS",
     "slug": "jarvis-mobile",
     "scheme": "jarvis",
-    "version": "0.8.0",
+    "version": "0.9.0",
     "orientation": "portrait",
     "backgroundColor": "#0c0d0f",
     "android": {

@@ -85,13 +85,15 @@ The envelope format above is unchanged (`protocol: 1`). These are additional com
 
 ## Remote reachability
 
-The agent still listens only on `127.0.0.1`. To reach it from the phone, use Tailscale on both devices and publish the local port to your tailnet over HTTPS:
+The API listens only on `127.0.0.1`. Phones come through an encrypted channel (`jarvis_desktop/link`, `apps/mobile/src/services/link`) that forwards to it:
 
-```
-tailscale serve --bg http://127.0.0.1:8765
-```
+- **Ways:** `ws://<home address>:<port+1>/link` directly, or `wss://<relay>/v1/phone/<room>`. The PC holds `wss://<relay>/v1/host/<room>` with `Authorization: Bearer <relay secret>`; `room` is the first half of the secret's SHA-256, base64url.
+- **Handshake:** `Noise_NK_25519_ChaChaPoly_SHA256`, prologue `jarvis-link-1`, one binary WebSocket message each way. The PC's static key is in the QR code.
+- **Messages:** each Noise message holds a flag byte (`0` more follows, `1` last) and data. Joined, they are a JSON line, `\n`, and a body. One connection carries one request (`{"method","path","headers"}`, answered with `{"status","headers"}` and the body) or, with method `WS`, one `/v1/ws` session: answer `{"status":101,"direct":[…]}`, then the JSON text messages of this document.
+- **Between PC and relay:** `kind` (1 open, 2 data, 3 close), phone number (4 bytes, big endian), data. Close codes: 4404 bad path, 4403 not your room, 4503 the PC is not here, 4429 too many phones, 4409 replaced by a newer connection of the same PC.
+- **QR code:** `https://<relay>/pair#k=<key>&c=<code>&i=<room>[&d=<addresses>]`, or without a relay `jarvis://pair?k=…&c=…&d=…`.
 
-Then set `JARVIS_PUBLIC_HOSTNAMES=<pc-name>.<tailnet>.ts.net` so the Host check accepts that name. The phone uses `https://<pc-name>.<tailnet>.ts.net` and `wss://…/v1/ws`. Nothing is exposed to the public internet.
+With your own HTTPS proxy in front of the agent, set `JARVIS_PUBLIC_HOSTNAMES=<its name>`; clients then use `https://<name>` and `wss://<name>/v1/ws` as before 0.9.
 
 ## Credentials
 

@@ -93,7 +93,8 @@ def validate_bind_host(host: str) -> str:
     """Return the host if it is a literal loopback IP, else raise ConfigError.
 
     Hostnames (even "localhost") are rejected so DNS/hosts-file tricks cannot
-    widen the bind; 0.0.0.0, ::, LAN and Tailscale IPs are rejected in Phase 1.
+    widen the bind; 0.0.0.0, :: and LAN addresses are rejected. Phones come
+    through jarvis_desktop.link.
     """
     try:
         ip = ipaddress.ip_address(host.strip("[]"))

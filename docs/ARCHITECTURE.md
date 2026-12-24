@@ -17,7 +17,8 @@ Checked on 2026-12-14 before any change:
 
 ```
 phone app (apps/mobile)                 CLI on the PC
-   |  wss:// via Tailscale Serve           |  http://127.0.0.1, per-start token
+   |  link/: end-to-end encrypted, over    |  http://127.0.0.1, per-start token
+   |  the home network or relay/           |
    |  device credential                    |
    +--------------- 127.0.0.1:8765 --------+   JSON envelopes (packages/protocol)
    v
@@ -102,7 +103,7 @@ The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an inst
 | UI Automation library | pywinauto vs comtypes | **Neither in Phase 1.** Raw ctypes Win32. pywinauto's Python 3.13 support is unverified; decide in Phase 2 with a spike. |
 | Input library | pyautogui / pynput / SendInput | **ctypes SendInput** (Unicode typing for Bangla; pyautogui is stale and VK-based). |
 | Mobile voice path | On-device bn-BD STT vs record on phone → PC → Gemini | **Phone records, PC transcribes via Gemini** (Phase 4). Keeps the API key off the phone. |
-| Remote transport | WSS via Tailscale Serve vs binding the Tailscale IP | **Tailscale Serve** (HTTPS terminated by Tailscale, proxied to 127.0.0.1). The agent never binds anything but loopback; remote Host names must be listed in `JARVIS_PUBLIC_HOSTNAMES`. |
+| Remote transport | Tailscale (until 0.8), WebRTC, public tunnels, an own channel | **An own channel over WebSockets** (`link/`), because a second app and account were the hardest part of setup. Noise NK with established libraries (`cryptography`, `@noble`), a relay that cannot read anything. The API itself never binds anything but loopback. |
 | Computer Use | Use Gemini Computer Use for desktop vs semantic tools | **Not in Phase 2.** Desktop-environment support on Windows is unverified; semantic tools first. See docs/GEMINI_INTEGRATION.md. |
 | Gemini API surface | Interactions API (SDK's recommendation) vs `generate_content` | **`generate_content` with `response_json_schema`.** Still fully supported, simpler to stub in tests, and stateless (nothing kept server-side). Revisit if it is deprecated. |
 | Plan up front vs step by step | Full `TaskPlan` vs one action per call | **One action per call.** The screen changes after each action; a fixed plan goes stale and is harder to approve safely. Costs more requests on the free tier. |

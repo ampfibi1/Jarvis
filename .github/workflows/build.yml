@@ -5,8 +5,10 @@ name: build
 #   (Actions tab -> run -> "Artifacts", 30 days).
 # - Push to main with a new __version__ (or a v* tag): also publishes them
 #   on a GitHub Release.
-# No secrets are used or bundled. The APK is signed with the default debug
-# key, so it is for sideloading (personal use), not for the Play Store.
+# The APK is signed with the project's own key when these repository secrets exist:
+#   ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
+# (see docs/DEVELOPMENT.md). Pull requests from forks never see them and get Android's
+# public debug key.
 
 on:
   pull_request:
@@ -60,9 +62,12 @@ jobs:
             & $exe status
             if ($LASTEXITCODE -eq 0) { $ok = $true; break }
           }
+          # the encryption library works when frozen: the PC made its own key
+          $key = Test-Path "$env:JARVIS_DATA_DIR\link.json"
           $page = if ($ok) { (Invoke-WebRequest "http://127.0.0.1:8765/pair").Content } else { "" }
           Stop-Process -Id $p.Id -Force
           if (-not $ok) { throw "packaged agent did not answer 'status'" }
+          if (-not $key) { throw "the packaged agent has no key for the connection to phones" }
           if ($page -notmatch "<title>JARVIS</title>") { throw "browser app is not in the package" }
           # keyring must find the Windows Credential Manager backend when frozen
           & $exe check-keyring
@@ -122,8 +127,23 @@ jobs:
         working-directory: apps/mobile/android
         # One automatic retry for other transient download failures.
         run: ./gradlew assembleRelease --no-daemon || { echo "retrying once in 60 s"; sleep 60; ./gradlew assembleRelease --no-daemon; }
-      - name: Rename
-        run: cp android/app/build/outputs/apk/release/app-release.apk JARVIS-Android.apk
+      - name: Sign with the project's key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk JARVIS-Android.apk
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          if [ -n "$KEYSTORE" ]; then
+            trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
+            printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+            "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias "$KS_ALIAS" \
+              --ks-pass env:KS_PASS JARVIS-Android.apk
+          else
+            echo "::warning::No signing key in the secrets: this APK has Android's public debug key."
+          fi
+          "$tools/apksigner" verify --print-certs JARVIS-Android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Android
@@ -142,6 +162,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write # for the proof of origin
+      attestations: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -164,12 +186,32 @@ jobs:
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"
             echo "draft=true" >> "$GITHUB_OUTPUT"
+            # Only for the draft. A published release keeps the text its editor wrote.
+            {
+              echo "notes<<END_OF_NOTES"
+              echo "**PC:** run **JARVIS-Setup.exe**. **Phone:** install **JARVIS-Android.apk**, or just scan the QR code to use the browser."
+              echo "Step by step: [INSTALL.md](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/INSTALL.md)."
+              echo
+              echo "Check a download: \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`, or compare it with SHA256SUMS.txt."
+              echo "END_OF_NOTES"
+            } >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/download-artifact@v4
         if: steps.v.outputs.publish == 'true'
         with:
           path: out
           merge-multiple: true
+      - name: Checksums
+        if: steps.v.outputs.publish == 'true'
+        working-directory: out
+        run: sha256sum JARVIS-Setup.exe JARVIS-Android.apk | tee SHA256SUMS.txt
+      - name: Proof that these files were built here, from this commit
+        if: steps.v.outputs.publish == 'true'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: |
+            out/JARVIS-Setup.exe
+            out/JARVIS-Android.apk
       - uses: softprops/action-gh-release@v2
         if: steps.v.outputs.publish == 'true'
         with:
@@ -180,7 +222,5 @@ jobs:
           files: |
             out/JARVIS-Setup.exe
             out/JARVIS-Android.apk
-          body: |
-            **PC:** download and run **JARVIS-Setup.exe**. **Phone:** download and install **JARVIS-Android.apk**.
-            Step-by-step: [INSTALL.md](https://github.com/${{ github.repository }}/blob/main/docs/INSTALL.md).
-            Personal, unsigned build: Windows SmartScreen and Android will warn before installing.
+            out/SHA256SUMS.txt
+          body: ${{ steps.v.outputs.notes }}

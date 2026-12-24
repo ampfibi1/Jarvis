@@ -70,36 +70,19 @@ eas build -p android --profile preview       # installable release APK (sideload
 eas build -p android --profile production    # AAB for Play
 ```
 
-## Connect the phone to the PC (Tailscale)
+## Connection and pairing
 
-The PC agent only listens on `127.0.0.1`. Tailscale gives it a private HTTPS name that only
-your own devices can reach.
+1. The PC shows a QR code (JARVIS window, or `jarvis-desktop pair`) with its public key, a one-time code and
+   the ways to reach it. It works once, for 120 s.
+2. **Scan QR code** reads it, connects (`src/services/link`), and exchanges the code for this device's own key.
+3. The app stores `{link, deviceId, secret}` in SecureStore.
 
-1. Install Tailscale on the Windows PC and on the phone, and sign in to the same account on both.
-2. In the Tailscale admin console, enable **MagicDNS** and **HTTPS certificates**.
-3. On the PC: `tailscale serve --bg http://127.0.0.1:8765`
-4. Set `JARVIS_PUBLIC_HOSTNAMES=<pc-name>.<tailnet>.ts.net` for the agent and restart it.
-5. On the phone, make sure Tailscale is connected. Opening `https://<pc-name>.<tailnet>.ts.net/v1/healthz`
-   in the phone's browser should return OK.
-
-Pick a machine name that does not identify you: HTTPS certificate names appear in public
-Certificate Transparency logs.
-
-## Pairing
-
-1. On the PC, start pairing (`POST /v1/pairing/start` with the local token, using the JARVIS
-   desktop CLI). It shows an **8-character code** that is valid for 120 s and allows 5 attempts.
-2. In the app's **Pair** screen, enter the PC address (`https://<pc-name>.<tailnet>.ts.net`),
-   the code, and a name for this phone, then tap **Pair**.
-3. The app stores `{baseUrl, deviceId, secret}` in SecureStore and connects to `wss://…/v1/ws`.
+Everything runs through one encrypted channel: `reach.ts` decides, per stored PC, between it and plain
+`https://` for a PC behind its owner's own proxy. On the same Wi-Fi the app uses `ws://` to home addresses only;
+that is why the manifest allows cleartext. What travels there is encrypted by the channel.
 
 To unpair, go to **Settings → Unpair**. This deletes the credential from the phone. Also
-revoke it on the PC with `jarvis-desktop devices revoke <device_id>`; the id is shown in Settings.
-
-Release builds accept `https://` only. Development builds also accept `http://10.0.2.2:8765`
-(the Android emulator's address for the host) and loopback, so you can test against an agent
-on your dev machine. The debug manifest that Expo/RN generate allows cleartext for this.
-The release manifest does not.
+remove it on the PC, in the JARVIS window or with `jarvis-desktop devices revoke <device_id>`.
 
 ## Using it
 

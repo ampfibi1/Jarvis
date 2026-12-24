@@ -3,8 +3,8 @@
 Request pipeline: Host/Origin check -> credential (local token or paired
 device) -> size/content-type -> envelope schema -> freshness/replay ->
 dispatch. Every desktop action then goes through the Executor (validation +
-policy + guards). The phone reaches this API only through a private tunnel
-(Tailscale Serve) that forwards to 127.0.0.1.
+policy + guards). The phone reaches this API only through the
+end-to-end encrypted channel of jarvis_desktop.link, which forwards to 127.0.0.1.
 """
 
 from __future__ import annotations

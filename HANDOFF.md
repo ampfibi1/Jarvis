@@ -1238,3 +1238,13 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **App:** `expo-gl` on phones. In browsers all water is drawn in one hidden WebGL area and copied, because browsers allow only a few. `expo-sensors` (accelerometer, no permission) makes it lean and splash; in browsers dragging the window does. Reduced motion shows a still picture; without graphics support there is a plain one.
 - The owner's pictures and videos of water were only the model for the look. They carry watermarks of stock libraries, so nothing of them is in the repository.
 - **Not checked:** a real phone (the Android build with `expo-gl` and `expo-sensors`, speed, battery, the direction of the lean), Safari and Firefox.
+
+## 2026-12-25: a built-in connection instead of Tailscale (v0.9.0)
+
+- **Why:** the owner wants "just install, scan the QR code, control". Tailscale meant a second app and account on every device.
+- **How:** `link/` on the PC and `services/link/` in the app speak Noise NK over WebSockets, directly on the same Wi-Fi or through `relay/` (Cloudflare Worker with one Durable Object per PC; the same rules in Python for self-hosting and tests). The API did not change and stays on loopback; phones only pass an allowlist of its routes. Details: `docs/SECURITY.md`, `docs/API_PROTOCOL.md`.
+- **Setup:** two steps on the PC (AI key, QR code). The phone's camera opens the browser version, so nothing has to be installed there.
+- **`DEFAULT_RELAY` in `config.py`** is the relay built into releases. Changing it later cuts off devices paired through the old one until they are paired again.
+- **Installing:** one-line install that checks a checksum, `SHA256SUMS.txt` and GitHub's proof of origin in each release, an own Android key when the secrets exist.
+- **Checked:** the same tests against the Python relay and Cloudflare's runtime on this PC; the browser version through it: pair, live screen, STOP, reconnect after the relay went away, removal on the PC.
+- **Not checked:** a real phone, a direct connection on real Wi-Fi with the Windows firewall question, and an outside security review.

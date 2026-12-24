@@ -35,7 +35,7 @@ cd apps\desktop
 .venv\Scripts\jarvis-desktop devices [list|revoke <device_id>]
 ```
 
-End-user setup (Tailscale, phone, autostart): `docs/SETUP.md`.
+End-user setup (phone, autostart): `docs/SETUP.md`.
 
 Files (all under `%LOCALAPPDATA%\Jarvis`, override with `JARVIS_DATA_DIR`):
 
@@ -93,3 +93,13 @@ CI (`.github/workflows/ci.yml`) runs the desktop checks on `ubuntu-latest` and `
 3. Policy rule in `security/policy.py` (unknown tools are denied).
 4. Adapter method in `tools/desktop.py`, `fake.py`, `win32.py`.
 5. Tests, regenerate `packages/protocol`, update `docs/ARCHITECTURE.md`.
+
+## Signing the Android app
+
+Android accepts an update only when it is signed with the same key as the installed app. Without a key of its own the project's APK carries Android's public debug key, which anybody has, and which Play Protect trusts less. To give it one, once:
+
+```powershell
+keytool -genkeypair -keystore release.keystore -alias jarvis -keyalg RSA -keysize 4096 -validity 10000
+```
+
+Store it in the repository's secrets as `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and `ANDROID_KEY_ALIAS`, and keep a copy somewhere safe: a lost key cannot be replaced. After the change everyone has to uninstall the old app once.
