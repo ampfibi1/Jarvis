@@ -454,11 +454,12 @@ def test_relay_rooms(relay: str, tmp_path: Path) -> None:
                 await pc.send(frame(DATA, who, b"to a"))
                 assert await a.recv() == b"to a"
                 other = second if who == first else first
+                await b.send(b"from b")  # as every phone does first
+                assert await anext(frames) == (DATA, other, b"from b")
                 await pc.send(frame(CLOSE, other))
                 with pytest.raises(ConnectionClosed):
                     await asyncio.wait_for(b.recv(), 5)
-            kinds = {(await anext(frames))[0] for _ in range(1)}
-            assert kinds == {CLOSE}
+            assert (await anext(frames))[0] == CLOSE
 
             # The PC connects again before the relay noticed that it was gone.
             async with _host(relay, me) as again, ws_connect(phone_address) as c:
