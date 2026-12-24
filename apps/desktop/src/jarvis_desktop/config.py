@@ -39,6 +39,7 @@ FILE_KEYS = frozenset(
         "JARVIS_AUDIT_VERBOSE",
         "GEMINI_TEXT_MODEL",
         "GEMINI_TRANSCRIBE_MODEL",
+        "GEMINI_FALLBACK_MODELS",
         "JARVIS_PLANNER_SEND_SCREENSHOT",
         "JARVIS_MAX_TASK_STEPS",
         "JARVIS_APPROVAL_TIMEOUT_S",
@@ -102,6 +103,9 @@ def validate_bind_host(host: str) -> str:
 # Placeholder default from the 2026-12-14 research (docs/GEMINI_INTEGRATION.md);
 # the agent checks it against the live model list at startup.
 DEFAULT_TEXT_MODEL = "gemini-3.8-flash"
+# Asked, in this order, only while the main model is overloaded, slow or rate
+# limited. Same Google API and key.
+DEFAULT_FALLBACK_MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 
 # Hosts the AI may open without asking (search engines / assistants the user
 # named). Any other URL the model proposes needs approval, since a URL can
@@ -126,11 +130,25 @@ def validate_public_hostname(name: str) -> str:
     return host
 
 
+_MODEL_RE = re.compile(r"[a-z0-9][a-z0-9.\-]{1,80}")
+
+
 def _model(env: Mapping[str, str], key: str, default: str) -> str:
     value = env.get(key) or default
-    if not re.fullmatch(r"[a-z0-9][a-z0-9.\-]{1,80}", value):
+    if not _MODEL_RE.fullmatch(value):
         raise ConfigError(f"{key} must be a model id like 'gemini-x.y-flash'")
     return value
+
+
+def _models(env: Mapping[str, str], key: str, default: tuple[str, ...]) -> tuple[str, ...]:
+    """Comma-separated model ids; set but empty means none."""
+    raw = env.get(key)
+    if raw is None:
+        return default
+    values = tuple(v.strip() for v in raw.split(",") if v.strip())
+    if not all(_MODEL_RE.fullmatch(v) for v in values):
+        raise ConfigError(f"{key} must be model ids separated by commas")
+    return values
 
 
 def _bool(env: Mapping[str, str], key: str, default: bool) -> bool:
@@ -173,6 +191,7 @@ class Settings:
     public_hostnames: tuple[str, ...] = ()
     gemini_text_model: str = DEFAULT_TEXT_MODEL
     gemini_transcribe_model: str = DEFAULT_TEXT_MODEL
+    gemini_fallback_models: tuple[str, ...] = DEFAULT_FALLBACK_MODELS
     planner_send_screenshot: bool = True
     max_task_steps: int = 25
     approval_timeout_s: int = 120
@@ -228,6 +247,7 @@ class Settings:
             gemini_transcribe_model=_model(
                 env, "GEMINI_TRANSCRIBE_MODEL", _model(env, "GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
             ),
+            gemini_fallback_models=_models(env, "GEMINI_FALLBACK_MODELS", DEFAULT_FALLBACK_MODELS),
             planner_send_screenshot=_bool(env, "JARVIS_PLANNER_SEND_SCREENSHOT", True),
             max_task_steps=_int(env, "JARVIS_MAX_TASK_STEPS", 25, 1, 100),
             approval_timeout_s=_int(env, "JARVIS_APPROVAL_TIMEOUT_S", 120, 15, 900),

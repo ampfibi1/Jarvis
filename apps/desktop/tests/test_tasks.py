@@ -205,8 +205,43 @@ def test_approval_expiry_cancels(ai_state, ai, provider, adapter) -> None:
     adapter.foreground = adapter.add_window("notepad.exe").hwnd
     provider.decisions = [act("keyboard_press", '{"key": "enter"}', "Press Enter")]
     submit(ai)
-    wait_until(ai, task_state("cancelled"))
+    s = wait_until(ai, task_state("cancelled"))
+    assert "in time" in s["active_task"]["message"]  # not "You rejected the step"
     assert not [c for c in adapter.calls if c[0] == "press_keys"]
+
+
+def test_unreadable_screen_gives_a_clear_message(ai, provider, adapter, monkeypatch) -> None:
+    def locked(*_a: Any, **_k: Any) -> None:
+        raise OSError("BitBlt failed")
+
+    monkeypatch.setattr(adapter, "capture", locked)
+    provider.decisions = [done()]
+    submit(ai)
+    s = wait_until(ai, task_state("failed"))
+    assert "locked" in s["active_task"]["message"]
+
+
+def test_new_task_hands_back_own_manual_control(ai, provider) -> None:
+    cmd(ai, "control.take")
+    provider.decisions = [done()]
+    submit(ai)
+    s = wait_until(ai, task_state("completed"))  # used to sit "paused" for ever
+    assert s["control_owner"] == "ai"
+
+
+def test_answer_from_returning_phone_continues_task(ai_state, ai, provider) -> None:
+    provider.decisions = [
+        AgentDecision(status="need_user_input", summary="?", question="q"),
+        done(),
+    ]
+    tid = submit(ai)
+    task = ai_state.tasks.get(tid)
+    task.origin_device = "abcdabcdabcdabcd"
+    wait_until(ai, task_state("needs_user_input"))
+    ai_state.tasks.on_device_disconnected("abcdabcdabcdabcd")
+    assert ai.portal is not None
+    ai.portal.call(ai_state.tasks.answer, tid, "a", "abcdabcdabcdabcd")
+    wait_until(ai, task_state("completed"))
 
 
 def test_question_and_answer(ai, provider, adapter) -> None:

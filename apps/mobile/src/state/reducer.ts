@@ -83,12 +83,15 @@ export function applyEvent(state: AppState, ev: AgentEvent): AppState {
   switch (ev.type) {
     case 'hello_ok': {
       const { control_owner, ...status } = ev.payload;
-      return { ...state, status, controlOwner: control_owner };
+      return applySnapshot({ ...state, status, controlOwner: control_owner }, ev.payload);
     }
     case 'status':
     case 'stopped':
     case 'resumed':
-      return { ...state, status: ev.payload };
+      return applySnapshot(
+        { ...state, status: ev.payload, controlOwner: ev.payload.control_owner ?? state.controlOwner },
+        ev.payload,
+      );
     case 'heartbeat':
     case 'tool_result':
       return state;
@@ -124,6 +127,27 @@ export function applyEvent(state: AppState, ev: AgentEvent): AppState {
     default:
       return state;
   }
+}
+
+/**
+ * The agent's status lists the task it is on and every approval still open.
+ * Without this, an approval requested while the phone was away never showed up.
+ */
+function applySnapshot(state: AppState, p: StatusPayload): AppState {
+  let next = state;
+  if (p.active_task) {
+    next = upsertTask(next, p.active_task, true);
+    if (!next.currentTaskId && !isTerminal(p.active_task)) {
+      next = { ...next, currentTaskId: p.active_task.task_id };
+    }
+  }
+  if (Array.isArray(p.pending_approvals)) {
+    next = {
+      ...next,
+      approvals: Object.fromEntries(p.pending_approvals.map((a) => [a.approval_id, a])),
+    };
+  }
+  return next;
 }
 
 function upsertTask(state: AppState, task: Task, live: boolean): AppState {

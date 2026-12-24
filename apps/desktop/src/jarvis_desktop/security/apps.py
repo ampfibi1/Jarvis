@@ -173,6 +173,17 @@ class AppResolver:
     def ids(self) -> list[str]:
         return sorted(self._apps)
 
+    def installed_ids(self) -> list[str]:
+        """Allowlisted apps that can really be started on this PC."""
+        found = []
+        for app_id in self.ids():
+            try:
+                self.resolve_executable(app_id)
+            except AppNotFoundError:
+                continue
+            found.append(app_id)
+        return found
+
     def entry(self, app_id: str) -> AppEntry:
         try:
             return self._apps[app_id]

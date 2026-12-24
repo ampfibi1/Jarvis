@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Image, ScrollView, Text, View } from 'react-native';
 
 import type { Approval } from '../../protocol/types';
-import { describeError, respondApproval } from '../../services/session';
+import { clockOffset, describeError, respondApproval } from '../../services/session';
 import { Button, Card, ErrorText, Label, Muted, styles } from '../../ui/components';
 import { colors } from '../../ui/theme';
 import { secondsLeft, useNow } from '../../util/useNow';
@@ -10,7 +10,7 @@ import { secondsLeft, useNow } from '../../util/useNow';
 /** Shows exactly what will run (tool + full args) and asks Approve / Reject. */
 export function ApprovalCard({ approval }: { approval: Approval }) {
   const now = useNow(1000);
-  const left = secondsLeft(approval.expires_at, now);
+  const left = secondsLeft(approval.expires_at, now + clockOffset());
   const expired = left <= 0;
   const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
   const [error, setError] = useState<string | null>(null);

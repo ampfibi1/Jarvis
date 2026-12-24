@@ -12,10 +12,14 @@ import type { RawUploader } from './http';
  */
 export const nativeUploader: RawUploader = async (url, fileUri, headers) => {
   let firstError: unknown = null;
+  let timedOut = false;
   try {
     const data = await new File(fileUri).arrayBuffer();
     const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 60_000);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      ctrl.abort();
+    }, 60_000);
     try {
       const res = await fetch(url, {
         method: 'POST',
@@ -30,6 +34,9 @@ export const nativeUploader: RawUploader = async (url, fileUri, headers) => {
   } catch (e) {
     firstError = e;
   }
+  // The PC already has the recording: sending it again would only make the user
+  // wait twice and use up the Gemini quota.
+  if (timedOut) throw new Error('the PC took too long to answer');
   try {
     const r = await FileSystem.uploadAsync(url, fileUri, {
       httpMethod: 'POST',

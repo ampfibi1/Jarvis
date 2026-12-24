@@ -54,7 +54,9 @@ Done. The phone shows **Online**. If it says it can't reach the PC, it shows a b
 | Phone went back to the pairing screen | It was removed on the PC, or JARVIS was reinstalled. Pair again. |
 | Commands fail with a clock message | Turn on automatic date & time on the phone and the PC. |
 | Voice says *Could not upload the recording to the PC (…)* | The text in brackets says why. Check the phone shows **Connected**, then try again; if it keeps happening, send that text to whoever set JARVIS up. |
-| AI tasks fail | Paste the Gemini key again and press Save. Free keys have per-minute limits; wait a minute and retry. |
+| *Gemini is overloaded* or *rate limit* | Google's free models are busy. JARVIS already tried its backup models; wait a minute and try again. |
+| *Gemini rejected the API key* | Paste the key again in the JARVIS window and press Save. |
+| *I can't see the PC's screen* | The PC is locked or asleep. Unlock it and try again. |
 | Lost or old phone | In the JARVIS window, press **Remove** next to it. |
 | Uninstall | Windows Settings → Apps → JARVIS → Uninstall. |
 

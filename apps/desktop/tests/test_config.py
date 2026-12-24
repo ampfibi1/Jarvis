@@ -132,3 +132,16 @@ def test_parse_tailscale_name() -> None:
     assert parse_tailscale_name(on) == "my-pc.tail1234.ts.net"
     assert parse_tailscale_name("not json") is None
     assert parse_tailscale_name('{"Self": {"DNSName": "bad name.ts.net"}}') is None
+
+
+def test_fallback_models_setting() -> None:
+    from jarvis_desktop.config import DEFAULT_FALLBACK_MODELS
+
+    def load(env: dict[str, str]) -> tuple[str, ...]:
+        return Settings.from_env(env, settings_file=False).gemini_fallback_models
+
+    assert load({}) == DEFAULT_FALLBACK_MODELS
+    assert load({"GEMINI_FALLBACK_MODELS": ""}) == ()
+    assert load({"GEMINI_FALLBACK_MODELS": "gemini-a, gemini-b"}) == ("gemini-a", "gemini-b")
+    with pytest.raises(ConfigError):
+        load({"GEMINI_FALLBACK_MODELS": "Not A Model"})

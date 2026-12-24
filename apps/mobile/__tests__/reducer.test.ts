@@ -147,3 +147,33 @@ describe('reducer: errors, screenshots, reset', () => {
     expect(reducer(s, { kind: 'reset' })).toBe(initialState);
   });
 });
+
+describe('reducer: snapshot after (re)connecting', () => {
+  it('shows an approval that was requested while the phone was away', () => {
+    const s = apply(
+      initialState,
+      ev('hello_ok', {
+        state: 'ready',
+        control_owner: 'ai',
+        active_task: task({ state: 'awaiting_approval' }),
+        pending_approvals: [approval()],
+      }),
+    );
+    expect(pendingApprovalsForTask(s, TASK_ID)).toHaveLength(1);
+    expect(s.currentTaskId).toBe(TASK_ID);
+  });
+
+  it('drops approvals the PC no longer lists', () => {
+    let s = apply(initialState, ev('approval_requested', { approval: approval() }));
+    s = apply(s, ev('hello_ok', { control_owner: 'ai', active_task: null, pending_approvals: [] }));
+    expect(s.approvals).toEqual({});
+  });
+
+  it('does not bring back a finished task as the current one', () => {
+    const s = apply(
+      initialState,
+      ev('hello_ok', { control_owner: 'ai', active_task: task({ state: 'failed' }), pending_approvals: [] }),
+    );
+    expect(s.currentTaskId).toBeNull();
+  });
+});

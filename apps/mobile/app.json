@@ -3,7 +3,7 @@
     "name": "JARVIS",
     "slug": "jarvis-mobile",
     "scheme": "jarvis",
-    "version": "0.5.0",
+    "version": "0.5.1",
     "orientation": "portrait",
     "backgroundColor": "#0b1220",
     "newArchEnabled": true,

@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { currentCredential, reconnectNow } from '../services/session';
+import { isTerminal } from '../state/reducer';
 import { useAppState } from '../state/store';
 import { colors, radius, space } from './theme';
 
@@ -32,7 +33,10 @@ const TONE = { ok: colors.green, busy: colors.amber, warn: colors.amber, bad: co
 export function StatusHero() {
   const conn = useAppState((s) => s.connection);
   const stopped = useAppState((s) => s.status?.state === 'stopped');
-  const working = useAppState((s) => Boolean(s.status?.active_task));
+  const working = useAppState((s) => {
+    const t = s.status?.active_task;
+    return Boolean(t && !isTerminal(s.tasks[t.task_id] ?? t));
+  });
   const owner = useAppState((s) => s.controlOwner);
   const pc = currentCredential()?.agentName ?? 'your PC';
   const { title, detail, tone } = heroText(conn, stopped, working);

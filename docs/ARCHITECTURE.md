@@ -32,7 +32,8 @@ orchestration/
                       -> AI extra approval -> bound approval -> executor -> re-observe
   approvals.py        approvals bound to step_hash, expiring, with server-made crop
 ai/
-  gemini.py           google-genai generate_content with response_json_schema; retries 429/5xx
+  gemini.py           google-genai generate_content with response_json_schema; on 429/5xx/timeouts
+                      switches to a fallback model, within a time budget
   models.py prompts.py  decision schema; fenced untrusted observations
   fake.py             scripted provider for tests
 security/

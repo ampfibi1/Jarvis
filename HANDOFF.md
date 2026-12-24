@@ -1151,3 +1151,20 @@ computer-control bot.**
 - **Agent:** screenshot rate limit raised from 2/s to 4/s (actions stay at 10/s) so scrolling looks live.
 - **Full screen:** a modal with only the PC screen, live, rotated sideways by default (Rotate toggles). While in control the whole picture is the touchpad, with Left/Double/Right chips.
 - Tests: mobile 127 (+touchpad math, input queue, rotation). Checked in a web build with Playwright: pad drag moves the cursor dot by the expected amount, full screen opens and rotates. Not yet run on the real phone.
+
+## 2026-12-24: v0.5.1 bug fixes
+
+**What the logs of the installed app showed:** three AI tasks started, none finished (one cancelled after 43 s of waiting, one "Gemini request timed out" after 172 s, one HTTP 503), and no successful transcription at all. `gemini-3.8-flash` was overloaded on the free tier, and the agent kept retrying that one model while the phone gave up waiting. That probably also explains the v0.5.0 voice upload error; it is not proven.
+
+- **Gemini:** when a model is overloaded, rate limited or slow (12 s when a backup model is still untried, 25 s otherwise), the agent switches to `gemini-3.5-flash-lite`, then `gemini-3.1-flash-lite` (`GEMINI_FALLBACK_MODELS`), and stays off the busy model for 5 minutes. Total time is capped at 90 s per step and 45 s for a transcription, below the phone's 60 s. A rejected thinking level is remembered per model. Clear messages for a wrong key, no internet and overload. An invalid answer is asked for once more; over-long text is shortened instead of failing the task.
+- **Voice:** silence no longer becomes an invented command. Ending the conversation really ends it (before, a late transcript could still start a task, and the microphone could stay on). Saying "stop" ends the conversation. The phone never uploads the same recording twice.
+- **STOP on a dead connection:** falls back to HTTP after 1.5 s instead of up to 20 s.
+- **Reconnecting:** approvals and tasks that appeared while the phone was away are shown. The approval countdown uses the PC's clock.
+- **Control:** starting a task while holding manual control hands control back (before, the task hung). Removing the phone that holds control releases it.
+- **Questions:** a typed reply answers JARVIS's question instead of failing with BUSY; answering also continues a task paused by that phone's lost connection. Home has Resume / Type an answer / Cancel.
+- **PC window:** no longer says "Working" after a task ended. The live screen really gets 4 pictures a second (a second limiter still allowed only 2).
+- **Planner:** Gemini is only offered apps that are installed (Windows 11 has no `System32\mspaint.exe`, so Paint was offered but could never open). Focus errors now say what to do next.
+- `serve --fake` can now finish tasks: its windows come from the installed apps' real locations.
+- **Tests:** desktop 317 (4 skipped), mobile 145, including the voice hook driven with a fake microphone and the home screen rendered. Live run of the agent with real Gemini on the fake desktop: Bangla typing, a web search, an approved key press, STOP/resume; each task took about 5 s once the overloaded model was skipped. Recorded speech was transcribed in about 2 s; silence and noise came back empty.
+- **Not tested:** this version on the real phone, real mouse/keyboard input on a real desktop, and the JARVIS window by hand.
+- **Known limits:** in one of the tests `gemini-3.1-flash-lite` (last backup) still heard a command in pure digital silence. Paint cannot be opened on Windows 11 (Store app without a fixed path).

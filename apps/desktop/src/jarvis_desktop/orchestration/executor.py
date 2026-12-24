@@ -36,6 +36,13 @@ class ControlState:
     def __init__(self) -> None:
         self.owner: Literal["ai", "human"] = "ai"
         self.by: str | None = None
+        self.device_id: str | None = None  # paired phone holding control, if any
+
+    def take(self, by: str, device_id: str | None) -> None:
+        self.owner, self.by, self.device_id = "human", by, device_id
+
+    def release(self) -> None:
+        self.owner, self.by, self.device_id = "ai", None, None
 
 
 def _validation_summary(exc: ValidationError) -> str:

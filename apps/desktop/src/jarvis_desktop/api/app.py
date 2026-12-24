@@ -155,7 +155,7 @@ class AgentState:
         default_factory=lambda: collections.deque(maxlen=256)
     )
     auth_failures: TokenBucket = field(default_factory=lambda: TokenBucket(0.2, 10))
-    screen_shots: TokenBucket = field(default_factory=lambda: TokenBucket(2, 4))
+    screen_shots: TokenBucket = field(default_factory=lambda: TokenBucket(4, 8))
     transcribe_bucket: TokenBucket = field(default_factory=lambda: TokenBucket(0.5, 5))
     clock: Callable[[], datetime] = field(default=lambda: datetime.now(UTC))
     auth_failure_delay_s: float = 0.25
@@ -389,9 +389,20 @@ async def _run_command(
 
     if t == "task.submit":
         sub = TaskSubmitPayload.model_validate(cmd.payload)
+        # The AI cannot act while a person has control, so the task would sit "paused"
+        # for ever. The person holding control asking for a task is handing control
+        # back (once the task is accepted); anyone else has to wait.
+        held = ex.control.owner == "human"
+        if held and ex.control.device_id != principal.device_id:
+            raise ToolError(
+                ErrorCode.CONTROL_HELD_BY_HUMAN,
+                f"{ex.control.by} has manual control; give it back to the AI first",
+            )
         task = await tasks.submit(
             sub.instruction, sub.source, sub.language, principal.device_id, principal.name
         )
+        if held:
+            release_control(state, principal.name)
         return state.event("task_created", {"task": task.to_dict()}, rid, task.task_id)
     if t in ("task.cancel", "task.pause", "task.resume"):
         ref = TaskRefPayload.model_validate(cmd.payload)
@@ -406,7 +417,7 @@ async def _run_command(
         return state.event("task_updated", {"task": task.to_dict()}, rid, task_id)
     if t == "task.answer":
         ans = TaskAnswerPayload.model_validate(cmd.payload)
-        task = tasks.answer(str(ans.task_id), ans.answer)
+        task = tasks.answer(str(ans.task_id), ans.answer, principal.device_id)
         return state.event("task_updated", {"task": task.to_dict()}, rid, str(ans.task_id))
     if t == "approval.respond":
         resp = ApprovalRespondPayload.model_validate(cmd.payload)
@@ -432,7 +443,7 @@ async def _run_command(
         )
 
     if t == "control.take":
-        ex.control.owner, ex.control.by = "human", principal.name
+        ex.control.take(principal.name, principal.device_id)
         ex.ctx.adapter.release_all()
         tasks.on_control_taken(principal.name)
         ex.audit.write("control_take", actor=principal.name)
@@ -440,14 +451,7 @@ async def _run_command(
         state.hub.broadcast(state.event("control_changed", payload))
         return state.event("control_changed", payload, rid, tid)
     if t == "control.release":
-        if ex.control.owner == "human":
-            ex.ctx.adapter.release_all()
-        ex.control.owner, ex.control.by = "ai", None
-        tasks.on_control_released()
-        ex.audit.write("control_release", actor=principal.name)
-        payload = {"owner": "ai", "by": principal.name}
-        state.hub.broadcast(state.event("control_changed", payload))
-        return state.event("control_changed", payload, rid, tid)
+        return state.event("control_changed", release_control(state, principal.name), rid, tid)
 
     if t == "screen.capture":
         cap = ScreenCapturePayload.model_validate(cmd.payload)
@@ -464,6 +468,19 @@ async def _run_command(
         return state.event("screenshot", screenshot_payload(shot), rid, tid)
 
     raise ToolError(ErrorCode.UNKNOWN_COMMAND, "unsupported command")
+
+
+def release_control(state: AgentState, by: str) -> dict[str, Any]:
+    """Give input control back to the AI and tell every connected client."""
+    ex = state.executor
+    if ex.control.owner == "human":
+        ex.ctx.adapter.release_all()
+    ex.control.release()
+    state.tasks.on_control_released()
+    ex.audit.write("control_release", actor=by)
+    payload = {"owner": "ai", "by": by}
+    state.hub.broadcast(state.event("control_changed", payload))
+    return payload
 
 
 def do_stop(state: AgentState, source: str, rid: Any, tid: Any = None) -> dict[str, Any]:
@@ -656,6 +673,9 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
         if not state.devices.revoke(device_id):
             return _error(state, ErrorCode.INVALID_ARGS, "no active device with this id")
         state.hub.close_device(device_id)
+        control = state.executor.control
+        if control.owner == "human" and control.device_id == device_id:
+            release_control(state, "this PC")  # a removed phone can no longer do it
         state.executor.audit.write("device_revoked", device_id=device_id)
         return JSONResponse({"revoked": device_id})
 
@@ -679,6 +699,8 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
             result = await provider.transcribe(body, "audio/mp4" if mime == "audio/m4a" else mime)
         except ProviderError as e:
             code = ErrorCode.PLANNER_UNAVAILABLE if e.unavailable else ErrorCode.PLANNER_ERROR
+            log.warning("transcription failed", extra={"fields": {"error": str(e)}})
+            state.executor.audit.write("transcribe_failed", bytes=len(body), error=str(e))
             return _error(state, code, str(e))
         except Exception:
             log.exception("transcription failed")

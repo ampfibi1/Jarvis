@@ -265,12 +265,16 @@ class TaskManager:
         task.wake.set()
         return task
 
-    def answer(self, task_id: str, answer: str) -> Task:
+    def answer(self, task_id: str, answer: str, device_id: str | None = None) -> Task:
         task = self.get(task_id)
         if task.state != "needs_user_input":
             raise ToolError(ErrorCode.INVALID_ARGS, "the task is not waiting for an answer")
         task.answers.append(answer.strip())
         task.question = None
+        if task.pause_requested == "connection_lost" and device_id == task.origin_device:
+            # The phone dropped off while the question was open and is back now:
+            # its answer means "carry on". Other pauses stay until resumed.
+            task.pause_requested = None
         task.wake.set()
         return task
 
@@ -342,7 +346,17 @@ class TaskManager:
         for index in range(self.max_steps):
             await self._checkpoint(task)
             self._update(task, "planning")
-            observation, screenshot = await self._observe()
+            try:
+                observation, screenshot = await self._observe()
+            except Exception:
+                # Windows refuses screen capture on the lock screen and UAC prompts.
+                log.exception("could not observe the screen")
+                self._update(
+                    task,
+                    "failed",
+                    "I can't see the PC's screen. Is it locked, or showing a permission prompt?",
+                )
+                return
             prompt = build_step_prompt(
                 task.instruction,
                 [_tool_card(name) for name in TOOLS],
@@ -387,6 +401,9 @@ class TaskManager:
                 signature = (action.tool, action.args_json)
                 if code in ("APPROVAL_REJECTED",):
                     task.message = "You rejected the step, so I stopped."
+                    raise TaskCancelledError
+                if code == "APPROVAL_EXPIRED":
+                    task.message = "Nobody approved the step in time, so I stopped."
                     raise TaskCancelledError
                 if consecutive_failures >= 3 or signature == last_failed:
                     self._update(
@@ -462,7 +479,8 @@ class TaskManager:
                 step.finished_at = _now()
                 self._step_event(task, step)
                 task.history.append({"step": step.description, "result": "rejected by user"})
-                return False, "APPROVAL_REJECTED"
+                # Only a person's answer sets approved_by; a timeout leaves it empty.
+                return False, "APPROVAL_REJECTED" if approved_by else "APPROVAL_EXPIRED"
             waited = await self._checkpoint(task)
             fg_now = (await asyncio.to_thread(self._approval_context, "", {})).get("target_window")
             if waited or fg_now != fg_before:
@@ -591,7 +609,7 @@ class TaskManager:
                 },
                 "allowed_apps": [
                     {"app": a, "browser": self.executor.ctx.apps.entry(a).accepts_url}
-                    for a in self.executor.ctx.apps.ids()
+                    for a in self.executor.ctx.apps.installed_ids()
                 ],
             }
             shot: bytes | None = None

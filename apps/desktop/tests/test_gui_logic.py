@@ -30,6 +30,13 @@ def test_status_view() -> None:
     assert gui.status_view({"state": "running", "active_task": None})[0] == "Ready"
 
 
+@pytest.mark.parametrize("ended", ["completed", "failed", "cancelled"])
+def test_finished_task_does_not_show_as_working(ended: str) -> None:
+    # The agent keeps the last task in its status after it ends.
+    assert gui.status_view({"state": "ready", "active_task": {"state": ended}})[0] == "Ready"
+    assert gui.status_view({"state": "ready", "active_task": {"state": "planning"}})[0] == "Working"
+
+
 def test_countdown_text() -> None:
     assert gui.countdown_text(119.7) == "1:59"
     assert gui.countdown_text(5) == "0:05"

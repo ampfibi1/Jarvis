@@ -21,12 +21,20 @@ class AdminRefusedError(ConfigError):
     """The agent must not run elevated."""
 
 
-def build_adapter(use_fake: bool, abort: threading.Event) -> Any:
+def build_adapter(use_fake: bool, abort: threading.Event, apps: Any) -> Any:
     if use_fake:
         from jarvis_desktop.tools.fake import FakeDesktopAdapter
 
         adapter = FakeDesktopAdapter(abort=abort)
-        adapter.add_window("notepad.exe", "Untitled - Notepad (fake)")
+        # Installed apps "open" when launched, from their real (trusted) location.
+        paths = {}
+        for app_id in apps.installed_ids():
+            exe = apps.resolve_executable(app_id)
+            paths[apps.entry(app_id).process_name] = str(exe)
+            adapter.launch_creates[exe.name.lower()] = apps.entry(app_id).process_name
+        adapter.add_window(
+            "notepad.exe", "Untitled - Notepad (fake)", image_path=paths.get("notepad.exe")
+        )
         adapter.foreground = adapter.windows[0].hwnd
         return adapter
     if sys.platform != "win32":
@@ -42,7 +50,12 @@ def build_provider(settings: Settings, api_key: str | None) -> Any:
     from jarvis_desktop.ai.gemini import GeminiProvider
 
     REDACTOR.add_secret(api_key)
-    return GeminiProvider(api_key, settings.gemini_text_model, settings.gemini_transcribe_model)
+    return GeminiProvider(
+        api_key,
+        settings.gemini_text_model,
+        settings.gemini_transcribe_model,
+        settings.gemini_fallback_models,
+    )
 
 
 class Runtime:
@@ -70,8 +83,8 @@ class Runtime:
                 raise AdminRefusedError("refusing to run as Administrator; start JARVIS normally")
 
         kill = KillSwitch()
-        self.adapter = build_adapter(use_fake, kill.event)
         apps = AppResolver(load_apps(settings.apps_file))
+        self.adapter = build_adapter(use_fake, kill.event, apps)
         self.audit = AuditLog(settings.audit_path, verbose=settings.audit_verbose)
         ctx = ToolContext(
             self.adapter, apps, kill, screenshot_max_width=settings.screenshot_max_width

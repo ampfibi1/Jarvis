@@ -1,6 +1,7 @@
 import { AgentClient, AgentRequestError, toWsUrl } from './agentClient';
 import { authHeader, clearCredential, loadCredential, type DeviceCredential } from './credentials';
 import { HttpError, httpStop, listTasks } from './http';
+import { fastestStop } from './stopRace';
 import { skewOffset } from '../protocol/envelope';
 import { setPairingNotice, setPairingStatus } from '../features/pairing/pairingState';
 import { store } from '../state/store';
@@ -27,6 +28,11 @@ let lastAuthProbe = 0;
 /** The phone's clock corrected to the PC's (see skewOffset). */
 export function serverNow(): number {
   return Date.now() + clockOffsetMs;
+}
+
+/** How far the PC's clock is ahead of this phone's (0 when they agree). */
+export function clockOffset(): number {
+  return clockOffsetMs;
 }
 
 export const REMOVED_NOTICE =
@@ -140,23 +146,24 @@ export function submitTask(instruction: string, source: TaskSource, language: La
 }
 
 /**
- * Emergency stop: over the socket when possible, otherwise POST /v1/stop.
- * Both are tried if the socket send fails, so a half-dead socket can't swallow it.
+ * Emergency stop: over the socket, and also POST /v1/stop if the socket fails
+ * or does not answer quickly, so a half-dead socket can't swallow or delay it.
  */
 export async function emergencyStop(): Promise<'ws' | 'http'> {
   const c = credential;
-  if (client) {
-    try {
-      await client.request('emergency_stop', {});
-      return 'ws';
-    } catch (e) {
-      // An `error` event means the agent got it; anything else -> try HTTP.
-      if (e instanceof AgentRequestError && e.event) return 'ws';
-    }
-  }
-  if (!c) throw new AgentRequestError('NOT_CONNECTED', 'not paired');
-  await httpStop({ baseUrl: c.baseUrl, authorization: authHeader(c) });
-  return 'http';
+  if (!c || !client) throw new AgentRequestError('NOT_CONNECTED', 'not paired');
+  const viaSocket = client.request('emergency_stop', {}).then(
+    () => 'ws' as const,
+    (e: unknown) => {
+      // An `error` event means the agent got it.
+      if (e instanceof AgentRequestError && e.event) return 'ws' as const;
+      throw e;
+    },
+  );
+  return fastestStop(viaSocket, async () => {
+    await httpStop({ baseUrl: c.baseUrl, authorization: authHeader(c) });
+    return 'http' as const;
+  });
 }
 
 export const taskCommand = (
@@ -192,9 +199,9 @@ export function describeError(e: unknown): string {
       case 'NOT_IN_CONTROL':
         return 'Take control first.';
       case 'CONTROL_HELD_BY_HUMAN':
-        return 'You have control; give it back so the AI can continue.';
+        return 'Someone has manual control of the PC. Open Remote control and press "Give back to AI" first.';
       case 'AGENT_STOPPED':
-        return 'The agent is stopped (emergency stop). Resume it on the PC.';
+        return 'JARVIS is stopped. Press "Resume JARVIS" to use it again.';
       case 'PLANNER_UNAVAILABLE':
         return 'The AI planner is not configured on the PC (Gemini key missing?).';
       case 'APPROVAL_MISMATCH':

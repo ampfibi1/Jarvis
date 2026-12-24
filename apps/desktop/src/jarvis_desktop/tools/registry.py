@@ -91,7 +91,11 @@ def _check_input_target(ctx: ToolContext, args: InputTargetArgs) -> None:
         or not ctx.apps.is_trusted_image(win.image_path)
     ):
         # Name alone is not enough: a same-named exe in Downloads would match.
-        raise ToolError(ErrorCode.FOCUS_MISMATCH, "foreground window is not the expected process")
+        raise ToolError(
+            ErrorCode.FOCUS_MISMATCH,
+            f"the window in front is not a trusted {args.expected_process.lower()} window; "
+            "open or focus that app first",
+        )
     if win.is_elevated is not False:
         # Windows (UIPI) silently drops input to elevated windows; refuse up
         # front, and fail closed when elevation could not be determined.
@@ -215,7 +219,10 @@ def focus_window(ctx: ToolContext, args: AppArgs) -> dict[str, Any]:
     entry = _entry(ctx, args.app)
     win = _find_app_window(ctx, entry.process_name)
     if win is None:
-        raise ToolError(ErrorCode.TOOL_FAILED, "no open window for this app")
+        raise ToolError(
+            ErrorCode.TOOL_FAILED,
+            f"{args.app} has no open window; start it with open_application",
+        )
     return {"app": args.app, **_focus(ctx, win)}
 
 

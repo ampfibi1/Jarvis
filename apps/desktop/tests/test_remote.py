@@ -403,3 +403,54 @@ def test_host_header_case_insensitive(local) -> None:
         headers={"Authorization": f"Bearer {TOKEN}"},
     )
     assert c.get("/v1/status").status_code == 200
+
+
+def test_control_held_by_another_client_blocks_tasks_until_released(phone, local, rstate) -> None:
+    c, device_id = phone
+    assert c.post("/v1/commands", json=envelope("control.take")).status_code == 200
+    r = local.post(
+        "/v1/commands", json=envelope("task.submit", {"instruction": "x", "source": "text"})
+    )
+    assert r.json()["payload"]["code"] == "CONTROL_HELD_BY_HUMAN"
+    assert rstate.executor.control.owner == "human"
+    # Removing the phone that holds control must not leave the AI locked out.
+    assert local.post(f"/v1/devices/{device_id}/revoke").status_code == 200
+    assert rstate.executor.control.owner == "ai"
+
+
+def test_a_refused_task_does_not_take_control_away(phone, rstate) -> None:
+    c, _ = phone
+    submit = {"instruction": "x", "source": "text"}
+    assert c.post("/v1/commands", json=envelope("control.take")).status_code == 200
+    rstate.executor.trip("test")
+    r = c.post("/v1/commands", json=envelope("task.submit", submit))
+    assert r.json()["payload"]["code"] == "AGENT_STOPPED"
+    assert rstate.executor.control.owner == "human"
+    rstate.executor.kill.reset()
+    r = c.post("/v1/commands", json=envelope("task.submit", submit))
+    assert r.json()["type"] == "task_created"
+    assert rstate.executor.control.owner == "ai"
+
+
+def test_live_screen_rate_allows_four_per_second(phone) -> None:
+    c, _ = phone
+    codes = [
+        c.post(
+            "/v1/commands", json=envelope("screen.capture", {"monitor": 0, "max_width": 640})
+        ).status_code
+        for _ in range(8)
+    ]
+    assert codes == [200] * 8
+
+
+def test_failed_transcription_is_reported_and_audited(phone, rstate, provider, monkeypatch) -> None:
+    from jarvis_desktop.ai.provider import ProviderError
+
+    async def fail(_audio: bytes, _mime: str) -> Transcript:
+        raise ProviderError("Gemini is overloaded right now", retryable=True)
+
+    monkeypatch.setattr(provider, "transcribe", fail)
+    c, _ = phone
+    r = c.post("/v1/transcribe", content=b"abc", headers={"Content-Type": "audio/mp4"})
+    assert r.status_code == 502 and "overloaded" in r.json()["payload"]["message"]
+    assert rstate.executor.audit.records[-1]["event"] == "transcribe_failed"

@@ -13,10 +13,18 @@ import {
 
 import { ApprovalCard } from '../src/features/approvals/ApprovalCard';
 import { useLiveScreen } from '../src/features/screen/useLiveScreen';
+import { canResume } from '../src/features/tasks/format';
 import { decideSubmission } from '../src/features/tasks/submit';
 import { useConversation, type TalkPhase } from '../src/features/voice/useConversation';
-import { MAX_INSTRUCTION_LEN } from '../src/protocol/types';
-import { describeError, emergencyStop, send, submitTask } from '../src/services/session';
+import { MAX_ANSWER_LEN, MAX_INSTRUCTION_LEN } from '../src/protocol/types';
+import {
+  answerTask,
+  describeError,
+  emergencyStop,
+  send,
+  submitTask,
+  taskCommand,
+} from '../src/services/session';
 import { useAppState } from '../src/state/store';
 import { Button, ErrorText, Input, Tile, styles } from '../src/ui/components';
 import { StatusHero } from '../src/ui/StatusHero';
@@ -54,6 +62,8 @@ export default function HomeScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const running = current && !['completed', 'failed', 'cancelled'].includes(current.state);
+  const asking = running && current.state === 'needs_user_input';
+  const paused = running && canResume(current.state);
   const step = running ? [...current.steps].reverse().find((s) => s.state === 'running') : undefined;
 
   const onSendTyped = async () => {
@@ -71,7 +81,9 @@ export default function HomeScreen() {
     }
     setBusy(true);
     try {
-      await submitTask(d.instruction, 'text', null);
+      // While JARVIS waits for an answer, what you type is that answer.
+      if (asking) await answerTask(current.task_id, d.instruction.slice(0, MAX_ANSWER_LEN));
+      else await submitTask(d.instruction, 'text', null);
       setText('');
       setTyping(false);
     } catch (e) {
@@ -79,6 +91,12 @@ export default function HomeScreen() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const onTask = (type: 'task.resume' | 'task.cancel') => {
+    if (!current) return;
+    setError(null);
+    void taskCommand(type, current.task_id).catch((e) => setError(describeError(e)));
   };
 
   const orb = ORB[talk.phase];
@@ -130,9 +148,28 @@ export default function HomeScreen() {
             </Text>
           ) : null}
           {running ? (
-            <Text style={st.status} numberOfLines={2}>
-              ⏳ {step?.description ?? 'Working on it…'}
+            <Text style={st.status} numberOfLines={asking ? 6 : 2}>
+              {asking
+                ? `❓ ${current.question ?? 'JARVIS needs an answer.'}`
+                : paused
+                  ? `⏸ ${current.message ?? 'Paused.'}`
+                  : `⏳ ${step?.description ?? 'Working on it…'}`}
             </Text>
+          ) : null}
+          {paused || asking ? (
+            <View style={styles.row}>
+              {paused ? (
+                <Button title="Resume" style={{ flex: 1 }} onPress={() => onTask('task.resume')} />
+              ) : (
+                <Button title="Type an answer" style={{ flex: 1 }} onPress={() => setTyping(true)} />
+              )}
+              <Button
+                title="Cancel task"
+                variant="secondary"
+                style={{ flex: 1 }}
+                onPress={() => onTask('task.cancel')}
+              />
+            </View>
           ) : null}
           {talk.reply ? (
             <Text style={st.jarvis} numberOfLines={4}>
@@ -154,7 +191,7 @@ export default function HomeScreen() {
             <Input
               value={text}
               onChangeText={setText}
-              placeholder="Type an instruction…"
+              placeholder={asking ? 'Type your answer…' : 'Type an instruction…'}
               multiline
               autoFocus
               maxLength={MAX_INSTRUCTION_LEN}

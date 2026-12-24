@@ -95,7 +95,9 @@ def status_view(status: dict[str, Any] | None) -> tuple[str, str, str]:
         return "Offline", RED, "JARVIS is not running. Close and reopen this window."
     if status.get("state") == "stopped":
         return "Stopped", RED, "Nothing will run until you press Resume."
-    if status.get("active_task"):
+    # The agent keeps reporting the last task after it ends.
+    task = status.get("active_task")
+    if task and task.get("state") not in ("completed", "failed", "cancelled"):
         return "Working", AMBER, "Doing a task from your phone. Press STOP to cancel it."
     return "Ready", GREEN, "Your phone can give instructions."
 
@@ -670,11 +672,11 @@ class JarvisWindow:
             return
 
         def done(result: Any) -> None:
-            if isinstance(result, Exception):
-                target.clear("Could not create a code. Try again.")
-                return
-            self._known_devices = {str(d["device_id"]) for d in self.devices}
             with contextlib.suppress(tk.TclError):  # panel closed meanwhile
+                if isinstance(result, Exception):
+                    target.clear("Could not create a code. Try again.")
+                    return
+                self._known_devices = {str(d["device_id"]) for d in self.devices}
                 target.show(result)
 
         self.in_background(self.c.start_pairing, done)

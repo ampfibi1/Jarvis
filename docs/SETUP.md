@@ -27,7 +27,7 @@ py -3.13 -m venv .venv
    ```
 3. If `check-gemini` says a model is not found, set `GEMINI_TEXT_MODEL` / `GEMINI_TRANSCRIBE_MODEL` to a current Flash model id from the AI Studio model list.
 
-Free-tier notes: requests per minute and per day are limited, so long tasks may pause on HTTP 429 (the agent retries with backoff, then fails the task honestly). On the free tier Google may use your prompts and screenshots to improve its products. Set `JARVIS_PLANNER_SEND_SCREENSHOT=false` to send only window titles (planning gets much weaker).
+Free-tier notes: requests per minute and per day are limited, so long tasks may pause on HTTP 429 (the agent retries and switches to the models in `GEMINI_FALLBACK_MODELS`, then fails the task honestly). On the free tier Google may use your prompts and screenshots to improve its products. Set `JARVIS_PLANNER_SEND_SCREENSHOT=false` to send only window titles (planning gets much weaker).
 
 ### Run it
 
