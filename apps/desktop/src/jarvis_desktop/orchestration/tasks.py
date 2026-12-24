@@ -711,10 +711,14 @@ class TaskManager:
 
         approved_by: str | None = None
         if needs_approval:
+            context = await asyncio.to_thread(self._approval_context, tool, clean)
+            while await self._checkpoint(task):  # stopped or paused during the picture
+                context = await asyncio.to_thread(self._approval_context, tool, clean)
+            # Nothing is awaited from here until the approval exists, so nobody sees
+            # a task that waits for an approval that is not there yet.
             step.state = "awaiting_approval"
             self._step_event(task, step)
             self._update(task, "awaiting_approval")
-            context = await asyncio.to_thread(self._approval_context, tool, clean)
             fg_before = context.get("target_window")
             approved, approved_by = await self.approvals.request(
                 task.task_id, step.step_id, step.description, tool, clean, reason, context
