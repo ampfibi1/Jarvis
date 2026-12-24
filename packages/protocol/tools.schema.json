@@ -19,6 +19,85 @@
       "title": "CaptureScreenshotArgs",
       "type": "object"
     },
+    "click_element": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "element": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Element",
+          "type": "integer"
+        },
+        "button": {
+          "default": "left",
+          "enum": [
+            "left",
+            "right"
+          ],
+          "title": "Button",
+          "type": "string"
+        },
+        "count": {
+          "default": 1,
+          "maximum": 2,
+          "minimum": 1,
+          "title": "Count",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "element"
+      ],
+      "title": "ClickElementArgs",
+      "type": "object"
+    },
+    "click_sequence": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "elements": {
+          "items": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "maxItems": 20,
+          "minItems": 2,
+          "title": "Elements",
+          "type": "array"
+        }
+      },
+      "required": [
+        "elements"
+      ],
+      "title": "ClickSequenceArgs",
+      "type": "object"
+    },
     "focus_window": {
       "additionalProperties": false,
       "properties": {
@@ -32,6 +111,21 @@
         "app"
       ],
       "title": "AppArgs",
+      "type": "object"
+    },
+    "forget": {
+      "additionalProperties": false,
+      "properties": {
+        "memory_id": {
+          "minimum": 1,
+          "title": "Memory Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "memory_id"
+      ],
+      "title": "ForgetArgs",
       "type": "object"
     },
     "get_active_window": {
@@ -301,6 +395,79 @@
         "url"
       ],
       "title": "OpenUrlArgs",
+      "type": "object"
+    },
+    "remember": {
+      "additionalProperties": false,
+      "properties": {
+        "fact": {
+          "maxLength": 300,
+          "minLength": 3,
+          "title": "Fact",
+          "type": "string"
+        }
+      },
+      "required": [
+        "fact"
+      ],
+      "title": "RememberArgs",
+      "type": "object"
+    },
+    "switch_window": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 200,
+          "minLength": 2,
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "SwitchWindowArgs",
+      "type": "object"
+    },
+    "type_into": {
+      "additionalProperties": false,
+      "properties": {
+        "expected_process": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Expected Process"
+        },
+        "text": {
+          "maxLength": 500,
+          "minLength": 1,
+          "title": "Text",
+          "type": "string"
+        },
+        "element": {
+          "maximum": 1000,
+          "minimum": 1,
+          "title": "Element",
+          "type": "integer"
+        },
+        "replace": {
+          "default": false,
+          "title": "Replace",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "text",
+        "element"
+      ],
+      "title": "TypeIntoArgs",
       "type": "object"
     }
   }

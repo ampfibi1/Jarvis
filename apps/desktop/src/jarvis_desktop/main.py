@@ -57,6 +57,9 @@ def main(argv: list[str] | None = None) -> int:
     p_task.add_argument("instruction")
     sub.add_parser("tasks", help="recent task history")
     sub.add_parser("approvals", help="list pending approvals")
+    p_mem = sub.add_parser("memories", help="list what JARVIS remembers, or forget one")
+    p_mem.add_argument("action", nargs="?", choices=["list", "forget"], default="list")
+    p_mem.add_argument("memory_id", nargs="?", type=int)
     p_appr = sub.add_parser("approve", help="approve a pending step")
     p_appr.add_argument("approval_id")
     p_rej = sub.add_parser("reject", help="reject a pending step")
@@ -69,6 +72,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("set-api-key", help="store the Gemini API key in Windows Credential Manager")
     sub.add_parser("check-gemini", help="verify the API key and configured model ids")
     sub.add_parser("check-keyring", help="show which secret store the Gemini key would use")
+    sub.add_parser("doctor", help="check what works on this PC (sends nothing anywhere)")
     p_shot = sub.add_parser("screenshot", help="capture and save a PNG you choose")
     p_shot.add_argument("--out", required=True, type=Path)
     p_shot.add_argument("--monitor", type=int, default=0)
@@ -110,6 +114,8 @@ def main(argv: list[str] | None = None) -> int:
         return _check_gemini(settings)
     if ns.cmd == "check-keyring":
         return _check_keyring()
+    if ns.cmd == "doctor":
+        return _doctor()
 
     from jarvis_desktop.client import AgentClient
 
@@ -152,6 +158,13 @@ def main(argv: list[str] | None = None) -> int:
         return _print(*client.request("GET", "/v1/devices"))
     if ns.cmd == "tasks":
         return _print(*client.request("GET", "/v1/tasks"))
+    if ns.cmd == "memories":
+        if ns.action == "forget":
+            if ns.memory_id is None:
+                print("usage: jarvis-desktop memories forget <number>", file=sys.stderr)
+                return 2
+            return _print(*client.request("POST", f"/v1/memories/{ns.memory_id}/forget"))
+        return _print(*client.request("GET", "/v1/memories"))
     if ns.cmd == "approvals":
         return _print(*client.request("GET", "/v1/approvals"))
     if ns.cmd in ("approve", "reject"):
@@ -203,6 +216,47 @@ def _check_keyring() -> int:
     if sys.platform == "win32":
         return 0 if "Windows" in name else 1
     return 1 if "fail" in name.lower() else 0
+
+
+def _doctor() -> int:
+    """Try each Windows feature JARVIS needs. Prints counts, never contents."""
+    if sys.platform != "win32":
+        print("doctor needs Windows", file=sys.stderr)
+        return 2
+    import threading
+
+    from jarvis_desktop.security.apps import AppResolver, load_apps
+    from jarvis_desktop.security.catalog import build_catalog
+    from jarvis_desktop.security.secrets import get_api_key
+    from jarvis_desktop.tools import win32
+
+    win32.set_dpi_awareness()
+    adapter = win32.Win32DesktopAdapter(threading.Event())
+
+    def screen() -> str:
+        shot = adapter.capture(0, 640, "jpeg")
+        return f"{shot.width}x{shot.height} picture"
+
+    def controls() -> str:
+        window = adapter.active_window()
+        # Unlike ui_elements(), read() reports what went wrong.
+        return f"{len(adapter.read_controls(window.hwnd))} controls" if window else "no window"
+
+    checks: dict[str, Any] = {
+        "Screen capture": screen,
+        "Buttons by name": controls,
+        "Start menu apps": lambda: f"{len(build_catalog(adapter.installed_apps()))} apps",
+        "Built-in apps": lambda: ", ".join(AppResolver(load_apps(None)).installed_ids()),
+        "Gemini key": lambda: "saved" if get_api_key() else "not set (see set-api-key)",
+    }
+    failed = 0
+    for name, check in checks.items():
+        try:
+            print(f"ok      {name}: {check()}")
+        except Exception as e:
+            failed += 1
+            print(f"FAILED  {name}: {type(e).__name__}: {e}")
+    return 1 if failed else 0
 
 
 def _check_gemini(settings: Settings) -> int:

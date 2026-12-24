@@ -57,7 +57,9 @@ Done. The phone shows **Online**. If it says it can't reach the PC, it shows a b
 | *Gemini is overloaded* or *rate limit* | Google's free models are busy. JARVIS already tried its backup models; wait a minute and try again. |
 | *Gemini rejected the API key* | Paste the key again in the JARVIS window and press Save. |
 | *I can't see the PC's screen* | The PC is locked or asleep. Unlock it and try again. |
+| Something else on the PC doesn't work | Open PowerShell in the JARVIS folder and run `.\jarvis-desktop.exe doctor`: it shows which Windows features work. |
+| JARVIS remembers something wrong | Say *"forget my …"*, or run `.\jarvis-desktop.exe memories` and `.\jarvis-desktop.exe memories forget <number>`. |
 | Lost or old phone | In the JARVIS window, press **Remove** next to it. |
 | Uninstall | Windows Settings → Apps → JARVIS → Uninstall. |
 
-Privacy: while an AI task runs, screenshots of the screen are sent to Google Gemini. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task.
+Privacy: while an AI task runs, screenshots and the text of the window in front are sent to Google Gemini. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task.

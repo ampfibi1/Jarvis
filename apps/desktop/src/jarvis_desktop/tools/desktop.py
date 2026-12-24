@@ -1,8 +1,8 @@
 """Desktop adapter interface.
 
 Every operating-system interaction goes through ``DesktopAdapter`` so that the
-Win32 implementation can be swapped for a fake in tests (and, later, for other
-backends such as UI Automation). Validation and policy live *above* this layer.
+Win32 implementation can be swapped for a fake in tests. Validation and
+policy live *above* this layer.
 """
 
 from __future__ import annotations
@@ -53,6 +53,34 @@ class WindowInfo:
 
 
 @dataclass(frozen=True)
+class UiElement:
+    """One control of a window, as the program itself describes it."""
+
+    ref: int  # number shown to the model; valid for one observation only
+    role: str
+    name: str
+    rect: Rect
+    value: str = ""  # contents of a text box; never a password
+    enabled: bool = True
+    state: str | None = None  # "on" / "selected"
+    automation_id: str = ""
+
+    @property
+    def center(self) -> tuple[int, int]:
+        return (self.rect.left + self.rect.right) // 2, (self.rect.top + self.rect.bottom) // 2
+
+    def same_control(self, other: UiElement) -> bool:
+        return (self.role, self.name, self.automation_id) == (
+            other.role,
+            other.name,
+            other.automation_id,
+        )
+
+    def label(self) -> str:
+        return f'{self.role} "{self.name}"' if self.name else f"unnamed {self.role}"
+
+
+@dataclass(frozen=True)
 class Screenshot:
     data: bytes
     width: int
@@ -86,6 +114,9 @@ class DesktopAdapter(Protocol):
     def list_windows(self) -> list[WindowInfo]: ...
     def focus_window(self, hwnd: int, timeout_s: float = 2.0) -> bool: ...
     def launch(self, exe: Path, url: str | None = None) -> int: ...
+    def launch_app(self, launch_id: str) -> None: ...
+    def installed_apps(self) -> list[tuple[str, str, str]]: ...
+    def ui_elements(self, hwnd: int, limit: int = 250) -> list[UiElement]: ...
     def mouse_move(self, x: int, y: int) -> None: ...
     def mouse_click(self, x: int, y: int, button: MouseButton = "left", count: int = 1) -> None: ...
     def mouse_scroll(self, x: int, y: int, notches: int) -> None: ...

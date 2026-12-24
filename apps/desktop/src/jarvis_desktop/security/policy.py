@@ -41,6 +41,13 @@ _BASE_RULES: dict[str, tuple[Verdict, Risk]] = {
     "list_open_windows": (Verdict.ALLOW, Risk.LOW),
     "open_application": (Verdict.ALLOW, Risk.LOW),  # allowlist enforced by resolver
     "focus_window": (Verdict.ALLOW, Risk.LOW),  # allowlist enforced by resolver
+    "switch_window": (Verdict.ALLOW, Risk.LOW),  # only windows that are already open
+    "click_element": (Verdict.ALLOW, Risk.MEDIUM),
+    "click_sequence": (Verdict.ALLOW, Risk.MEDIUM),
+    "type_into": (Verdict.ALLOW, Risk.MEDIUM),
+    # A page could tell the model to "remember" something: a person decides.
+    "remember": (Verdict.REQUIRE_APPROVAL, Risk.MEDIUM),
+    "forget": (Verdict.REQUIRE_APPROVAL, Risk.LOW),
     "open_url": (Verdict.ALLOW, Risk.MEDIUM),  # https only, allowlisted browsers only
     "mouse_move": (Verdict.ALLOW, Risk.LOW),
     "mouse_scroll": (Verdict.ALLOW, Risk.LOW),

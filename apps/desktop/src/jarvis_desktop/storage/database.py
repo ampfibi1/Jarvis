@@ -24,6 +24,11 @@ CREATE TABLE IF NOT EXISTS tasks (
     state       TEXT NOT NULL,
     body        TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS memories (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    fact        TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at);
 """
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import json
 import logging
 import re
 import uuid
@@ -23,6 +24,7 @@ from urllib.parse import urlsplit
 
 from pydantic import ValidationError
 
+from jarvis_desktop.ai.models import AgentDecision, ProposedAction
 from jarvis_desktop.ai.prompts import build_step_prompt
 from jarvis_desktop.ai.provider import AgentProvider, ProviderError
 from jarvis_desktop.orchestration.approvals import ApprovalManager
@@ -31,7 +33,8 @@ from jarvis_desktop.protocol.envelopes import ErrorCode
 from jarvis_desktop.security.policy import Verdict, decide
 from jarvis_desktop.storage.audit import redact_args, truncate_title
 from jarvis_desktop.storage.database import Database
-from jarvis_desktop.tools.registry import TOOLS, ToolError
+from jarvis_desktop.tools.desktop import UiElement
+from jarvis_desktop.tools.registry import TOOLS, ToolError, seen_element
 
 log = logging.getLogger(__name__)
 
@@ -48,6 +51,19 @@ RISKY_CLICK_RE = re.compile(
     r"|পাঠা|জমা|মুছ|ডিলিট|কিন|কেন|পেমেন্ট|শেয়ার|নিশ্চিত",
     re.IGNORECASE,
 )
+
+# A request to save a fact (English, Bangla, Banglish), not "do you remember ...?".
+REMEMBER_RE = re.compile(
+    r"^\W*(please\s+)?(remember|memori[sz]e|keep in mind|don'?t forget|mone rakho|mone rekho)\b"
+    r"(\s+that\b|\s+je\b)?|মনে রাখ\S*|মনে রেখ\S*",
+    re.IGNORECASE,
+)
+
+# Earlier requests shown to the model so follow-ups make sense.
+RECENT_REQUESTS = 3
+RECENT_MINUTES = 30
+# How often "done" may fail the proof check before JARVIS admits it is not sure.
+MAX_UNPROVEN = 3
 
 Publish = Callable[[str, dict[str, Any], str | None], None]
 
@@ -127,12 +143,15 @@ class TaskManager:
         click_approval: str = "always",
         url_allowlist: tuple[str, ...] = (),
         settle_s: float = 0.4,
+        verify_done: bool = True,
     ) -> None:
         self.executor = executor
         self.approvals = approvals
         self.db = db
         self._publish = publish
         self._provider_factory = provider_factory
+        self.verify_done = verify_done
+        self._approved_apps: set[str] = set()  # Start-menu apps allowed since start-up
         self.max_steps = max_steps
         self.send_screenshot = send_screenshot
         self.click_approval = click_approval
@@ -342,6 +361,8 @@ class TaskManager:
             return
         consecutive_failures = 0
         last_failed: tuple[str, str] | None = None
+        claim: str | None = None  # "done" said once, still to be proven
+        unproven = 0
         self._update(task, "planning", "Looking at the screen…")
         for index in range(self.max_steps):
             await self._checkpoint(task)
@@ -363,6 +384,9 @@ class TaskManager:
                 observation,
                 task.history,
                 task.answers,
+                memories=self._memories(),
+                recent=self._recent_requests(task),
+                claim=claim,
             )
             try:
                 decision = await self._cancellable(task, provider.decide(prompt, screenshot))
@@ -373,7 +397,36 @@ class TaskManager:
             if decision.summary:
                 task.message = decision.summary
 
+            if decision.status == "done" and (fact := self._unsaved_fact(task)):
+                # The model said "I'll remember that" without saving anything.
+                decision = AgentDecision(
+                    status="continue",
+                    summary=decision.summary,
+                    action=ProposedAction(
+                        tool="remember",
+                        args_json=json.dumps({"fact": fact}),
+                        description=f"Remember: {fact}",
+                    ),
+                )
+            if decision.status == "done" and claim is None and self.verify_done:
+                # Models like to report success for things they never did. Look at
+                # the screen again and ask for proof before telling the user.
+                claim = decision.summary or "Done."
+                self._update(task, "planning", "Checking the result…")
+                await asyncio.sleep(self.settle_s)
+                continue
+            if decision.status == "done" and claim is not None and unproven < MAX_UNPROVEN:
+                problem = _proof_problem(decision.evidence, observation, task)
+                if problem is not None:
+                    unproven += 1
+                    claim = None
+                    task.history.append({"error": "NOT_PROVEN", "detail": problem})
+                    continue
             if decision.status == "done":
+                if unproven >= MAX_UNPROVEN:
+                    note = f"I could not confirm this on the screen: {decision.summary}"
+                    self._update(task, "failed", note)
+                    return
                 self._update(task, "completed", decision.summary or "Done.")
                 return
             if decision.status == "cannot_do":
@@ -384,6 +437,7 @@ class TaskManager:
                 await self._ask_user(task)
                 continue
 
+            claim = None
             action = decision.action
             step = Step(
                 step_id=str(uuid.uuid4()),
@@ -499,6 +553,9 @@ class TaskManager:
                 )
                 return True, None
 
+            if tool == "open_application":
+                self._approved_apps.add(str(clean["app"]))
+
         step.state = "running"
         step.started_at = _now()
         self._step_event(task, step)
@@ -537,6 +594,32 @@ class TaskManager:
                 return "AI clicks need your approval (JARVIS_AI_CLICK_APPROVAL=always)"
             if RISKY_CLICK_RE.search(description):
                 return "this click may send, submit, buy or delete something"
+        if tool == "type_into" and self.click_approval == "always":
+            box = seen_element(self.executor.ctx, int(args["element"]))
+            how = "replace the text in" if args.get("replace") else "type into"
+            return f"JARVIS wants to {how} {box.label()}" if box is not None else None
+        if tool in ("click_element", "click_sequence"):
+            # The names come from the program itself, not from the model.
+            refs = args["elements"] if tool == "click_sequence" else [args["element"]]
+            targets = [seen_element(self.executor.ctx, int(r)) for r in refs]
+            names = ", ".join(e.label() for e in targets if e is not None)
+            if None in targets:
+                return None  # the executor refuses it
+            if self.click_approval == "always":
+                return f"JARVIS wants to click {names}"
+            if RISKY_CLICK_RE.search(f"{names} {description}") or any(
+                e is not None and not e.name for e in targets
+            ):
+                return f"clicking {names} may send, submit, buy or delete something"
+        if tool == "remember":
+            return "JARVIS will keep this fact on the PC and use it in later tasks"
+        if tool == "forget":
+            facts = {m["memory_id"]: m["fact"] for m in self._memories()}
+            return f'JARVIS will forget: "{facts.get(args["memory_id"], "(unknown)")}"'
+        if tool == "open_application":
+            app = self.executor.ctx.app_from_catalog(str(args["app"]))
+            if app is not None and app.app_id not in self._approved_apps:
+                return f'first time opening "{app.name}" since JARVIS started'
         if tool == "keyboard_press" and args.get("key") in ("enter", "space"):
             return "this key can press the focused button or submit"
         if tool == "open_url":
@@ -556,7 +639,12 @@ class TaskManager:
             if win
             else None
         )
-        if tool in ("mouse_click",) and "x" in args and "y" in args:
+        if tool in ("click_element", "type_into"):
+            element = seen_element(self.executor.ctx, int(args["element"]))
+            if element is not None:
+                x, y = element.center
+                args = {"x": x, "y": y}
+        if tool in ("mouse_click", "click_element", "type_into") and "x" in args and "y" in args:
             vs = adapter.virtual_screen()
             w, h = 360, 220
             left = max(vs.left, min(int(args["x"]) - w // 2, vs.right - w))
@@ -585,10 +673,47 @@ class TaskManager:
         )
         return False, code
 
+    @staticmethod
+    def _unsaved_fact(task: Task) -> str | None:
+        """What the user asked to remember, if no step has saved anything yet."""
+        if any(s.tool == "remember" for s in task.steps):
+            return None
+        match = REMEMBER_RE.search(task.instruction)
+        if match is None:
+            return None
+        fact = REMEMBER_RE.sub("", task.instruction, count=1).strip(" ,:.-।")
+        return fact[:300] if len(fact) >= 3 else None
+
+    def _memories(self) -> list[dict[str, Any]]:
+        store = self.executor.ctx.memory
+        return [{"memory_id": m["id"], "fact": m["fact"]} for m in store.all()] if store else []
+
+    def _recent_requests(self, current: Task) -> list[dict[str, Any]]:
+        """The last few finished tasks, so "do that again" can be understood."""
+        now = datetime.now(UTC)
+        out = []
+        for t in reversed(self.tasks.values()):
+            age_min = (now - datetime.fromisoformat(t.updated_at)).total_seconds() / 60
+            if t is current or t.state not in TERMINAL or age_min > RECENT_MINUTES:
+                continue
+            out.append(
+                {
+                    "minutes_ago": round(age_min),
+                    "request": t.instruction[:300],
+                    "outcome": t.state,
+                    "result": (t.message or "")[:300],
+                }
+            )
+            if len(out) == RECENT_REQUESTS:
+                break
+        return out[::-1]
+
     async def _observe(self) -> tuple[dict[str, Any], bytes | None]:
-        adapter = self.executor.ctx.adapter
+        ctx = self.executor.ctx
+        adapter = ctx.adapter
 
         def collect() -> tuple[dict[str, Any], bytes | None]:
+            installed = ctx.apps.installed_ids()
             active = adapter.active_window()
             windows = adapter.list_windows()[:25]
             vs = adapter.virtual_screen()
@@ -609,13 +734,18 @@ class TaskManager:
                 },
                 "allowed_apps": [
                     {"app": a, "browser": self.executor.ctx.apps.entry(a).accepts_url}
-                    for a in self.executor.ctx.apps.installed_ids()
+                    for a in installed
                 ],
+                "other_installed_apps": sorted(set(ctx.catalog) - set(installed)),
             }
             shot: bytes | None = None
             if self.send_screenshot:
                 s = adapter.capture(0, 1280, "jpeg")
                 shot = s.data
+                # Text on the screen is as private as the picture: same setting.
+                elements = adapter.ui_elements(active.hwnd) if active else []
+                ctx.seen = (active.hwnd, elements) if active else None
+                obs["ui_elements"] = [describe_element(e) for e in elements]
                 obs["screenshot"] = {
                     "width": s.width,
                     "height": s.height,
@@ -624,6 +754,7 @@ class TaskManager:
                     "scale": s.scale,
                 }
             else:
+                ctx.seen = None
                 obs["screenshot"] = "not provided (disabled in settings)"
             return obs, shot
 
@@ -641,6 +772,52 @@ def _tool_card(name: str) -> dict[str, Any]:
         "args": schema.get("properties", {}),
         "required": schema.get("required", []),
     }
+
+
+def _words(text: str) -> str:
+    return " " + " ".join(re.sub(r"[\W_]+", " ", text).casefold().split()) + " "
+
+
+def _proof_problem(evidence: str, observation: dict[str, Any], task: Task) -> str | None:
+    """Why the model's proof does not hold, or None if it does.
+
+    A small model happily repeats a wrong claim, so its proof is not judged by a
+    model: the quoted text must really be on the screen or in a step's result.
+    """
+    done = [s.tool for s in task.steps if s.state == "succeeded"]
+    if done and done[-1] in ("remember", "forget"):
+        return None  # saved by the agent itself; nothing on the screen shows it
+    acted = bool(done)
+    quote = _words(evidence)
+    if quote.strip() in ("", "question"):
+        if acted or quote.strip() == "question":
+            return None  # e.g. a picture, or something with no text to quote
+        return (
+            "you have not done anything for this TASK yet; do it, or if it is only a "
+            'question set evidence to "question"'
+        )
+    # The numbers in front of ui_elements are ours, not text on the screen.
+    lines = [re.sub(r"^\d+ ", "", line) for line in observation.get("ui_elements", [])]
+    results = [h.get("result") for h in task.history]
+    seen = _words(json.dumps([{**observation, "ui_elements": lines}, results], ensure_ascii=False))
+    if quote in seen:
+        return None
+    # Several lines may be quoted at once; then every one of them must be there.
+    parts = [re.sub(r"^\s*\d+ (?=[a-z]+ \")", "", p) for p in re.split(r",\s+|[;|\n]", evidence)]
+    if all(_words(p) in seen for p in parts if _words(p).strip()):
+        return None
+    hint = "" if acted else ' (if the TASK is only a question, set evidence to "question")'
+    return f'"{evidence}" is not on the screen, so this is not finished; do what is missing{hint}'
+
+
+def describe_element(e: UiElement) -> str:
+    """One compact line per control, e.g. ``12 edit "Search" = "cats"``."""
+    line = f'{e.ref} {e.role} "{e.name}"'
+    if e.value:
+        line += f' = "{e.value}"'
+    if e.state:
+        line += f" [{e.state}]"
+    return line if e.enabled else line + " [greyed out]"
 
 
 def _summarize_result(result: dict[str, Any]) -> dict[str, Any]:

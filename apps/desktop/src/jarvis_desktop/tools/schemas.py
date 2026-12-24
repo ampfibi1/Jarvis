@@ -43,6 +43,31 @@ class AppArgs(ToolArgs):
     app: Annotated[str, Field(pattern=APP_ID_PATTERN)]
 
 
+class SwitchWindowArgs(ToolArgs):
+    title: Annotated[str, Field(min_length=2, max_length=200)]  # any part of the title
+
+
+class ClickElementArgs(InputTargetArgs):
+    element: Annotated[int, Field(ge=1, le=1000)]  # number from ui_elements
+    button: Literal["left", "right"] = "left"
+    count: Annotated[int, Field(ge=1, le=2)] = 1
+
+
+class ClickSequenceArgs(InputTargetArgs):
+    # Several controls of one window, pressed in this order.
+    elements: Annotated[
+        list[Annotated[int, Field(ge=1, le=1000)]], Field(min_length=2, max_length=20)
+    ]
+
+
+class RememberArgs(ToolArgs):
+    fact: Annotated[str, Field(min_length=3, max_length=300)]
+
+
+class ForgetArgs(ToolArgs):
+    memory_id: Annotated[int, Field(ge=1)]
+
+
 class OpenUrlArgs(ToolArgs):
     app: Annotated[str, Field(pattern=APP_ID_PATTERN)]  # an allowlisted browser
     url: Annotated[str, Field(min_length=9, max_length=2048)]
@@ -99,6 +124,11 @@ class KeyboardTypeArgs(InputTargetArgs):
             if cat in ("Cc", "Zl", "Zp"):
                 raise ValueError("text contains a control or line-break character")
         return v
+
+
+class TypeIntoArgs(KeyboardTypeArgs):
+    element: Annotated[int, Field(ge=1, le=1000)]  # a text box from ui_elements
+    replace: bool = False
 
 
 class KeyboardPressArgs(InputTargetArgs):

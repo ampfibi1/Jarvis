@@ -9,7 +9,7 @@ from __future__ import annotations
 import base64
 import time
 from collections.abc import Callable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any
 
 from pydantic import BaseModel
@@ -17,10 +17,15 @@ from pydantic import BaseModel
 from jarvis_desktop.orchestration.killswitch import KillSwitch
 from jarvis_desktop.protocol.envelopes import ErrorCode
 from jarvis_desktop.security.apps import AppNotAllowedError, AppNotFoundError, AppResolver
-from jarvis_desktop.tools.desktop import ActionAbortedError, DesktopAdapter, WindowInfo
+from jarvis_desktop.security.catalog import InstalledApp
+from jarvis_desktop.storage.memory import MemoryFullError, MemoryStore
+from jarvis_desktop.tools.desktop import ActionAbortedError, DesktopAdapter, UiElement, WindowInfo
 from jarvis_desktop.tools.schemas import (
     AppArgs,
     CaptureScreenshotArgs,
+    ClickElementArgs,
+    ClickSequenceArgs,
+    ForgetArgs,
     InputTargetArgs,
     KeyboardHotkeyArgs,
     KeyboardPressArgs,
@@ -30,6 +35,9 @@ from jarvis_desktop.tools.schemas import (
     NoArgs,
     OpenUrlArgs,
     PointArgs,
+    RememberArgs,
+    SwitchWindowArgs,
+    TypeIntoArgs,
 )
 
 
@@ -48,6 +56,16 @@ class ToolContext:
     screenshot_max_width: int = 1600
     launch_wait_s: float = 10.0
     poll_interval_s: float = 0.25
+    click_gap_s: float = 0.1
+    # Start-menu apps beyond the allowlist, by id (see security/catalog.py).
+    catalog: dict[str, InstalledApp] = field(default_factory=dict)
+    memory: MemoryStore | None = None
+    # What the model was last shown: (window handle, its controls).
+    seen: tuple[int, list[UiElement]] | None = None
+
+    def app_from_catalog(self, app_id: str) -> InstalledApp | None:
+        """The Start-menu app for this id, unless the allowlist can start it."""
+        return None if app_id in self.apps.installed_ids() else self.catalog.get(app_id)
 
 
 Handler = Callable[[ToolContext, Any], dict[str, Any]]
@@ -88,9 +106,13 @@ def _check_input_target(ctx: ToolContext, args: InputTargetArgs) -> None:
         raise ToolError(ErrorCode.FOCUS_MISMATCH, "no foreground window to receive input")
     if args.expected_process is not None and (
         win.process_name != args.expected_process.lower()
-        or not ctx.apps.is_trusted_image(win.image_path)
+        # For a built-in app the name alone is not enough: a same-named exe in
+        # Downloads would match. Other apps may be installed anywhere.
+        or (
+            win.process_name in ctx.apps.allowed_process_names()
+            and not ctx.apps.is_trusted_image(win.image_path)
+        )
     ):
-        # Name alone is not enough: a same-named exe in Downloads would match.
         raise ToolError(
             ErrorCode.FOCUS_MISMATCH,
             f"the window in front is not a trusted {args.expected_process.lower()} window; "
@@ -168,7 +190,28 @@ def _entry(ctx: ToolContext, app_id: str) -> Any:
         raise ToolError(ErrorCode.APP_NOT_ALLOWED, "app is not in the allowlist") from None
 
 
+def _open_from_catalog(ctx: ToolContext, app: InstalledApp) -> dict[str, Any]:
+    before = {w.hwnd for w in ctx.adapter.list_windows()}
+    fg = ctx.adapter.active_window()
+    ctx.adapter.launch_app(app.launch_id)
+    deadline = time.monotonic() + ctx.launch_wait_s
+    while time.monotonic() < deadline:
+        _check_abort(ctx)
+        new = [w for w in ctx.adapter.list_windows() if w.hwnd not in before]
+        if new:
+            return {"app": app.app_id, "new_window": True, **_focus(ctx, new[0])}
+        active = ctx.adapter.active_window()
+        if active is not None and (fg is None or active.hwnd != fg.hwnd):
+            # Already running: Windows brought its window to the front.
+            return {"app": app.app_id, "new_window": False, "focused": window_dict(active)}
+        time.sleep(ctx.poll_interval_s)
+    return {"app": app.app_id, "new_window": False, "note": "started, but no new window appeared"}
+
+
 def open_application(ctx: ToolContext, args: AppArgs) -> dict[str, Any]:
+    installed = ctx.app_from_catalog(args.app)
+    if installed is not None:
+        return _open_from_catalog(ctx, installed)
     entry = _entry(ctx, args.app)
     try:
         exe = ctx.apps.resolve_executable(args.app)
@@ -224,6 +267,114 @@ def focus_window(ctx: ToolContext, args: AppArgs) -> dict[str, Any]:
             f"{args.app} has no open window; start it with open_application",
         )
     return {"app": args.app, **_focus(ctx, win)}
+
+
+def switch_window(ctx: ToolContext, args: SwitchWindowArgs) -> dict[str, Any]:
+    wanted = args.title.casefold()
+    windows = ctx.adapter.list_windows()
+    hits = [w for w in windows if w.title.casefold() == wanted]
+    hits = hits or [w for w in windows if wanted in w.title.casefold()]
+    if not hits:
+        raise ToolError(ErrorCode.TOOL_FAILED, "no open window has this title")
+    if len(hits) > 1:
+        raise ToolError(
+            ErrorCode.TOOL_FAILED, f"{len(hits)} windows match; use more of the exact title"
+        )
+    return _focus(ctx, hits[0])
+
+
+def seen_element(ctx: ToolContext, ref: int) -> UiElement | None:
+    return next((e for e in ctx.seen[1] if e.ref == ref), None) if ctx.seen else None
+
+
+def _find_again(ctx: ToolContext, ref: int) -> UiElement:
+    """The control the model picked, as it is on screen right now.
+
+    Windows change between looking and clicking. The click goes ahead only if the
+    same window is in front and the same control is still there; if several look
+    alike (one "Delete" per row), it must also be in the same place.
+    """
+    old = seen_element(ctx, ref)
+    if ctx.seen is None or old is None:
+        raise ToolError(ErrorCode.INVALID_ARGS, "no element with this number in ui_elements")
+    hwnd = ctx.seen[0]
+    active = ctx.adapter.active_window()
+    if active is None or active.hwnd != hwnd:
+        raise ToolError(ErrorCode.FOCUS_MISMATCH, "another window came to the front; look again")
+    now = [e for e in ctx.adapter.ui_elements(hwnd) if e.same_control(old)]
+    unique = sum(e.same_control(old) for e in ctx.seen[1]) == 1
+    if not (unique and len(now) == 1):
+        now = [e for e in now if e.rect == old.rect]
+    if len(now) != 1:
+        raise ToolError(ErrorCode.TOOL_FAILED, f"{old.label()} moved or is gone; look again")
+    if not now[0].enabled:
+        raise ToolError(ErrorCode.TOOL_FAILED, f"{old.label()} is greyed out right now")
+    return now[0]
+
+
+def click_element(ctx: ToolContext, args: ClickElementArgs) -> dict[str, Any]:
+    _check_input_target(ctx, args)
+    element = _find_again(ctx, args.element)
+    x, y = element.center
+    _check_point(ctx, x, y)
+    ctx.adapter.mouse_click(x, y, args.button, args.count)
+    return {"clicked": element.label(), "x": x, "y": y}
+
+
+def click_sequence(ctx: ToolContext, args: ClickSequenceArgs) -> dict[str, Any]:
+    done: list[str] = []
+    for ref in args.elements:
+        _check_abort(ctx)
+        try:
+            # Every click is checked afresh: the window may change on the way.
+            one = ClickElementArgs(element=ref, expected_process=args.expected_process)
+            done.append(click_element(ctx, one)["clicked"])
+        except ToolError as e:
+            so_far = ", ".join(done) or "nothing"
+            raise ToolError(e.code, f"clicked {so_far}; then stopped: {e.message}") from None
+        time.sleep(ctx.click_gap_s)
+    return {"clicked_in_order": done}
+
+
+def type_into(ctx: ToolContext, args: TypeIntoArgs) -> dict[str, Any]:
+    """Click a text box, type, and report what the box contains afterwards."""
+    _check_input_target(ctx, args)
+    box = _find_again(ctx, args.element)
+    if box.role not in ("edit", "document", "combobox"):
+        raise ToolError(ErrorCode.INVALID_ARGS, f"{box.label()} is not a text box")
+    x, y = box.center
+    _check_point(ctx, x, y)
+    ctx.adapter.mouse_click(x, y)
+    time.sleep(ctx.click_gap_s)
+    _check_input_target(ctx, args)  # the click may have opened something else
+    ctx.adapter.press_keys(["ctrl", "a"] if args.replace else ["ctrl", "end"])
+    ctx.adapter.type_text(args.text)
+    time.sleep(ctx.click_gap_s)
+    hwnd = ctx.seen[0] if ctx.seen else 0
+    after = [e for e in ctx.adapter.ui_elements(hwnd) if e.same_control(box) and e.rect == box.rect]
+    return {
+        "typed_into": box.label(),
+        "box_now_contains": after[0].value if len(after) == 1 else "unknown; look at the screen",
+    }
+
+
+def _memory(ctx: ToolContext) -> MemoryStore:
+    if ctx.memory is None:
+        raise ToolError(ErrorCode.TOOL_FAILED, "memory is not available")
+    return ctx.memory
+
+
+def remember(ctx: ToolContext, args: RememberArgs) -> dict[str, Any]:
+    try:
+        return {"remembered": True, "memory_id": _memory(ctx).add(args.fact)}
+    except MemoryFullError as e:
+        raise ToolError(ErrorCode.TOOL_FAILED, str(e)) from None
+
+
+def forget(ctx: ToolContext, args: ForgetArgs) -> dict[str, Any]:
+    if not _memory(ctx).forget(args.memory_id):
+        raise ToolError(ErrorCode.INVALID_ARGS, "no memory with this number")
+    return {"forgotten": args.memory_id}
 
 
 def mouse_move(ctx: ToolContext, args: PointArgs) -> dict[str, Any]:
@@ -282,7 +433,7 @@ TOOLS: dict[str, ToolSpec] = {
         ),
         ToolSpec(
             "open_application",
-            "Start an allowlisted app and focus its window.",
+            "Start an app from allowed_apps or other_installed_apps and focus its window.",
             AppArgs,
             open_application,
             False,
@@ -302,9 +453,59 @@ TOOLS: dict[str, ToolSpec] = {
             False,
         ),
         ToolSpec(
+            "switch_window",
+            "Bring any open window to the front by its title (from open_windows).",
+            SwitchWindowArgs,
+            switch_window,
+            False,
+        ),
+        ToolSpec(
+            "click_element",
+            "Click a control from ui_elements by its number. Preferred over mouse_click.",
+            ClickElementArgs,
+            click_element,
+            True,
+        ),
+        ToolSpec(
+            "click_sequence",
+            "Click several controls of the window in front, in order, in one step "
+            "(e.g. the keys of a calculator). Never include a control you cannot see yet.",
+            ClickSequenceArgs,
+            click_sequence,
+            True,
+        ),
+        ToolSpec(
+            "type_into",
+            "Click a text box from ui_elements and type into it, in one step. replace=true "
+            "overwrites what is there, otherwise the text is added at the end.",
+            TypeIntoArgs,
+            type_into,
+            True,
+        ),
+        ToolSpec(
+            "remember",
+            "Save one lasting fact, only when the user asks you to remember it.",
+            RememberArgs,
+            remember,
+            False,
+        ),
+        ToolSpec(
+            "forget",
+            "Delete a saved fact by its number, only when the user asks.",
+            ForgetArgs,
+            forget,
+            False,
+        ),
+        ToolSpec(
             "mouse_move", "Move the cursor to screen coordinates.", PointArgs, mouse_move, True
         ),
-        ToolSpec("mouse_click", "Click at screen coordinates.", MouseClickArgs, mouse_click, True),
+        ToolSpec(
+            "mouse_click",
+            "Click at screen coordinates, when ui_elements does not list the target.",
+            MouseClickArgs,
+            mouse_click,
+            True,
+        ),
         ToolSpec(
             "mouse_scroll",
             "Scroll the wheel at screen coordinates.",
