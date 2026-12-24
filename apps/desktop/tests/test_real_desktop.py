@@ -12,6 +12,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -35,7 +36,15 @@ def desktop() -> Iterator[Any]:
 
     win32.set_dpi_awareness()
     kill = KillSwitch()
-    adapter = win32.Win32DesktopAdapter(kill.event)
+
+    class CiAdapter(win32.Win32DesktopAdapter):
+        """CI runs everything, tests included, as administrator, and JARVIS rightly
+        refuses to control administrator windows. Only here, call them normal."""
+
+        def _window_info(self, hwnd: int) -> Any:
+            return replace(super()._window_info(hwnd), is_elevated=False)
+
+    adapter = CiAdapter(kill.event)
     executor = Executor(ToolContext(adapter, AppResolver(load_apps(None)), kill), AuditLog(None))
     yield executor
     taskkill = os.path.expandvars(r"%SystemRoot%\System32\taskkill.exe")
@@ -72,6 +81,20 @@ def test_open_type_read_back_and_click_by_name(desktop: Any) -> None:
     time.sleep(1)
     after = desktop.ctx.adapter.active_window().rect
     assert after.width * after.height > before.width * before.height
+
+
+def test_administrator_windows_are_refused(desktop: Any) -> None:
+    from jarvis_desktop.tools import win32
+    from jarvis_desktop.tools.registry import ToolError
+
+    run(desktop, "open_application", app="notepad")
+    real = win32.Win32DesktopAdapter(desktop.kill.event)
+    active = real.active_window()
+    if active is None or not active.is_elevated:
+        pytest.skip("this machine does not run apps as administrator")
+    desktop.ctx.adapter = real
+    with pytest.raises(ToolError, match="elevated"):
+        run(desktop, "keyboard_type", text="x", expected_process="notepad.exe")
 
 
 def test_screen_and_start_menu(desktop: Any) -> None:
