@@ -37,7 +37,7 @@ def light(x: float, y: float, dots: dict[tuple[int, int], tuple[float, float]]) 
 
 
 def main() -> None:
-    rng = random.Random(7)
+    rng = random.Random(7)  # noqa: S311  (only a picture)
     dots = {
         (i, j): (rng.uniform(0.1, 0.9), rng.uniform(0.1, 0.9))
         for i in range(WIDTH // CELL)

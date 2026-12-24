@@ -9,6 +9,7 @@ apps/mobile.
 
 from __future__ import annotations
 
+import itertools
 import math
 from pathlib import Path
 
@@ -32,7 +33,7 @@ def column(size: int, start: float, colours: list[tuple[float, tuple[int, ...]]]
     for y in range(size):
         t = min(1.0, max(0.0, (y / size - start) / (1 - start)))
         (t0, c0), (t1, c1) = next(
-            ((a, b) for a, b in zip(colours, colours[1:], strict=False) if a[0] <= t <= b[0])
+            ((a, b) for a, b in itertools.pairwise(colours) if a[0] <= t <= b[0])
         )
         line.putpixel((0, y), (*mix(c0, c1, (t - t0) / (t1 - t0)), 255))
     return line.resize((size, size))

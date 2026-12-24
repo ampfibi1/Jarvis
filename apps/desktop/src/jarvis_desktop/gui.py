@@ -1167,10 +1167,15 @@ def _already_running(settings: Settings) -> bool:
 class ShowRequest:  # pragma: no cover - Windows only
     """How a second start of JARVIS asks the running one to open its window."""
 
+    _k: Any
+    _event: Any
+
     def __init__(self, port: int) -> None:
         import ctypes
         from ctypes import wintypes
 
+        if sys.platform != "win32":
+            raise OSError("Windows only")
         self._k = ctypes.WinDLL("kernel32")
         self._k.CreateEventW.argtypes = (
             ctypes.c_void_p,
@@ -1187,6 +1192,8 @@ class ShowRequest:  # pragma: no cover - Windows only
     def send(self) -> None:
         import ctypes
 
+        if sys.platform != "win32":
+            raise OSError("Windows only")
         ctypes.WinDLL("user32").AllowSetForegroundWindow(-1)  # any process may come forward
         self._k.SetEvent(self._event)
 

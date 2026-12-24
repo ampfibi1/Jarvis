@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 import time
 import tkinter as tk
 from collections.abc import Callable
@@ -86,6 +87,8 @@ class _MonitorInfo(ctypes.Structure):
 
 
 def _libraries() -> tuple[Any, Any]:
+    if sys.platform != "win32":
+        raise OSError("Windows only")
     # Own copies: tools/win32.py declares argument types on its own ones.
     user32 = ctypes.WinDLL("user32", use_last_error=True)
     gdi32 = ctypes.WinDLL("gdi32", use_last_error=True)
