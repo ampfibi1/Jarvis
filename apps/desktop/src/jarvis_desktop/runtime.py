@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import sys
 import threading
+from collections.abc import Mapping
 from typing import Any
 
 from jarvis_desktop.config import ConfigError, Settings
@@ -44,18 +45,38 @@ def build_adapter(use_fake: bool, abort: threading.Event, apps: Any) -> Any:
     return Win32DesktopAdapter(abort=abort)
 
 
-def build_provider(settings: Settings, api_key: str | None) -> Any:
-    if not api_key:
-        return None
-    from jarvis_desktop.ai.gemini import GeminiProvider
+def build_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
+    """The AI for these keys (service -> key). With several, each backs up the others."""
+    from jarvis_desktop.security.secrets import GEMINI, OPENROUTER
 
-    REDACTOR.add_secret(api_key)
-    return GeminiProvider(
-        api_key,
-        settings.gemini_text_model,
-        settings.gemini_transcribe_model,
-        settings.gemini_fallback_models,
-    )
+    providers: list[Any] = []
+    for key in keys.values():
+        REDACTOR.add_secret(key)
+    if keys.get(GEMINI):  # first: the best at voice and Bangla
+        from jarvis_desktop.ai.gemini import GeminiProvider
+
+        providers.append(
+            GeminiProvider(
+                keys[GEMINI],
+                settings.gemini_text_model,
+                settings.gemini_transcribe_model,
+                settings.gemini_fallback_models,
+            )
+        )
+    if keys.get(OPENROUTER):
+        from jarvis_desktop.ai.openrouter import OpenRouterProvider
+
+        providers.append(OpenRouterProvider(keys[OPENROUTER], settings.openrouter_models))
+    if len(providers) < 2:
+        return providers[0] if providers else None
+    from jarvis_desktop.ai.multi import MultiProvider
+
+    for p in providers:
+        p.alone = False
+        # Leave time for the next service. The phone waits 60 s for a transcription.
+        p.decide_budget_s = 45.0
+        p.transcribe_budget_s = 26.0
+    return MultiProvider(providers)
 
 
 class Runtime:
@@ -67,7 +88,7 @@ class Runtime:
         from jarvis_desktop.orchestration.killswitch import KillSwitch
         from jarvis_desktop.security.apps import AppResolver, load_apps
         from jarvis_desktop.security.auth import generate_token, write_token_file
-        from jarvis_desktop.security.secrets import get_api_key
+        from jarvis_desktop.security.secrets import get_api_keys
         from jarvis_desktop.storage.audit import AuditLog
         from jarvis_desktop.storage.database import Database
         from jarvis_desktop.storage.memory import MemoryStore
@@ -92,7 +113,7 @@ class Runtime:
         )
         self.ctx = ctx
         self.executor = Executor(ctx, self.audit, timeout_s=settings.tool_timeout_s)
-        self.provider = build_provider(settings, get_api_key())
+        self.provider = build_provider(settings, get_api_keys())
         self.db = Database(settings.db_path)
         ctx.memory = MemoryStore(self.db)
         threading.Thread(target=self._find_apps, name="jarvis-apps", daemon=True).start()
@@ -143,23 +164,23 @@ class Runtime:
         s = self.settings
         if self.provider is None:
             log.warning(
-                "Gemini is not configured: voice and AI tasks are disabled. "
-                "Set GEMINI_API_KEY or run 'jarvis-desktop set-api-key'."
+                "No AI key: voice and AI tasks are disabled. Add a free key in the "
+                "JARVIS window or run 'jarvis-desktop set-api-key'."
             )
         else:
             log.info(
-                "Gemini planner configured",
+                "AI planner configured",
                 extra={
                     "fields": {
-                        "model": s.gemini_text_model,
+                        "service": self.provider.name,
                         "screenshots_to_model": s.planner_send_screenshot,
                     }
                 },
             )
             if s.planner_send_screenshot:
                 log.warning(
-                    "AI tasks send screenshots of your screen to Google Gemini. On the free "
-                    "tier Google may use this content to improve its products."
+                    "AI tasks send screenshots of your screen to the AI services you added a "
+                    "key for. On free tiers they may use this content to improve their products."
                 )
         if s.public_hostnames:
             log.info(
@@ -169,10 +190,10 @@ class Runtime:
 
     # --- live changes from the setup window -------------------------------------
     def reload_api_key(self) -> bool:
-        """Re-read the Gemini key (after the user saved one). True if configured."""
-        from jarvis_desktop.security.secrets import get_api_key
+        """Re-read the AI keys (after a change). True if there is at least one."""
+        from jarvis_desktop.security.secrets import get_api_keys
 
-        self.provider = build_provider(self.settings, get_api_key())
+        self.provider = build_provider(self.settings, get_api_keys())
         return self.provider is not None
 
     def set_public_hostnames(self, names: tuple[str, ...]) -> None:

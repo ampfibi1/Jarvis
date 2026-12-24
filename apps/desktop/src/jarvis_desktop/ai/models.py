@@ -53,7 +53,7 @@ class AgentDecision(BaseModel):
     evidence: Annotated[str, _clip(300), Field(max_length=300)] = ""
 
 
-# JSON Schema handed to Gemini (kept to widely supported keywords).
+# JSON Schema handed to the model (kept to widely supported keywords).
 DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {

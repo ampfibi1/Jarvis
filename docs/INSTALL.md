@@ -12,7 +12,7 @@ Downloads: **https://github.com/ampfibi1/Jarvis/releases/latest**
    - If Windows says *"Windows protected your PC"*: click **More info → Run anyway**.
    - It installs for your user only (no admin needed) and opens JARVIS when done. JARVIS also starts by itself when you sign in to Windows.
 2. The JARVIS window walks you through three steps (the bar at the top shows where you are):
-   - **Gemini key**: click *Get a free key*, sign in with Google, click **Create API key**, copy it, paste it into JARVIS, and press **Save key**.
+   - **AI key**: choose **Google Gemini** (best for voice and Bangla) or **OpenRouter** (free models from many companies). The next page shows how to get that key, with buttons for the right websites. Paste it and press **Save key**; JARVIS checks it first. You can add the other one later under **AI keys**, and then one takes over when the other is busy.
    - **Connect**: press **Connect**.
      - If Tailscale is not installed, JARVIS downloads it (only if it is signed by Tailscale) and starts the installer: click **Yes** when Windows asks.
      - A browser page opens: sign in to Tailscale (Google is fine). Use the **same account on the phone** later.
@@ -55,11 +55,13 @@ Done. The phone shows **Online**. If it says it can't reach the PC, it shows a b
 | Commands fail with a clock message | Turn on automatic date & time on the phone and the PC. |
 | Voice says *Could not upload the recording to the PC (…)* | The text in brackets says why. Check the phone shows **Connected**, then try again; if it keeps happening, send that text to whoever set JARVIS up. |
 | *Gemini is overloaded* or *rate limit* | Google's free models are busy. JARVIS already tried its backup models; wait a minute and try again. |
-| *Gemini rejected the API key* | Paste the key again in the JARVIS window and press Save. |
+| *Gemini rejected the API key* or *OpenRouter rejected the API key* | In the JARVIS window press **AI keys → Change key**, copy the whole key again and press **Save key**. |
+| *Your OpenRouter privacy settings block its free models* | Allow free models at https://openrouter.ai/settings/privacy. |
+| *Today's free OpenRouter requests are used up* | OpenRouter allows 50 free requests a day (1,000 once you have bought 10 credits). They start again at midnight UTC. Adding a free Gemini key as well gives you more. |
 | *I can't see the PC's screen* | The PC is locked or asleep. Unlock it and try again. |
 | Something else on the PC doesn't work | Open PowerShell in the JARVIS folder and run `.\jarvis-desktop.exe doctor`: it shows which Windows features work. |
 | JARVIS remembers something wrong | Say *"forget my …"*, or run `.\jarvis-desktop.exe memories` and `.\jarvis-desktop.exe memories forget <number>`. |
 | Lost or old phone | In the JARVIS window, press **Remove** next to it. |
 | Uninstall | Windows Settings → Apps → JARVIS → Uninstall. |
 
-Privacy: while an AI task runs, screenshots and the text of the window in front are sent to Google Gemini. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task.
+Privacy: while an AI task runs, screenshots and the text of the window in front are sent to the AI services you added a key for: Google Gemini, or OpenRouter and the company that runs the chosen model. Free OpenRouter models may be run by companies that store and train on what they receive. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task.

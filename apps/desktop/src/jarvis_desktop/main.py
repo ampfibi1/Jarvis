@@ -39,7 +39,7 @@ def main(argv: list[str] | None = None) -> int:
         description="With no command (e.g. double-clicked): first-run setup, then serve.",
     )
     sub = parser.add_subparsers(dest="cmd")
-    sub.add_parser("setup", help="Gemini key, Tailscale name, Tailscale Serve (interactive)")
+    sub.add_parser("setup", help="AI key, Tailscale name, Tailscale Serve (interactive)")
     p_serve = sub.add_parser("serve", help="run the local agent")
     p_serve.add_argument("--fake", action="store_true", help="use the in-memory fake desktop")
     sub.add_parser("status")
@@ -53,7 +53,7 @@ def main(argv: list[str] | None = None) -> int:
     p_dev = sub.add_parser("devices", help="list or revoke paired phones")
     p_dev.add_argument("action", choices=["list", "revoke"], nargs="?", default="list")
     p_dev.add_argument("device_id", nargs="?")
-    p_task = sub.add_parser("task", help="give JARVIS an instruction (uses Gemini)")
+    p_task = sub.add_parser("task", help="give JARVIS an instruction (uses your AI key)")
     p_task.add_argument("instruction")
     sub.add_parser("tasks", help="recent task history")
     sub.add_parser("approvals", help="list pending approvals")
@@ -69,9 +69,11 @@ def main(argv: list[str] | None = None) -> int:
     p_ans.add_argument("text")
     p_cancel = sub.add_parser("cancel", help="cancel a task")
     p_cancel.add_argument("task_id")
-    sub.add_parser("set-api-key", help="store the Gemini API key in Windows Credential Manager")
-    sub.add_parser("check-gemini", help="verify the API key and configured model ids")
-    sub.add_parser("check-keyring", help="show which secret store the Gemini key would use")
+    sub.add_parser("set-api-key", help="store a Gemini or OpenRouter key in Credential Manager")
+    sub.add_parser(
+        "check-ai", aliases=["check-gemini"], help="verify the AI keys and show the models used"
+    )
+    sub.add_parser("check-keyring", help="show which secret store the AI keys would use")
     sub.add_parser("doctor", help="check what works on this PC (sends nothing anywhere)")
     p_shot = sub.add_parser("screenshot", help="capture and save a PNG you choose")
     p_shot.add_argument("--out", required=True, type=Path)
@@ -86,11 +88,11 @@ def main(argv: list[str] | None = None) -> int:
     configure_logging(settings.log_level)
 
     if ns.cmd in (None, "setup"):
-        from jarvis_desktop.security.secrets import get_api_key
+        from jarvis_desktop.security.secrets import get_api_keys
         from jarvis_desktop.setup_wizard import run_setup
 
         try:
-            if ns.cmd == "setup" or not get_api_key() or not settings.public_hostnames:
+            if ns.cmd == "setup" or not get_api_keys() or not settings.public_hostnames:
                 settings = run_setup(settings, force=ns.cmd == "setup")
         except ConfigError as e:
             print(f"config error: {e}", file=sys.stderr)
@@ -110,8 +112,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if ns.cmd == "set-api-key":
         return _set_api_key()
-    if ns.cmd == "check-gemini":
-        return _check_gemini(settings)
+    if ns.cmd in ("check-ai", "check-gemini"):
+        return _check_ai(settings)
     if ns.cmd == "check-keyring":
         return _check_keyring()
     if ns.cmd == "doctor":
@@ -188,14 +190,16 @@ def main(argv: list[str] | None = None) -> int:
 def _set_api_key() -> int:
     import getpass
 
-    from jarvis_desktop.security.secrets import store_api_key
+    from jarvis_desktop.controller import KEY_NOT_USABLE
+    from jarvis_desktop.security.secrets import detect_service, store_api_key
 
-    key = getpass.getpass("Gemini API key (input hidden): ").strip()
-    if not key:
-        print("no key entered", file=sys.stderr)
+    key = getpass.getpass("Gemini or OpenRouter API key (input hidden): ").strip()
+    service = detect_service(key)
+    if service is None:
+        print(KEY_NOT_USABLE if key else "no key entered", file=sys.stderr)
         return 2
     try:
-        store_api_key(key)
+        store_api_key(key, service)
     except Exception as e:
         print(f"could not store the key: {type(e).__name__}", file=sys.stderr)
         return 1
@@ -227,7 +231,7 @@ def _doctor() -> int:
 
     from jarvis_desktop.security.apps import AppResolver, load_apps
     from jarvis_desktop.security.catalog import build_catalog
-    from jarvis_desktop.security.secrets import get_api_key
+    from jarvis_desktop.security.secrets import get_api_keys, service_name
     from jarvis_desktop.tools import win32
 
     win32.set_dpi_awareness()
@@ -247,7 +251,7 @@ def _doctor() -> int:
         "Buttons by name": controls,
         "Start menu apps": lambda: f"{len(build_catalog(adapter.installed_apps()))} apps",
         "Built-in apps": lambda: ", ".join(AppResolver(load_apps(None)).installed_ids()),
-        "Gemini key": lambda: "saved" if get_api_key() else "not set (see set-api-key)",
+        "AI key": lambda: ", ".join(map(service_name, get_api_keys())) or "not set",
     }
     failed = 0
     for name, check in checks.items():
@@ -259,15 +263,15 @@ def _doctor() -> int:
     return 1 if failed else 0
 
 
-def _check_gemini(settings: Settings) -> int:
+def _check_ai(settings: Settings) -> int:
     import asyncio
 
     from jarvis_desktop.runtime import build_provider
-    from jarvis_desktop.security.secrets import get_api_key
+    from jarvis_desktop.security.secrets import get_api_keys
 
-    provider = build_provider(settings, get_api_key())
+    provider = build_provider(settings, get_api_keys())
     if provider is None:
-        print("No Gemini API key found (GEMINI_API_KEY or 'set-api-key').", file=sys.stderr)
+        print("No AI key found. Add one with 'jarvis-desktop set-api-key'.", file=sys.stderr)
         return 2
     result = asyncio.run(provider.check())
     print(json.dumps(result, indent=2))

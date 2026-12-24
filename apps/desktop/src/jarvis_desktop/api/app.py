@@ -708,7 +708,7 @@ def create_app(state: AgentState, dev_mode: bool = False) -> FastAPI:
             return _error(state, ErrorCode.RATE_LIMITED, "too many transcriptions")
         provider = state.provider_factory()
         if provider is None:
-            return _error(state, ErrorCode.PLANNER_UNAVAILABLE, "Gemini is not configured")
+            return _error(state, ErrorCode.PLANNER_UNAVAILABLE, "no AI key is set up on the PC")
         try:
             result = await provider.transcribe(body, "audio/mp4" if mime == "audio/m4a" else mime)
         except ProviderError as e:

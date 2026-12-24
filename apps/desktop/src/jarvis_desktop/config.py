@@ -26,7 +26,7 @@ def default_data_dir(env: Mapping[str, str]) -> Path:
 
 
 SETTINGS_FILE_NAME = "settings.env"
-# Keys the settings file may set. Never secrets: the Gemini key lives in
+# Keys the settings file may set. Never secrets: the AI keys live in
 # Windows Credential Manager; the data dir cannot point at itself.
 FILE_KEYS = frozenset(
     {
@@ -40,6 +40,7 @@ FILE_KEYS = frozenset(
         "GEMINI_TEXT_MODEL",
         "GEMINI_TRANSCRIBE_MODEL",
         "GEMINI_FALLBACK_MODELS",
+        "OPENROUTER_MODELS",
         "JARVIS_PLANNER_SEND_SCREENSHOT",
         "JARVIS_MAX_TASK_STEPS",
         "JARVIS_APPROVAL_TIMEOUT_S",
@@ -151,6 +152,19 @@ def _models(env: Mapping[str, str], key: str, default: tuple[str, ...]) -> tuple
     return values
 
 
+_FREE_MODEL_RE = re.compile(
+    r"[a-z0-9][a-z0-9.\-]{0,60}/[a-z0-9][a-z0-9.\-]{0,80}:free|openrouter/free"
+)
+
+
+def _free_models(env: Mapping[str, str], key: str) -> tuple[str, ...]:
+    """OpenRouter model ids; paid ones are refused so JARVIS cannot cost money."""
+    values = tuple(v.strip() for v in env.get(key, "").split(",") if v.strip())
+    if not all(_FREE_MODEL_RE.fullmatch(v) for v in values):
+        raise ConfigError(f"{key} must be free OpenRouter models, like 'vendor/model:free'")
+    return values
+
+
 def _bool(env: Mapping[str, str], key: str, default: bool) -> bool:
     raw = env.get(key)
     if raw is None or raw == "":
@@ -192,6 +206,7 @@ class Settings:
     gemini_text_model: str = DEFAULT_TEXT_MODEL
     gemini_transcribe_model: str = DEFAULT_TEXT_MODEL
     gemini_fallback_models: tuple[str, ...] = DEFAULT_FALLBACK_MODELS
+    openrouter_models: tuple[str, ...] = ()  # empty: pick from the current free list
     planner_send_screenshot: bool = True
     max_task_steps: int = 25
     approval_timeout_s: int = 120
@@ -248,6 +263,7 @@ class Settings:
                 env, "GEMINI_TRANSCRIBE_MODEL", _model(env, "GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL)
             ),
             gemini_fallback_models=_models(env, "GEMINI_FALLBACK_MODELS", DEFAULT_FALLBACK_MODELS),
+            openrouter_models=_free_models(env, "OPENROUTER_MODELS"),
             planner_send_screenshot=_bool(env, "JARVIS_PLANNER_SEND_SCREENSHOT", True),
             max_task_steps=_int(env, "JARVIS_MAX_TASK_STEPS", 25, 1, 100),
             approval_timeout_s=_int(env, "JARVIS_APPROVAL_TIMEOUT_S", 120, 15, 900),

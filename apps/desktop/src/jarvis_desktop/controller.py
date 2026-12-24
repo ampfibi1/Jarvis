@@ -18,6 +18,10 @@ from jarvis_desktop.client import AgentClient
 from jarvis_desktop.config import Settings, validate_public_hostname, write_setting
 
 PAIR_SCHEME = "jarvis"
+KEY_NOT_USABLE = (
+    "This is not a Gemini key or an OpenRouter key (sk-or-...). "
+    "OpenCode's free models only run inside OpenCode."
+)
 
 
 def pairing_link(base_url: str, code: str) -> str:
@@ -60,26 +64,67 @@ class Controller:
             self._client = AgentClient(self.settings, timeout_s=10)
         return self._client
 
-    # --- Gemini key ---------------------------------------------------------
+    # --- AI keys ------------------------------------------------------------
     @staticmethod
     def has_api_key() -> bool:
-        from jarvis_desktop.security.secrets import get_api_key
+        from jarvis_desktop.security.secrets import get_api_keys
 
-        return bool(get_api_key())
+        return bool(get_api_keys())
+
+    @staticmethod
+    def saved_services() -> list[str]:
+        """AI services with a saved key, in the order JARVIS asks them."""
+        from jarvis_desktop.security.secrets import get_api_keys
+
+        return list(get_api_keys())
 
     def save_api_key(self, key: str) -> str | None:
-        """Store the key; returns an error message or None on success."""
-        from jarvis_desktop.security.secrets import store_api_key
+        """Check the key with its service and store it. Blocks for a few seconds.
+
+        Returns an error message, or None on success. The service is read off the
+        key itself, so pasting it on the wrong page still works.
+        """
+        from jarvis_desktop.security.secrets import detect_service, store_api_key
 
         key = key.strip()
-        if len(key) < 20 or any(c.isspace() for c in key):
-            return "That does not look like a Gemini API key."
+        service = detect_service(key)
+        if service is None:
+            return KEY_NOT_USABLE
+        if problem := self.refused(service, key):
+            return problem
         try:
-            store_api_key(key)
+            store_api_key(key, service)
         except Exception as e:  # keyring backend unavailable
             return f"Could not save the key ({type(e).__name__})."
         if self.runtime is not None:
             self.runtime.reload_api_key()
+        return None
+
+    def refused(self, service: str, key: str) -> str | None:
+        """Why the service refuses this key; None if it is fine or cannot be asked now."""
+        import asyncio
+
+        from jarvis_desktop.ai.provider import ProviderError
+        from jarvis_desktop.runtime import build_provider
+
+        try:
+            asyncio.run(build_provider(self.settings, {service: key}).check_key())
+        except ProviderError as e:
+            return f"{e}. Copy the whole key and try again." if e.unavailable else None
+        return None
+
+    def remove_api_key(self, service: str) -> str | None:
+        """Delete a saved key; returns an error message or None on success."""
+        from jarvis_desktop.security.secrets import AI_SERVICES, delete_api_key, get_api_key
+
+        try:
+            delete_api_key(service)
+        except Exception as e:
+            return f"Could not remove the key ({type(e).__name__})."
+        if self.runtime is not None:
+            self.runtime.reload_api_key()
+        if get_api_key(service=service):
+            return f"This key is set by {AI_SERVICES[service][1]} in Windows, not by JARVIS."
         return None
 
     # --- remote address -----------------------------------------------------

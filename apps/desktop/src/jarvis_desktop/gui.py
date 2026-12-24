@@ -2,7 +2,7 @@
 
 First run is a three-step setup:
 
-1. Add the Gemini API key.
+1. Choose a free AI and add its key.
 2. Connect (sets up Tailscale so the phone can reach this PC from anywhere).
 3. Pair a phone by scanning a QR code.
 
@@ -26,6 +26,7 @@ import time
 import tkinter as tk
 import webbrowser
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any
@@ -33,12 +34,12 @@ from typing import Any
 from jarvis_desktop import __version__
 from jarvis_desktop.config import ConfigError, Settings
 from jarvis_desktop.controller import Controller, Pairing, qr_matrix
+from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.logging_setup import configure_logging
 
 log = logging.getLogger("jarvis_desktop")
 
 RELEASES_URL = "https://github.com/ampfibi1/Jarvis/releases/latest"
-GEMINI_KEY_URL = "https://aistudio.google.com/app/apikey"
 TAILSCALE_PLAY_URL = "https://play.google.com/store/apps/details?id=com.tailscale.ipn"
 
 # Palette (Tailwind-like neutrals with one blue accent).
@@ -56,7 +57,7 @@ RED = "#dc2626"
 RED_DARK = "#b91c1c"
 FONT = "Segoe UI"
 
-STEP_TITLES = ("Gemini key", "Connect", "Phone")
+STEP_TITLES = ("AI key", "Connect", "Phone")
 
 
 def _redirect_stdio(data_dir: Path) -> None:
@@ -82,7 +83,7 @@ def current_step(has_key: bool, connected: bool, has_phone: bool) -> int:
 
 def next_step(has_key: bool, connected: bool, has_phone: bool) -> str:
     return (
-        "Next: get a free Gemini key and paste it below.",
+        "Next: choose a free AI and add its key.",
         "Next: press Connect and follow the browser.",
         "Next: pair your phone by scanning the QR code.",
         "All set. Give JARVIS instructions from your phone.",
@@ -256,6 +257,8 @@ class JarvisWindow:
         self._failure_shown = False
         # Does Tailscale Serve really forward to JARVIS? None until checked.
         self.remote_ok: bool | None = None
+        self._key_service: str | None = None  # whose instructions are open
+        self._key_busy = False
         self._remote_checked_at = 0.0
 
         root.title("JARVIS")
@@ -390,6 +393,9 @@ class JarvisWindow:
             ).pack(pady=(4, 0))
 
     def render_setup(self, step: int) -> None:
+        if step == 0 and self._key_service is not None:
+            self.render_key_help(self._key_service)  # needs the whole window
+            return
         ttk.Label(
             self.body,
             text="Welcome! Three quick steps and you're done.",
@@ -405,44 +411,93 @@ class JarvisWindow:
 
     def go_to_step(self, step: int | None) -> None:
         self._editing_step = step
+        self._key_service = None
+        self.render(force=True)
+
+    def choose_service(self, service: str | None) -> None:
+        self._key_service = service
         self.render(force=True)
 
     def render_key_step(self) -> None:
+        """Step 1a: which free AI to use. Its instructions open after the choice."""
+        saved = self.c.saved_services()
         card = Card(self.body)
-        ttk.Label(card, text="Add your Gemini key", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(card, text="Choose your free AI", style="Title.TLabel").pack(anchor="w")
         ttk.Label(
             card,
-            text="JARVIS uses Google's Gemini AI to understand what you ask. "
-            "A key is free: sign in with Google, press 'Create API key', copy it, "
-            "and paste it here.",
+            text="JARVIS needs an AI key to understand you. Pick one, and the next page shows "
+            "how to get it. With both, one takes over when the other is busy.",
             style="Muted.TLabel",
             wraplength=440,
             justify="left",
         ).pack(anchor="w", pady=(4, 10))
-        link = ttk.Label(
-            card, text="Get a free key (opens your browser)", style="Link.TLabel", cursor="hand2"
-        )
-        link.pack(anchor="w", pady=(0, 10))
-        link.bind("<Button-1>", _open(GEMINI_KEY_URL))
+        for service, help_ in KEY_HELP.items():
+            ttk.Label(card, text=help_.title, style="Card.TLabel", font=(FONT, 11, "bold")).pack(
+                anchor="w", pady=(6, 0)
+            )
+            ttk.Label(
+                card, text=help_.summary, style="Muted.TLabel", wraplength=440, justify="left"
+            ).pack(anchor="w")
+            row = ttk.Frame(card, style="Card.TFrame")
+            row.pack(fill="x", pady=(6, 6))
+            ttk.Button(
+                row,
+                text="Change key" if service in saved else f"Use {help_.title}",
+                style="TButton" if service in saved else "Primary.TButton",
+                command=partial(self.choose_service, service),
+            ).pack(side="left")
+            if service in saved:
+                ttk.Button(row, text="Remove", command=partial(self.remove_key, service)).pack(
+                    side="left", padx=(8, 0)
+                )
+                ttk.Label(row, text="✓ Saved", style="Card.TLabel", foreground=GREEN).pack(
+                    side="right"
+                )
+        self.key_msg = ttk.Label(card, text="", style="Muted.TLabel", wraplength=440)
+        self.key_msg.pack(anchor="w")
+        if saved:
+            self._back_link(card, None, "Done")
+
+    def render_key_help(self, service: str) -> None:
+        """Step 1b: how to get this key, and where to paste it."""
+        help_ = KEY_HELP[service]
+        card = Card(self.body)
+        back = ttk.Label(card, text="← Choose another AI", style="Link.TLabel", cursor="hand2")
+        back.pack(anchor="w", pady=(0, 8))
+        back.bind("<Button-1>", lambda _e: self.choose_service(None))
+        ttk.Label(card, text=f"Get a free {help_.title} key", style="Title.TLabel").pack(anchor="w")
+        steps = ttk.Frame(card, style="Card.TFrame")
+        steps.pack(fill="x", pady=(6, 8))
+        for n, text in enumerate(help_.steps, 1):
+            ttk.Label(steps, text=f"{n}.", style="Card.TLabel", font=(FONT, 10, "bold")).grid(
+                row=n, column=0, sticky="nw", padx=(0, 8), pady=2
+            )
+            ttk.Label(steps, text=text, style="Card.TLabel", wraplength=410, justify="left").grid(
+                row=n, column=1, sticky="w", pady=2
+            )
+        links = ttk.Frame(card, style="Card.TFrame")
+        links.pack(fill="x", pady=(0, 10))
+        for name, url in help_.links:
+            ttk.Button(links, text=name, command=_open(url)).pack(side="left", padx=(0, 8))
         self.key_entry = ttk.Entry(card, show="•", font=(FONT, 11))
         self.key_entry.pack(fill="x", ipady=2)
         self.key_entry.bind("<Return>", lambda _e: self.save_key())
         self.key_entry.focus_set()
         row = ttk.Frame(card, style="Card.TFrame")
         row.pack(fill="x", pady=(10, 0))
-        self.key_msg = ttk.Label(row, text="", style="Muted.TLabel", wraplength=280)
+        self.key_msg = ttk.Label(row, text="", style="Muted.TLabel", wraplength=300)
         self.key_msg.pack(side="left")
-        ttk.Button(row, text="Save key", style="Primary.TButton", command=self.save_key).pack(
-            side="right"
+        self.key_btn = ttk.Button(
+            row, text="Save key", style="Primary.TButton", command=self.save_key
         )
+        self.key_btn.pack(side="right")
         ttk.Label(
             card,
-            text="Stored safely in Windows Credential Manager. Never shown again or uploaded.",
+            text=f"{help_.note} The key itself stays in Windows Credential Manager on this PC.",
             style="Muted.TLabel",
             wraplength=440,
+            justify="left",
         ).pack(anchor="w", pady=(10, 0))
-        if self.c.has_api_key():
-            self._back_link(card, None, "Keep my current key")
 
     def render_connect_step(self) -> None:
         card = Card(self.body)
@@ -470,7 +525,7 @@ class JarvisWindow:
         if self.connected:
             self._back_link(card, None, "Cancel: keep the current connection")
         else:
-            self._back_link(card, 0, "Back: change Gemini key")
+            self._back_link(card, 0, "Back: change AI key")
         if not self.connect_busy and not self.connect_msg:
             self.detect_tailscale()
 
@@ -545,9 +600,7 @@ class JarvisWindow:
         ).pack(anchor="w", pady=(4, 8))
         r = ttk.Frame(settings, style="Card.TFrame")
         r.pack(fill="x")
-        ttk.Button(r, text="Change Gemini key", command=lambda: self.go_to_step(0)).pack(
-            side="left"
-        )
+        ttk.Button(r, text="AI keys", command=lambda: self.go_to_step(0)).pack(side="left")
         ttk.Button(r, text="Reconnect", command=lambda: self.go_to_step(1)).pack(
             side="left", padx=(8, 0)
         )
@@ -572,14 +625,36 @@ class JarvisWindow:
 
     # --- actions -----------------------------------------------------------------
     def save_key(self) -> None:
-        key = self.key_entry.get()
-        err = self.c.save_api_key(key)
-        if err:
-            self.key_msg.config(text=err, foreground=RED)
+        if self._key_busy:
             return
-        self.key_entry.delete(0, "end")
-        self._editing_step = None
+        key = self.key_entry.get()
+        self._key_busy = True
+        self.key_btn.state(["disabled"])
+        self.key_msg.config(text="Checking the key…", foreground=MUTED)
+        page = self._key_service
+
+        def done(r: Any) -> None:
+            self._key_busy = False
+            problem = "Something went wrong. Try again." if isinstance(r, Exception) else r
+            if page is None or self._key_service != page:  # the user went elsewhere
+                self.render(force=True)
+                return
+            if problem:
+                self.key_btn.state(["!disabled"])
+                self.key_msg.config(text=problem, foreground=RED)
+                return
+            self.go_to_step(None)
+
+        self.in_background(lambda: self.c.save_api_key(key), done)
+
+    def remove_key(self, service: str) -> None:
+        name = KEY_HELP[service].title
+        if not messagebox.askyesno("JARVIS", f"Remove the {name} key from this PC?"):
+            return
+        problem = self.c.remove_api_key(service)
         self.render(force=True)
+        if problem:
+            self.key_msg.config(text=problem, foreground=RED)
 
     def check_remote(self, force: bool = False) -> None:
         """Re-check Tailscale Serve (read-only) at start and every 30 s."""

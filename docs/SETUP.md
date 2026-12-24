@@ -17,15 +17,15 @@ py -3.13 -m venv .venv
 .venv\Scripts\pip install -e ".[windows]"
 ```
 
-### Gemini API key (free tier)
+### AI key (free)
 
-1. Create a key at Google AI Studio (aistudio.google.com → Get API key).
+1. Create a key at Google AI Studio (aistudio.google.com → Get API key), or at OpenRouter (https://openrouter.ai/settings/keys; allow free models at https://openrouter.ai/settings/privacy). With both, Gemini is asked first and OpenRouter when it fails.
 2. Store it in Windows Credential Manager (it is never written to a file by JARVIS):
    ```powershell
    .venv\Scripts\jarvis-desktop set-api-key
-   .venv\Scripts\jarvis-desktop check-gemini      # verifies the key and the model ids
+   .venv\Scripts\jarvis-desktop check-ai          # verifies the keys and shows the models
    ```
-3. If `check-gemini` says a model is not found, set `GEMINI_TEXT_MODEL` / `GEMINI_TRANSCRIBE_MODEL` to a current Flash model id from the AI Studio model list.
+3. If `check-ai` says a Gemini model is not found, set `GEMINI_TEXT_MODEL` / `GEMINI_TRANSCRIBE_MODEL` to a current Flash model id from the AI Studio model list.
 
 Free-tier notes: requests per minute and per day are limited, so long tasks may pause on HTTP 429 (the agent retries and switches to the models in `GEMINI_FALLBACK_MODELS`, then fails the task honestly). On the free tier Google may use your prompts and screenshots to improve its products. Set `JARVIS_PLANNER_SEND_SCREENSHOT=false` to send only window titles (planning gets much weaker).
 

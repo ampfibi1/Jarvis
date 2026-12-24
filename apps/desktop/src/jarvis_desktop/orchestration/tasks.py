@@ -225,7 +225,7 @@ class TaskManager:
         if self._provider_factory() is None:
             raise ToolError(
                 ErrorCode.PLANNER_UNAVAILABLE,
-                "Gemini is not configured (set GEMINI_API_KEY or run 'jarvis-desktop set-api-key')",
+                "no AI key is set up; add one in the JARVIS window",
             )
         task = Task(
             task_id=str(uuid.uuid4()),
@@ -357,7 +357,7 @@ class TaskManager:
     async def _loop(self, task: Task) -> None:
         provider = self._provider_factory()
         if provider is None:
-            self._update(task, "failed", "Gemini is not configured.")
+            self._update(task, "failed", "No AI key is set up on the PC.")
             return
         consecutive_failures = 0
         last_failed: tuple[str, str] | None = None

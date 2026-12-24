@@ -169,4 +169,4 @@ jobs:
           body: |
             **PC:** download and run **JARVIS-Setup.exe**. **Phone:** download and install **JARVIS-Android.apk**.
             Step-by-step: [INSTALL.md](https://github.com/${{ github.repository }}/blob/main/docs/INSTALL.md).
-            Personal, unsigned build: Windows SmartScreen and Android will warn before installing. Not yet tested on a real PC or phone.
+            Personal, unsigned build: Windows SmartScreen and Android will warn before installing.

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jarvis-desktop"
-version = "0.6.0"
+version = "0.7.0"
 description = "JARVIS Windows desktop agent: voice-controlled, approval-gated PC automation"
 license = "MIT"
 requires-python = ">=3.13"
@@ -13,6 +13,7 @@ dependencies = [
     "uvicorn==0.57.0",
     "pydantic==2.14.4",
     "google-genai==3.9.0",
+    "httpx==0.29.0",  # OpenRouter
     "websockets==17.4",
     "segno==1.6.6",  # QR code for phone pairing (pure Python)
 ]
@@ -30,7 +31,6 @@ packaging = [
 ]
 dev = [
     "pytest==9.2.0",
-    "httpx==0.29.0",
     "jsonschema==4.26.0",
     "ruff==0.17.7",
     "mypy==2.4.1",

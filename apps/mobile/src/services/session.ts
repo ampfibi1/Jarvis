@@ -203,7 +203,7 @@ export function describeError(e: unknown): string {
       case 'AGENT_STOPPED':
         return 'JARVIS is stopped. Press "Resume JARVIS" to use it again.';
       case 'PLANNER_UNAVAILABLE':
-        return 'The AI planner is not configured on the PC (Gemini key missing?).';
+        return 'No AI key is set up on the PC. Open the JARVIS window there and add a free one.';
       case 'APPROVAL_MISMATCH':
         return 'This approval expired or no longer matches the step.';
       case 'CLOCK_SKEW':

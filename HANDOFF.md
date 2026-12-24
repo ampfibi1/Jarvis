@@ -1169,6 +1169,15 @@ computer-control bot.**
 - **Not tested:** this version on the real phone, real mouse/keyboard input on a real desktop, and the JARVIS window by hand.
 - **Known limits:** in one of the tests `gemini-3.1-flash-lite` (last backup) still heard a command in pure digital silence. Paint cannot be opened on Windows 11 (Store app without a fixed path).
 
+## 2026-12-25: v0.7.0 free models from OpenRouter
+
+- **AI choice:** the window asks which free AI to use, then shows how to get that key, with buttons for the pages. The key is checked with its service before it is saved. Keys can be changed or removed under *AI keys*.
+- **OpenRouter** (`ai/openrouter.py`): reads the live model list, uses only models whose every price is zero, prefers ones that see the screen, and tries up to four. Text-only models are told they have no picture. Daily limit, privacy setting, negative balance and wrong key each get their own message.
+- **Two keys** (`ai/multi.py`): Gemini first, OpenRouter when it fails, with a 5 minute rest for the one that failed.
+- **OpenCode is left out on purpose:** its docs allow the free models only inside OpenCode.
+- **Checked live:** OpenRouter's model list, both services refusing a wrong key, takeover by real Gemini, judgement check 8/8 with real Gemini.
+- **Not checked:** real answers and voice through OpenRouter (needs a key). The order of preferred models is a guess until then.
+
 ## 2026-12-24: v0.6.0 smarter planning
 
 - **Controls by name (UI Automation, `comtypes`):** each observation lists up to 250 controls of the front window with name, value and state. New tools `click_element`, `click_sequence` (up to 20 controls, one step, one approval) and `type_into` (fills a text box and reads it back). The control is looked up again right before each click.

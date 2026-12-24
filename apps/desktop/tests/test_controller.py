@@ -49,7 +49,7 @@ def agent(tmp_path, monkeypatch) -> Iterator[tuple[Controller, Any]]:
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("JARVIS_PORT", str(_free_port()))
     monkeypatch.setenv("GEMINI_API_KEY", "")
-    monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_key", lambda env=None: None)
+    monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", dict)
     settings = Settings.from_env()
     runtime = Runtime(settings, use_fake=True)
     thread = threading.Thread(target=runtime.run, daemon=True)
@@ -109,13 +109,43 @@ def test_window_flow_pair_list_revoke_stop(agent, monkeypatch) -> None:
 def test_save_api_key_validates_and_reloads(agent, monkeypatch) -> None:
     c, runtime = agent
     stored: list[str] = []
-    monkeypatch.setattr("jarvis_desktop.security.secrets.store_api_key", stored.append)
+    monkeypatch.setattr(
+        "jarvis_desktop.security.secrets.store_api_key", lambda key, service: stored.append(key)
+    )
+    monkeypatch.setattr(Controller, "refused", lambda self, service, key: None)
     assert c.save_api_key("short") is not None
     assert c.save_api_key("has spaces in the middle of it ok") is not None
     assert stored == []
     key = "AI" + "z" * 37
-    monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_key", lambda env=None: key)
+    monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", lambda: {"gemini": key})
     assert c.save_api_key(f"  {key}\n") is None
     assert stored == [key]
     assert runtime.provider is not None
     assert c.status()["planner"] == "configured"
+
+
+def test_refused_key_is_not_saved(agent, monkeypatch) -> None:
+    from jarvis_desktop.ai.openrouter import OpenRouterProvider
+    from jarvis_desktop.ai.provider import ProviderError
+
+    c, _ = agent
+    stored: list[tuple[str, str]] = []
+    monkeypatch.setattr(
+        "jarvis_desktop.security.secrets.store_api_key", lambda k, s: stored.append((k, s))
+    )
+    outcome: list[ProviderError] = [
+        ProviderError("OpenRouter rejected the API key", unavailable=True)
+    ]
+
+    async def check_key(self: Any) -> None:
+        raise outcome[0]
+
+    monkeypatch.setattr(OpenRouterProvider, "check_key", check_key)
+    key = "sk-or-v1-" + "a" * 64
+    assert "rejected" in c.save_api_key(key)
+    assert stored == []
+    assert "OpenCode" in c.save_api_key("sk-" + "b" * 60)
+    # Being offline says nothing about the key, so it is kept.
+    outcome[0] = ProviderError("could not reach OpenRouter", retryable=True)
+    assert c.save_api_key(key) is None
+    assert stored == [(key, "openrouter")]

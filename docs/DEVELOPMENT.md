@@ -24,8 +24,8 @@ cd apps\desktop
 .venv\Scripts\jarvis-desktop resume
 
 # Phases 2-5
-.venv\Scripts\jarvis-desktop set-api-key            # Gemini key -> Windows Credential Manager
-.venv\Scripts\jarvis-desktop check-gemini
+.venv\Scripts\jarvis-desktop set-api-key            # Gemini or OpenRouter key -> Credential Manager
+.venv\Scripts\jarvis-desktop check-ai
 .venv\Scripts\jarvis-desktop task "open notepad and type hello"   # follows progress
 .venv\Scripts\jarvis-desktop tasks | approvals
 .venv\Scripts\jarvis-desktop approve <approval_id>   # or: reject <approval_id>

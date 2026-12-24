@@ -28,12 +28,14 @@ orchestration/
   executor.py         validate args (Pydantic strict) -> policy -> stop check -> rate limits
                       -> single-flight lock -> worker thread with timeout -> audit
   killswitch.py       latched emergency stop shared with the adapters
-  tasks.py            task loop: observe -> ask Gemini for ONE action -> validate -> policy
+  tasks.py            task loop: observe -> ask the AI for ONE action -> validate -> policy
                       -> AI extra approval -> bound approval -> executor -> re-observe
   approvals.py        approvals bound to step_hash, expiring, with server-made crop
 ai/
   gemini.py           google-genai generate_content with response_json_schema; on 429/5xx/timeouts
                       switches to a fallback model, within a time budget
+  openrouter.py       the free models on OpenRouter, picked from its live list; never a paid one
+  multi.py            several services as one: when one fails, the next is asked
   models.py prompts.py  decision schema; fenced untrusted observations
   fake.py             scripted provider for tests
 security/
@@ -41,7 +43,7 @@ security/
   apps.py             app allowlist -> absolute exe (no PATH, no shell, no args)
   auth.py replay.py ratelimit.py
   devices.py          pairing codes, hashed device credentials, revocation
-  secrets.py          Gemini key from env or Windows Credential Manager
+  secrets.py          AI keys from env or Windows Credential Manager
 tools/
   schemas.py          typed argument models (extra fields forbidden)
   registry.py         the registered tools + guards (bounds, focus, elevation, control still there)
@@ -101,6 +103,7 @@ The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an inst
 | Computer Use | Use Gemini Computer Use for desktop vs semantic tools | **Not in Phase 2.** Desktop-environment support on Windows is unverified; semantic tools first. See docs/GEMINI_INTEGRATION.md. |
 | Gemini API surface | Interactions API (SDK's recommendation) vs `generate_content` | **`generate_content` with `response_json_schema`.** Still fully supported, simpler to stub in tests, and stateless (nothing kept server-side). Revisit if it is deprecated. |
 | Plan up front vs step by step | Full `TaskPlan` vs one action per call | **One action per call.** The screen changes after each action; a fixed plan goes stale and is harder to approve safely. Costs more requests on the free tier. |
+| OpenCode free models | Support them like OpenRouter vs leave out | **Left out.** Its docs say free chat models require OpenCode itself (checked 2026-12-24). |
 | Live API voice | Gemini Live streaming vs record-then-transcribe | **Record then transcribe.** Fits free-tier limits, keeps the key on the PC, and lets the user correct the transcript before anything runs. |
 | Click approval | Only "risky" clicks (by model description) vs all clicks | **All AI clicks by default** (security review H1: the description is model-written). `JARVIS_AI_CLICK_APPROVAL=risky` is an opt-in. |
 | Screen view | Video stream vs on-demand JPEG | **On-demand JPEG every 2 s** while the screen view is open. No extra transport, works over the same socket, cheap. |

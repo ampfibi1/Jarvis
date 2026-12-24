@@ -32,7 +32,8 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 - **It learns your routines.** *"Remember that start my work day means open Outlook, then Excel"*, then just say
   *"start my work day"*.
 - **It opens your apps.** Anything in your Start menu, after you allow it once. Terminals are never offered.
-- **It keeps going when Google is busy.** If one Gemini model is overloaded, it switches to another.
+- **It runs on free AI.** Use a free Google Gemini key, a free [OpenRouter](https://openrouter.ai) key, or both. If one
+  model is busy, JARVIS switches to another. It never picks a paid OpenRouter model.
 
 ## Things to try
 
@@ -54,18 +55,24 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 | **STOP always works** | A red button on the phone, one in the PC window, **Ctrl+Alt+Shift+S**, or just say *"stop"*. |
 | **No command line** | The AI can only use a fixed list of tools. It cannot run commands or scripts. |
 | **Private connection** | Phone and PC talk over your own [Tailscale](https://tailscale.com) network. No public port, no JARVIS server in between. |
-| **Your key stays home** | The Gemini key is kept in Windows Credential Manager, never on the phone. |
+| **Your keys stay home** | AI keys are kept in Windows Credential Manager, never on the phone. |
 
-**Good to know:** while a task runs, a picture and the text of your screen go to Google Gemini. On the free
-tier Google may use them to improve its products, so close private things first. Details:
+**Good to know:** while a task runs, a picture and the text of your screen go to the AI you
+chose: Google Gemini, or OpenRouter and the company behind the model. On free plans they may keep this and train on it,
+so close private things first. Details:
 [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Get started
 
-You need a Windows 10/11 PC, an Android phone, a free [Gemini API key](https://aistudio.google.com) and a free
-Tailscale account.
+You need a Windows 10/11 PC, an Android phone, a free Tailscale account and one free AI key:
 
-1. Run **JARVIS-Setup.exe** on the PC and paste your Gemini key.
+| | Good for | Free limit |
+|---|---|---|
+| [Google Gemini](https://aistudio.google.com/app/apikey) | Voice, Bangla and Banglish | Set by Google per model |
+| [OpenRouter](https://openrouter.ai/settings/keys) | A choice of free models with one key; voice is experimental | 50 requests a day, about 10 to 15 short tasks |
+
+
+1. Run **JARVIS-Setup.exe** on the PC, choose your AI and follow the steps on screen to get its key.
 2. Install **JARVIS-Android.apk** on the phone.
 3. Scan the QR code. Tap once and talk.
 
@@ -83,7 +90,7 @@ jarvis-desktop task "open notepad and write a haiku about rain"
 ```mermaid
 flowchart LR
     P["Phone<br/>voice, approvals, STOP"] <-->|Tailscale| A["PC agent"]
-    A -->|"screen + task"| G["Gemini<br/>picks ONE next step"]
+    A -->|"screen + task"| G["Gemini or a free<br/>OpenRouter model<br/>picks ONE next step"]
     G --> A
     A --> R{"Rules:<br/>allowed? risky?"}
     R -->|ok| W["Windows apps"]
@@ -91,7 +98,7 @@ flowchart LR
     W -->|"look again, prove it worked"| A
 ```
 
-**Gemini reasons, the agent executes, the phone supervises.** The model never touches the PC directly: each
+**The AI reasons, the agent executes, the phone supervises.** The model never touches the PC directly: each
 step is one structured request that the agent validates, checks against its rules, runs and logs.
 
 ## Project status

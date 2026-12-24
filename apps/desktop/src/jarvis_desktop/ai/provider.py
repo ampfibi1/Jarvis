@@ -1,4 +1,4 @@
-"""Provider interface for the model, so Gemini can be swapped or faked."""
+"""Provider interface for the model: Gemini, OpenRouter, several at once, or a fake."""
 
 from __future__ import annotations
 

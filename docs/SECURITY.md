@@ -33,7 +33,8 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 
 | Control | Where | Test |
 |---|---|---|
-| Gemini key only on the PC: env var or Windows Credential Manager (`keyring`); never sent to the phone, logged or stored in the DB | `security/secrets.py`, `ai/gemini.py` | `test_gemini.py` |
+| AI keys only on the PC: env var or Windows Credential Manager (`keyring`); never sent to the phone, logged or stored in the DB | `security/secrets.py`, `ai/gemini.py`, `ai/openrouter.py` | `test_gemini.py`, `test_openrouter.py` |
+| OpenRouter: only models listed as free, with every price at zero, are asked, so a key with credit on it is not charged | `ai/openrouter.py::free_models`, `config.py::_free_models` | `test_only_usable_free_models_are_listed_best_first`, `test_paid_models_can_never_be_configured` |
 | The model never runs commands: it returns one structured decision (JSON schema) naming a registered tool; args are re-validated, policy-checked and executed by the same executor as manual calls | `ai/models.py`, `orchestration/tasks.py` | `test_tasks.py` |
 | Untrusted text (window titles, tool results, history) is fenced, with `<`, `>`, `&` escaped so it cannot close the fence | `ai/prompts.py` | `test_window_title_cannot_close_the_fence`, `test_untrusted_screen_text_is_fenced_as_data` |
 | AI-only extra approval: every AI click (default `always`), Enter/Space, and `open_url` to hosts not on `JARVIS_AI_URL_ALLOWLIST`; decided from tool + args + origin, never from model-written text | `orchestration/tasks.py::_ai_extra_approval` | `test_tasks.py` |
@@ -46,7 +47,7 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | Start-menu apps: the model picks from a list made by the agent and never sees the launch id; terminals, script hosts, installers and non-programs are left out by name and by target; the first opening since start-up needs approval | `security/catalog.py` | `test_catalog_leaves_out_terminals_and_non_programs`, `test_start_menu_app_needs_approval_once` |
 | Memory: saving or deleting a fact always needs approval, so screen text cannot plant one; stored in the local database, given to Gemini as fenced data, never in the audit log; readable and deletable only on the PC | `storage/memory.py`, `security/policy.py` | `test_smarter.py` |
 | "Done" is checked: text quoted as proof must really be on the screen or in a step result, otherwise the task goes on or ends as not confirmed. It catches false claims; it does not prove that a result is right | `orchestration/tasks.py::_proof_problem` | `test_smarter.py` |
-| Text of the front window (never password fields) goes to Gemini together with the screenshot; `JARVIS_PLANNER_SEND_SCREENSHOT=false` turns off both | `tools/uia.py`, `orchestration/tasks.py` | `test_screen_text_is_not_sent_when_screenshots_are_off` |
+| Text of the front window (never password fields) goes to the AI together with the screenshot: to Gemini, or to OpenRouter and the company behind the free model (which may store it and train on it). With both keys either may receive it; `JARVIS_PLANNER_SEND_SCREENSHOT=false` turns off both | `tools/uia.py`, `orchestration/tasks.py` | `test_screen_text_is_not_sent_when_screenshots_are_off` |
 | A task paused by a lost connection continues only when the phone that started it resumes it or answers its question | `orchestration/tasks.py` | `test_tasks.py` |
 | Step limit (25), 3 consecutive failures or a repeated failing action stop the task; tasks left running at restart are marked failed | `tasks.py` | `test_tasks.py` |
 | Pairing: started only with the local token; 8-char code, 120 s, single use, 5 attempts, 5/min limit; device secret 256-bit, stored as SHA-256; revocable; phone keeps it in Android Keystore (SecureStore) | `security/devices.py`, `api/app.py`, mobile `credentials.ts` | `test_remote.py` |
@@ -100,7 +101,8 @@ Phases 2–5, from `docs/research/security-code-review-phases2-5.md` (no Critica
 - **Nothing here has run on real Windows.** Struct layouts are unit-tested; SendInput delivery, focus workarounds, DPI mapping, UIPI behaviour and elevation detection need the manual acceptance run in `docs/TEST_REPORT.md`.
 - Token file protection on Windows relies on `%LOCALAPPDATA%` being user-only by default (unverified; check with `icacls`).
 - Any process running as the same Windows user can read the token file and drive the agent. Malware already running as the user is out of scope (it could drive the desktop directly).
-- **Nothing in Phases 2–6 has run against the real Gemini API, a real Android phone or real Tailscale.** Model ids come from documentation; check with `jarvis-desktop check-gemini`.
+- **OpenRouter has not run with a real key yet.** Its public model list and its refusal of a wrong key were checked live; answers and voice only against a stand-in.
+- **This version has not run on a real Android phone.** Check the AI keys and models with `jarvis-desktop check-ai`.
 - Every paired phone is fully trusted: it can approve steps, take control and clear an emergency stop. A stolen unlocked phone with Tailscale connected is a full remote control; revoke it with `jarvis-desktop devices revoke`.
 - Prompt injection: a web page or document the AI is looking at can try to steer it. Mitigations are the fence, the approval gates and the allowlists; with `JARVIS_AI_CLICK_APPROVAL=risky` the click gate is weaker.
 - Screenshots go to Google on every AI step (free tier data may be used to improve products). Do not run AI tasks with sensitive content on screen, or set `JARVIS_PLANNER_SEND_SCREENSHOT=false`.

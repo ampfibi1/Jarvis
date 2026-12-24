@@ -69,6 +69,24 @@ class GeminiProvider:
         self._clock = clock
         self._cooldown: dict[str, float] = {}  # model -> skip-if-possible until
         self._rejected_thinking: set[tuple[str, str]] = set()
+        self.decide_budget_s = DECIDE_BUDGET_S
+        self.transcribe_budget_s = TRANSCRIBE_BUDGET_S
+
+    async def check_key(self) -> None:
+        """Raise ProviderError if Google refuses the key (no tokens spent)."""
+        from google.genai import errors
+
+        try:
+            await asyncio.wait_for(self._client.aio.models.get(model=self.text_model), 15)
+        except errors.APIError as e:
+            detail = str(getattr(e, "message", None) or "").lower()
+            if e.code in (401, 403) or (e.code == 400 and "api key" in detail):
+                raise ProviderError("Gemini rejected the API key", unavailable=True) from None
+            raise ProviderError(f"Gemini API error {e.code}", retryable=True) from None
+        except Exception as e:  # offline, DNS, timeout, ...
+            raise ProviderError(
+                f"could not reach Gemini ({type(e).__name__})", retryable=True
+            ) from None
 
     async def check(self) -> dict[str, Any]:
         """Verify the configured models exist for this key (no tokens spent)."""
@@ -236,7 +254,12 @@ class GeminiProvider:
         # One malformed answer should not end the whole task: ask once more.
         for _ in range(2):
             raw = await self._generate(
-                self.text_model, contents, DECISION_RESPONSE_SCHEMA, SYSTEM_INSTRUCTION, "LOW"
+                self.text_model,
+                contents,
+                DECISION_RESPONSE_SCHEMA,
+                SYSTEM_INSTRUCTION,
+                "LOW",
+                self.decide_budget_s,
             )
             try:
                 return AgentDecision.model_validate_json(raw)
@@ -257,7 +280,7 @@ class GeminiProvider:
             TRANSCRIPT_RESPONSE_SCHEMA,
             TRANSCRIBE_INSTRUCTION,
             "MINIMAL",
-            TRANSCRIBE_BUDGET_S,
+            self.transcribe_budget_s,
         )
         try:
             result = Transcript.model_validate_json(raw)
