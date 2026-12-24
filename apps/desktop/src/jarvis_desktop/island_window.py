@@ -13,32 +13,35 @@ import sys
 import time
 import tkinter as tk
 from collections.abc import Callable
+from concurrent.futures import Future
 from ctypes import wintypes
 from typing import Any
 
-from PIL import Image, ImageChops
+from PIL import Image
 
 from jarvis_desktop.island import (
+    LEFT,
     LOOKS,
     MAX_OPEN,
     MAX_SIZE,
     OPEN_HEIGHT,
-    PADDING,
     REST,
-    SHADOW,
+    RGB,
+    RIGHT,
     STOP_SIZE,
+    TOP,
     Island,
     Look,
     Spring,
     View,
     open_width,
 )
-from jarvis_desktop.water import Pool, draw, drop_shadow
+from jarvis_desktop.water import Body, Scene, Water, draw, lettering, shape_values, studio
 
 log = logging.getLogger(__name__)
 
 TOP_GAP = 0  # from the edge of the screen
-IDLE_MS, ACTIVE_MS = 50, 36  # about 20 and 25 pictures a second
+IDLE_MS, ACTIVE_MS = 60, 28  # about 16 and 32 pictures a second
 STILL_MS = 250  # when Windows animations are switched off
 STATUS_SECONDS = 0.2
 THROUGH_SECONDS = 0.4
@@ -259,7 +262,8 @@ class IslandWindow:
         self._look = LOOKS["idle"]
         self._read_at = 0.0
         self._flow = 0.0
-        self._pool = Pool()
+        self._water = Water()
+        self._picture: Future[Image.Image] | None = None  # being drawn
         self._was_x, self._was_speed = 0, 0.0  # to slosh when the bar is dragged
         self._pointer_x: int | None = None
         self._last = time.monotonic()
@@ -268,7 +272,7 @@ class IslandWindow:
         self._through_until = 0.0
         self._drag: tuple[int, int, int] | None = None  # pointer x, y and window x
         self._dragged = False
-        self._mask: tuple[str, Image.Image] | None = None
+        self._mask: tuple[str, Image.Image, Image.Image] | None = None  # words, shape, letters
         self._job: str | None = None
 
         self.top = tk.Toplevel(root)
@@ -332,29 +336,40 @@ class IslandWindow:
             self._stop_hot = False
             self._pointer_x = None
 
+    @property
+    def _body(self) -> Body:
+        """Where the water is in the window, in units."""
+        w, h = max(40.0, self._w.value), max(8.0, self._h.value)
+        return MAX_SIZE[0] / 2, TOP + h / 2, w / 2, h / 2
+
     def _pointer_here(self) -> bool:
-        """The mouse is on the pill itself, not on the clear space around it."""
+        """The mouse is on the water itself, not on the clear space around it."""
         x, y = self.top.winfo_pointerxy()
-        side = abs(x - self.x - self.size[0] / 2)
-        down = (y - self.y) / self.scale - SHADOW
-        return bool(side <= self._w.value * self.scale / 2 and -1 <= down <= self._h.value + 1)
+        left, top, half, thick = self._body
+        side = abs((x - self.x) / self.scale - left)
+        return bool(side <= half and abs((y - self.y) / self.scale - top) <= thick * 1.6)
+
+    def _stop_spot(self) -> tuple[float, float]:
+        x, y, half, _thick = self._body
+        return x + half - RIGHT, y
 
     def _on_stop_button(self, x: int, y: int) -> bool:
         if not self._view.stop:
             return False
-        w, h = self._w.value * self.scale, self._h.value * self.scale
-        cx = (self.size[0] + w) / 2 - h / 2
-        y -= round(SHADOW * self.scale)
+        to_x, to_y = self._stop_spot()
         # A little larger than it looks.
-        return bool(abs(x - cx) <= STOP_SIZE * self.scale * 0.7 and 0 <= y <= h)
+        near = STOP_SIZE * 0.8
+        return bool(abs(x / self.scale - to_x) <= near and abs(y / self.scale - to_y) <= near)
 
     def _motion(self, e: Any) -> None:
         self._stop_hot = self._on_stop_button(e.x, e.y)
         if self._pointer_x is not None and self._drag is None:
             # The water parts where the mouse goes through it.
             at = 0.5 + (e.x - self.size[0] / 2) / (self._w.value * self.scale)
-            moved = min(1.0, abs(e.x - self._pointer_x) / (24 * self.scale))
-            self._pool.poke(min(1.0, max(0.0, at)), 0.7 * moved)
+            at, moved = min(1.0, max(0.0, at)), (e.x - self._pointer_x) / (24 * self.scale)
+            self._water.poke(at, 1.6 * min(1.0, abs(moved)))
+            if abs(moved) > 0.8 and len(self._water.drops) < 4:
+                self._water.splash(self._body, at, 0.7, min(1.0, max(-1.0, moved)))
         self._pointer_x = e.x
         self.top.configure(cursor="hand2")
 
@@ -406,7 +421,7 @@ class IslandWindow:
             before = self._view
             self._view = self._island.view(self._status(), now, self._hover)
             if (before.mode, before.text) != (self._view.mode, self._view.text):
-                self._pool.poke(0.5, 1.1)  # news falls into the water like a drop
+                self._water.pour(self._body)  # news falls into the water
             shown = self._view.mode in ("working", "waiting") or not full_screen_app_in_front()
             if shown != self._shown:
                 self._shown = shown
@@ -419,11 +434,17 @@ class IslandWindow:
                 _user32.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, _NOMOVE_NOSIZE_NOACTIVATE)
         if not self._shown:
             return round(STATUS_SECONDS * 1000)
+        if self._picture is not None:
+            if not self._picture.done():
+                self._last -= dt  # that time still has to pass for the water
+                return 6
+            done, self._picture = self._picture, None
+            self._put(done.result())
 
         view, moving = self._view, animations_on()
         mask = self._text(view.text)
         if mask is not None:
-            self._w.target = open_width(mask.width / self.scale, view.stop)
+            self._w.target = open_width(mask[1].width / self.scale, view.stop)
             self._h.target = OPEN_HEIGHT
         else:
             self._w.target, self._h.target = REST
@@ -437,47 +458,50 @@ class IslandWindow:
         if moving:
             self._flow += self._look.pace * dt
             speed = (self.x - self._was_x) / self.scale / max(dt, 0.001)
-            push = min(40.0, max(-40.0, (speed - self._was_speed) / 12))
+            push = min(40.0, max(-40.0, (speed - self._was_speed) / 14))
             self._was_x, self._was_speed = self.x, speed
-            self._pool.step(dt, push, self._look.pace)
-        self._paint(mask, view.stop)
+            self._water.step(dt, self._body, push, self._look.wild)
+        else:
+            self._water = Water()  # flat
+        self._picture = studio().ask(draw, self._scene(mask, view.stop))
         if not moving:
             return STILL_MS
-        settled = self._pool.calm and self._w.settled and self._h.settled
+        settled = self._water.calm and self._w.settled and self._h.settled
         calm = view.mode == "idle" and settled
         return IDLE_MS if calm else ACTIVE_MS
 
-    def _text(self, text: str) -> Image.Image | None:
+    def _text(self, text: str) -> tuple[str, Image.Image, Image.Image] | None:
         if not text:
             return None
         if self._mask is None or self._mask[0] != text:
-            room = MAX_OPEN - 2 * PADDING
-            self._mask = (text, text_mask(text, self.scale, round(room * self.scale)))
-        return self._mask[1]
+            room = MAX_OPEN - LEFT - RIGHT - STOP_SIZE
+            mask = text_mask(text, self.scale, round(room * self.scale))
+            self._mask = (text, mask, lettering(mask, self.scale))
+        return self._mask
 
-    def _paint(self, mask: Image.Image | None, stop: bool) -> None:
-        # Words appear only when the pill has nearly grown to its height.
-        grown = (self._h.value - REST[1]) / (OPEN_HEIGHT - REST[1])
+    def _scene(self, words: tuple[str, Image.Image, Image.Image] | None, stop: bool) -> Scene:
+        # Words appear only when the stream has nearly grown to its height.
+        grown = min(1.0, max(0.0, (self._h.value - REST[1]) / (OPEN_HEIGHT - REST[1])))
         alpha = min(1.0, max(0.0, grown * 2.5 - 1.5))
-        pill = draw(
-            max(20.0, self._w.value),
-            max(8.0, self._h.value),
-            self._flow,
-            self._look,
-            ripples=self._pool.heights,
-            scale=self.scale,
-            text=mask if alpha > 0 else None,
-            text_alpha=alpha,
-            stop=stop and grown > 0.8,
+        body, at = self._body, (0.0, 0.0)
+        if words is not None:
+            wide = words[1].width / self.scale
+            room = 2 * body[2] - LEFT - RIGHT - (STOP_SIZE if stop else 0)
+            at = (body[0] - body[2] + LEFT + max(0.0, room - wide) / 2, body[1])
+        water = shape_values(MAX_SIZE, body, self._look, self._flow, grown)
+        return Scene(
+            MAX_SIZE,
+            self.scale,
+            {**water, **self._water.values()},
+            words=words[2] if words is not None and alpha > 0 else None,
+            words_at=at,
+            words_alpha=alpha,
+            stop_at=self._stop_spot() if stop and grown > 0.8 else None,
             stop_hot=self._stop_hot,
+            flow=self._flow,
         )
-        picture = Image.new("RGBa", self.size, (0, 0, 0, 0))
-        pad = round(SHADOW * self.scale)
-        x = (self.size[0] - pill.width) // 2
-        picture.paste(drop_shadow(pill.width, pill.height, self.scale), (x - pad, 0))
-        # Beside each other, not on top: the shadow leaves a hole for the clear glass.
-        spot = (x, pad, x + pill.width, pad + pill.height)
-        picture.paste(ImageChops.add(picture.crop(spot), pill), spot)
+
+    def _put(self, picture: Image.Image) -> None:
         self._canvas.write(picture)
         blend = _BlendFunction(0, 0, 255, 1)
         _user32.UpdateLayeredWindow(
@@ -501,8 +525,13 @@ def _blend(a: Look, b: Look, by: float) -> Look:
     def mix(x: float, y: float) -> float:
         return x + (y - x) * by
 
-    r, g, blue = (round(mix(p, q)) for p, q in zip(a.water, b.water, strict=True))
-    near = max(abs(p - q) for p, q in zip(a.water, b.water, strict=True)) < 4
-    if near and abs(a.fill - b.fill) < 0.005:
+    def colour(x: RGB, y: RGB) -> RGB:
+        r, g, blue = (round(mix(p, q)) for p, q in zip(x, y, strict=True))
+        return r, g, blue
+
+    apart = max(abs(p - q) for p, q in zip(a.lit + a.deep, b.lit + b.deep, strict=True))
+    if apart < 6 and abs(a.wild - b.wild) < 0.02:
         return b
-    return Look((r, g, blue), mix(a.fill, b.fill), mix(a.pace, b.pace), mix(a.swell, b.swell))
+    return Look(
+        colour(a.lit, b.lit), colour(a.deep, b.deep), mix(a.pace, b.pace), mix(a.wild, b.wild)
+    )

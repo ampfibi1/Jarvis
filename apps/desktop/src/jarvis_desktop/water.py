@@ -1,459 +1,348 @@
-"""The water in the bar: how it moves, and one picture of it.
+"""The water of the bar: how it moves, and one picture of it.
 
-Movement: swells travel like deep-water waves (long ones faster, crests sharper than
-troughs), on top of a small simulation that sloshes and is reflected by both ends when
-the bar is dragged, touched or changes. Light: a net of caustics slides through the
-water, crests let light through, and bubbles rise while JARVIS works.
+It has no fixed shape. A small simulation sloshes the surface when the bar is dragged,
+touched or has news, and throws threads and drops that fall back in or drip away. What
+the water looks like is drawn by the graphics chip (water_gl.py, assets/water.glsl): light
+bends where it enters and leaves, so there are clear places, streaks and dark edges.
+PCs without OpenGL get a simpler picture.
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import random
-from collections.abc import Sequence
-from functools import lru_cache
-from pathlib import Path
-from typing import TYPE_CHECKING
+from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import dataclass, field
+from functools import cache, partial
+from typing import TYPE_CHECKING, Any
 
-from jarvis_desktop.island import PADDING, RGB, SHADOW, STOP_SIZE, Look
+from jarvis_desktop.island import RGB, STOP_LOOK, STOP_SIZE, Look
+from jarvis_desktop.water_gl import Painter, Value
 
 if TYPE_CHECKING:
     from PIL import Image
 
-DEEP: RGB = (7, 28, 39)
-WHITE: RGB = (255, 255, 255)
-RED: RGB = (217, 54, 62)
-DARK_RED: RGB = (128, 14, 28)
+log = logging.getLogger(__name__)
 
-COLUMNS = 48
-_LONGEST = 0.019  # radians per pixel of the longest swell
-_SWELLS = ((0.019, 0.5), (0.037, 0.27), (0.071, 0.15), (0.148, 0.08))
+POINTS = 12  # of the surface, left to right (u_ripple)
+DROPS = 12  # at the same time (u_drop, u_stem)
+GRAVITY = 330.0  # units per second, each second
+
+Body = tuple[float, float, float, float]  # middle x, y and half width, half height
 
 
-class Pool:
-    """Water between two walls: neighbouring columns pull at each other."""
+@dataclass
+class Drop:
+    x: float
+    y: float
+    vx: float
+    vy: float
+    size: float
+    root: tuple[float, float]  # where the thread comes from that still holds it
+    width: float  # of that thread
+    tear: float  # seconds until the thread breaks
+    splashes: bool = False  # when it falls in
+    age: float = 0.0
 
-    SPEED = 46.0  # columns per second a ripple travels
-    CALMING = 1.5
+
+class Water:
+    """The surface between two ends (neighbouring points pull at each other), and drops."""
 
     def __init__(self, seed: int = 1) -> None:
-        self.heights = [0.0] * COLUMNS  # up is positive, 1 = the height of the pill
-        self._speeds = [0.0] * COLUMNS
+        self.heights = [0.0] * POINTS  # up is positive, 1 = the thickness of the stream
+        self._speeds = [0.0] * POINTS
+        self.drops: list[Drop] = []
         self._rng = random.Random(seed)  # noqa: S311 - only moves water
 
     def poke(self, at: float, force: float) -> None:
         """Push the surface at ``at`` (0..1 of the width); the water beside it rises."""
-        middle = at * (COLUMNS - 1)
-        for i in range(COLUMNS):
-            d = (i - middle) / 2.6
+        for i in range(POINTS):
+            d = (i - at * (POINTS - 1)) / 1.3
             self._speeds[i] -= force * (1 - d * d) * math.exp(-d * d / 2)
 
-    def step(self, dt: float, push: float = 0.0, wind: float = 0.0) -> None:
-        """``push``: sideways speed-up of the bar. ``wind``: how restless the water is."""
-        if self._rng.random() < wind * dt * 5:
-            self.poke(self._rng.random(), self._rng.uniform(-0.5, 0.5) * min(1.0, wind * 2))
+    def _add(self, drop: Drop) -> None:
+        if len(self.drops) < DROPS:
+            self.drops.append(drop)
+
+    def splash(self, body: Body, at: float, force: float, lean: float = 0.0) -> None:
+        """A small crown: threads of water with a bead at the end. ``lean``: to one side."""
+        some = self._rng.random
+        count = 2 + int(force * 3)
+        x, y = body[0] + (at * 2 - 1) * body[2] * 0.8, body[1] - body[3] * 0.45
+        for i in range(count):
+            side = i / (count - 1) * 2 - 1
+            self._add(
+                Drop(
+                    x + side * 5,
+                    y,
+                    (side * 52 + lean * 90 + (some() - 0.5) * 20) * force,
+                    -185 * (0.55 + 0.45 * some()) * force,
+                    1.6 + some() * 2.2,
+                    (x + side * 7, y),
+                    2.2 + some() * 1.6,
+                    0.28 + some() * 0.25,
+                )
+            )
+        self.poke(at, force * 2.4)
+
+    def pour(self, body: Body) -> None:
+        """Water falls in from the edge of the screen above."""
+        at = 0.35 + 0.4 * self._rng.random()
+        x = body[0] + (at * 2 - 1) * body[2] * 0.8
+        self._add(Drop(x, -3, 0, 70, 3.4, (x, -8), 3.2, 0.5, splashes=True))
+
+    def drip(self, body: Body) -> None:
+        """A drop gathers on the lower side, hangs on a thread and falls."""
+        some = self._rng.random
+        x = body[0] + (some() * 1.5 - 0.75) * body[2]
+        y = body[1] + body[3] * 0.7
+        self._add(Drop(x, y, 4 * some(), 4, 1.5 + some() * 1.6, (x, y), 3.0, 0.3 + some() * 0.12))
+
+    def step(self, dt: float, body: Body, push: float = 0.0, wild: float = 0.0) -> None:
+        """``push``: sideways speed-up of the bar. ``wild``: how restless the water is."""
+        dt, some = min(dt, 0.1), self._rng.random
+        if some() < wild * dt * 3:
+            self.poke(some(), (some() - 0.5) * 2.4 * wild)
+        if some() < (wild - 0.2) * dt * 2.2:
+            self.splash(body, 0.12 + 0.76 * some(), 0.45 + 0.6 * wild)
+        if some() < wild * dt * 1.3:
+            self.drip(body)
+        if abs(push) > 12 and some() < dt * 9:  # shaken hard, some of it is left behind
+            behind = -1.0 if push > 0 else 1.0
+            self.splash(body, 0.5 + behind * (0.1 + 0.35 * some()), 0.85, behind)
+
+        steps = max(1, math.ceil(dt / 0.012))
+        h = dt / steps
         u, v = self.heights, self._speeds
-        steps = max(1, math.ceil(min(dt, 0.1) / 0.012))
-        h = min(dt, 0.1) / steps
-        pull = self.SPEED * self.SPEED * h
         for _ in range(steps):
-            keep = 1 - self.CALMING * h
-            for i in range(COLUMNS):
-                left, right = u[max(0, i - 1)], u[min(COLUMNS - 1, i + 1)]
-                tilt = push * (0.5 - i / (COLUMNS - 1)) * h
-                v[i] = (v[i] + pull * (left + right - 2 * u[i]) + tilt) * keep
-            mean = sum(u) / COLUMNS  # no water is lost or added
-            for i in range(COLUMNS):
-                u[i] = max(-0.22, min(0.22, u[i] - mean + v[i] * h))
+            for i in range(POINTS):
+                left, right = u[max(0, i - 1)], u[min(POINTS - 1, i + 1)]
+                tilt = push * (0.5 - i / (POINTS - 1))
+                pull = 150 * (left + right - 2 * u[i]) - 6 * u[i] + tilt
+                v[i] = (v[i] + pull * h) * (1 - 1.7 * h)
+            mean = sum(u) / POINTS  # no water is lost or added
+            for i in range(POINTS):
+                u[i] = max(-0.5, min(0.5, u[i] - mean + v[i] * h))
+
+        kept = []
+        for d in self.drops:
+            d.age += dt
+            d.vy += GRAVITY * dt
+            d.x += d.vx * dt
+            d.y += d.vy * dt
+            at = (d.x - body[0]) / body[2]
+            top = body[1] - body[3] * 0.6
+            back = d.vy > 0 and abs(at) < 0.9 and top < d.y < body[1] and d.root[1] < body[1]
+            if back and (d.splashes or d.age > d.tear):
+                self.poke(at / 2 + 0.5, 1.6 if d.splashes else 0.25)
+                if d.splashes:
+                    self.splash(body, at / 1.6 + 0.5, 0.8)
+            elif d.y < body[1] + 120:
+                kept.append(d)
+        self.drops = kept[:DROPS]
 
     @property
     def calm(self) -> bool:
-        return max(map(abs, self.heights)) < 0.004
+        return not self.drops and max(map(abs, self.heights)) < 0.06
+
+    def values(self) -> dict[str, Value]:
+        """For the shader."""
+        drops, stems = [0.0] * (4 * DROPS), [0.0] * (3 * DROPS)
+        for i, d in enumerate(self.drops):
+            drops[4 * i : 4 * i + 3] = [d.x, d.y, d.size]
+            whole = 1 - d.age / d.tear
+            if whole > 0:
+                stems[3 * i : 3 * i + 3] = [*d.root, d.width * (0.35 + 0.65 * whole)]
+        return {"u_ripple": list(self.heights), "u_drop": drops, "u_stem": stems}
 
 
-def wave_height(x: float, t: float, layer: int) -> float:
-    """-1..1, up is positive. Longer swells run faster and their crests are sharp."""
-    total = 0.0
-    for i, (k, part) in enumerate(_SWELLS):
-        turn = math.tau * t * math.sqrt(k / _LONGEST) * (1.0 if layer == 0 else 0.62)
-        s = math.exp(math.sin(x * k - turn + i * 2.1 + layer * 1.9) - 1)  # e^-2 .. 1
-        total += part * ((s - 0.1353) / 0.8647 * 2 - 1)
-    return total
+def _part(colour: RGB) -> tuple[float, ...]:
+    return tuple(c / 255 for c in colour)
 
 
-def _mix(a: RGB, b: RGB, by: float) -> RGB:
-    r, g, blue = (round(p + (q - p) * by) for p, q in zip(a, b, strict=True))
-    return r, g, blue
+def shape_values(
+    size: tuple[float, float], body: Body, look: Look, flow: float, dense: float
+) -> dict[str, Value]:
+    """The shader's values for a body of water; without movement of its own."""
+    return {
+        "u_size": size,
+        "u_body": body,
+        "u_time": flow,
+        "u_lit": _part(look.lit),
+        "u_deep": _part(look.deep),
+        "u_wild": look.wild,
+        "u_dense": dense,
+        "u_ripple": [0.0] * POINTS,
+        "u_drop": [0.0] * (4 * DROPS),
+        "u_stem": [0.0] * (3 * DROPS),
+    }
 
 
-DEPTHS = 14
+@dataclass(frozen=True)
+class Scene:
+    """Everything one picture of the bar needs."""
+
+    size: tuple[int, int]  # units; one unit is a pixel at 96 dpi
+    scale: float
+    water: Mapping[str, Value]
+    words: Image.Image | None = None  # made by lettering()
+    words_at: tuple[float, float] = (0, 0)  # left, middle
+    words_alpha: float = 1.0
+    stop_at: tuple[float, float] | None = None
+    stop_hot: bool = False
+    flow: float = field(default=0.0)
 
 
-@lru_cache(maxsize=64)
-def _depths(water: RGB, strength: float) -> list[tuple[int, int, int, int]]:
-    """Colours from the surface down: lit at the top, dark and dense below."""
-    lit, dark = _mix(water, WHITE, 0.12), _mix(water, DEEP, 0.76)
-    out = []
-    for i in range(DEPTHS):
-        depth = i / (DEPTHS - 1)
-        alpha = (0.46 + 0.42 * min(1.0, depth * 1.5)) * strength
-        out.append((*_mix(lit, dark, depth**0.55), round(255 * alpha)))
+def lettering(mask: Image.Image, scale: float) -> Image.Image:
+    """White words from their mask, with a soft shadow that keeps them readable."""
+    from PIL import Image, ImageFilter
+
+    pad = round(6 * scale)
+    words = Image.new("L", (mask.width + 2 * pad, mask.height + 2 * pad), 0)
+    words.paste(mask, (pad, pad))
+    shadow = words.filter(ImageFilter.GaussianBlur(1.8 * scale))
+    out = Image.new("RGBA", words.size, (4, 16, 30, 0))
+    out.putalpha(shadow.point([min(235, round(i * 1.9)) for i in range(256)]))
+    white = Image.new("RGBA", words.size, (255, 255, 255, 0))
+    white.putalpha(words)
+    return Image.alpha_composite(out, white).convert("RGBa")
+
+
+def _over(base: Image.Image, top: Image.Image, x: int, y: int) -> None:
+    """Lays ``top`` on ``base``; both have premultiplied colours."""
+    from PIL import Image, ImageChops
+
+    x0, y0 = max(0, x), max(0, y)
+    box = (x0, y0, min(base.width, x + top.width), min(base.height, y + top.height))
+    if box[0] >= box[2] or box[1] >= box[3]:
+        return
+    top = top.crop((x0 - x, y0 - y, box[2] - x, box[3] - y))
+    rest = ImageChops.invert(top.getchannel(3))
+    under = ImageChops.multiply(base.crop(box), Image.merge("RGBa", [rest] * 4))
+    base.paste(ImageChops.add(under, top), box)
+
+
+def paint(
+    painter: Painter | None, size: tuple[float, float], scale: float, values: Mapping[str, Value]
+) -> Image.Image:
+    """One body of water as a picture ("RGBa") of ``size`` units."""
+    from PIL import Image
+
+    width, height = round(size[0] * scale), round(size[1] * scale)
+    if painter is None:
+        return _plain(width, height, scale, values)
+    fine = 2 if scale < 1.75 else 1
+    data = painter.paint(width, height, {**values, "u_unit": scale * fine}, fine)
+    # A copy, because the picture gets words laid on it.
+    return Image.frombuffer("RGBa", (width, height), data, "raw", "BGRa", 0, 1).copy()
+
+
+def draw(painter: Painter | None, scene: Scene) -> Image.Image:
+    """The whole bar: water, words and the STOP drop."""
+    scale = scene.scale
+    out = paint(painter, scene.size, scale, scene.water)
+    if scene.words is not None and scene.words_alpha > 0:
+        words = scene.words
+        if scene.words_alpha < 1:
+            words = words.point([round(i * scene.words_alpha) for i in range(256)] * 4)
+        x = round((scene.words_at[0] - 6) * scale)
+        _over(out, words, x, round(scene.words_at[1] * scale - words.height / 2))
+    if scene.stop_at is not None:
+        drop = stop_drop(painter, scale, scene.flow, scene.stop_hot)
+        x, y = (round(c * scale - drop.width / 2) for c in scene.stop_at)
+        _over(out, drop, x, y)
     return out
 
 
-@lru_cache(maxsize=4)
-def _net(height: int) -> Image.Image:
-    """The net of light, flattened (we look at it from the side) and three times as wide."""
-    from PIL import Image
-
-    with Image.open(Path(__file__).with_name("assets") / "caustics.png") as picture:
-        tile = picture.convert("L")
-    tile = tile.resize((round(tile.width * height / 76), height), Image.Resampling.BICUBIC)
-    wide = Image.new("L", (tile.width * 3, height))
-    for i in range(3):
-        wide.paste(tile, (i * tile.width, 0))
-    return wide
-
-
-def _light(width: int, height: int, flow: float) -> Image.Image:
-    """Moving light under water: only where two sliding nets meet is it bright."""
-    from PIL import Image, ImageChops
-
-    net = _net(height)
-    tile = net.width // 3
-    a = ImageChops.offset(
-        net, -round((flow * 0.21 % 1) * tile), round(height * 0.12 * math.sin(flow * 2))
-    )
-    b = ImageChops.offset(net, round((flow * 0.13 % 1) * tile) + tile // 2, height // 3)
-    both = ImageChops.darker(a, b)
-    if width > both.width:
-        both = both.resize((width, height), Image.Resampling.BILINEAR)
-    return both.crop((0, 0, width, height))
-
-
-@lru_cache(maxsize=24)
-def _glass(width: int, height: int, unit: float) -> tuple[Image.Image, Image.Image]:
-    """The clear shell over the water, and its shape as a mask.
-
-    Light comes from the top left: a gloss along the upper edge, a bright rim there and
-    a fainter one where the light leaves again at the bottom right.
-    """
-    from PIL import Image, ImageChops, ImageDraw, ImageFilter
-
-    corner = height // 2
-    box = (0, 0, width - 1, height - 1)
-    shape = Image.new("L", (width, height), 0)
-    ImageDraw.Draw(shape).rounded_rectangle(box, corner, fill=255)
-
-    # The edge of thick glass bends the light: darker just inside the rim.
-    inner = Image.new("L", (width, height), 0)
-    inset = max(1, round(3.2 * unit))
-    ImageDraw.Draw(inner).rounded_rectangle(
-        (inset, inset, width - 1 - inset, height - 1 - inset), corner - inset, fill=255
-    )
-    inner = inner.filter(ImageFilter.GaussianBlur(2.4 * unit))
-    shell = Image.new("RGBA", (width, height), (*DEEP, 0))
-    shell.putalpha(ImageChops.invert(inner).point([round(i * 0.42) for i in range(256)]))
-
-    gloss = Image.new("L", (width, height), 0)
-    side = corner * 0.62
-    ImageDraw.Draw(gloss).rounded_rectangle(
-        (side, 2.2 * unit, width - side, height * 0.36), height * 0.17, fill=105
-    )
-    fade = Image.linear_gradient("L").resize((width, height)).point([255 - i for i in range(256)])
-    gloss = ImageChops.multiply(gloss.filter(ImageFilter.GaussianBlur(1.3 * unit)), fade)
-    white = Image.new("RGBA", (width, height), (255, 255, 255, 0))
-    white.putalpha(gloss)
-    shell = Image.alpha_composite(shell, white)
-
-    rim = Image.new("L", (width, height), 0)
-    ImageDraw.Draw(rim).rounded_rectangle(box, corner, outline=255, width=max(2, round(1.1 * unit)))
-    light = Image.new("L", (3, 2))
-    light.putdata([235, 150, 90, 70, 105, 190])
-    light = light.resize((width, height), Image.Resampling.BICUBIC)
-    white.putalpha(ImageChops.multiply(rim, light))
-    return Image.alpha_composite(shell, white), shape
-
-
-@lru_cache(maxsize=8)
-def _drop_light(size: int) -> tuple[Image.Image, Image.Image]:
-    """What does not move on the red drop: shade at its edge, and the light on it."""
-    from PIL import Image, ImageDraw, ImageFilter
-
-    edge = Image.new("L", (size, size), 185)
-    inset = size * 0.1
-    ImageDraw.Draw(edge).ellipse((inset, inset * 0.7, size - inset, size - inset * 1.3), fill=0)
-    edge = edge.filter(ImageFilter.GaussianBlur(size * 0.07))
-    shade = Image.new("RGBA", (size, size), (84, 4, 16, 0))
-    shade.putalpha(edge)
-
-    light = Image.new("L", (size, size), 0)
-    pen = ImageDraw.Draw(light)
-    # Light leaves a drop opposite to where it came in: a soft crescent low on the right.
-    pen.ellipse((size * 0.2, size * 0.2, size * 0.9, size * 0.92), fill=120)
-    pen.ellipse((size * 0.13, size * 0.1, size * 0.83, size * 0.82), fill=0)
-    light = light.filter(ImageFilter.GaussianBlur(size * 0.035))
-    window = Image.new("L", (size, size), 0)
-    ImageDraw.Draw(window).ellipse((size * 0.19, size * 0.1, size * 0.52, size * 0.24), fill=235)
-    window = window.rotate(
-        24, center=(size * 0.35, size * 0.17), resample=Image.Resampling.BILINEAR
-    )
-    window = window.filter(ImageFilter.GaussianBlur(size * 0.02))
-    light.paste(255, (0, 0), window)
-    shine = Image.new("RGBA", (size, size), (*WHITE, 0))
-    shine.putalpha(light)
-    return shade, shine
-
-
-def stop_drop(size: int, flow: float, hot: bool = False) -> Image.Image:
+def stop_drop(painter: Painter | None, scale: float, flow: float, hot: bool = False) -> Image.Image:
     """The STOP button: a drop of red water, never quite still, with the stop sign in it."""
-    from PIL import Image, ImageChops, ImageDraw
+    from PIL import Image, ImageDraw
 
-    s = size * 3
-    c = s / 2
-    t = flow * math.tau
-    outline = []
-    for i in range(72):
-        a = i / 72 * math.tau
-        r = c * (0.93 + 0.026 * math.sin(2 * a + t * 1.1) + 0.02 * math.sin(3 * a - t * 1.7))
-        outline.append((c + r * math.cos(a), c + r * math.sin(a)))
-    shape = Image.new("L", (s, s), 0)
-    ImageDraw.Draw(shape).polygon(outline, fill=255)
-
-    red = _mix(RED, WHITE, 0.14) if hot else RED
-    body = Image.new("RGBA", (s, s), (*_mix(red, DARK_RED, 0.75), 255))
-    pen = ImageDraw.Draw(body)
-    level = 0.27
-
-    def surface(phase: float, height: float) -> list[tuple[float, float]]:
-        swell = [math.sin(x / 24 * 5.2 - t * 1.5 + phase) for x in range(25)]
-        tilt = 0.05 * math.sin(t * 0.9)
-        return [
-            (x / 24 * s, s * (height - 0.045 * swell[x] + tilt * (x / 12 - 1))) for x in range(25)
-        ]
-
-    far, near = surface(1.7, level - 0.07), surface(0, level)
-    pen.polygon([*far, (s, s), (0, s)], fill=(*_mix(red, WHITE, 0.32), 255))
-    for i in range(8):
-        down = s * 0.75 * i / 8
-        shade = _mix(_mix(red, WHITE, 0.05), DARK_RED, (i / 7) ** 1.2 * 0.62)
-        pen.polygon([*[(x, y + down) for x, y in near], (s, s), (0, s)], fill=(*shade, 255))
-    glint = _light(s, s, flow * 1.4 + 0.3)
-    under = Image.new("L", (s, s), 0)
-    ImageDraw.Draw(under).polygon([*near, (s, s), (0, s)], fill=120)
-    warm = Image.new("RGBA", (s, s), (255, 176, 168, 0))
-    warm.putalpha(ImageChops.multiply(glint, under))
-    body = Image.alpha_composite(body, warm)
-    ImageDraw.Draw(body).line(near, fill=(255, 214, 210, 255), width=max(2, round(s * 0.022)))
-
-    shade_layer, shine = _drop_light(s)
-    body = Image.alpha_composite(Image.alpha_composite(body, shade_layer), shine)
-    q = c * 0.32
-    pen = ImageDraw.Draw(body)
-    y = c + s * 0.03
-    pen.rounded_rectangle((c - q, y - q, c + q, y + q), q * 0.42, fill=(*WHITE, 255))
-    body.putalpha(shape)
-    return body.convert("RGBa").reduce(3)
+    side = STOP_SIZE + 10
+    r = STOP_SIZE / 2 * (1.1 if hot else 1.0)
+    body = (side / 2, side / 2, r * 1.04, r)
+    look = Look((255, 196, 196), (214, 40, 54), 0, 0) if hot else STOP_LOOK
+    values = shape_values((side, side), body, look, flow * 1.5, 0.95)
+    drop = paint(painter, (side, side), scale, values)
+    sign = Image.new("L", (drop.width * 4, drop.height * 4), 0)
+    c, q = drop.width * 2, 4.2 * scale * 4
+    ImageDraw.Draw(sign).rounded_rectangle((c - q, c - q, c + q, c + q), q * 0.4, fill=255)
+    small = sign.reduce(4)
+    _over(drop, Image.merge("RGBa", [small] * 4), 0, 0)
+    return drop
 
 
-def _bubbles(
-    pen: object,
-    xs: Sequence[float],
-    near: Sequence[float],
-    size: tuple[int, int],
-    unit: float,
-    flow: float,
-) -> None:
-    """A few small ones that swing on their way up and burst at the surface."""
-    from PIL import ImageDraw
+def _plain(width: int, height: int, scale: float, values: Mapping[str, Value]) -> Image.Image:
+    """Without the graphics chip: the same shape in flat colours that get deeper."""
+    from PIL import Image, ImageDraw
 
-    assert isinstance(pen, ImageDraw.ImageDraw)
-    width, height = size
-    for i in range(max(2, round(width / unit / 46))):
-        way = (flow * (0.42 + 0.13 * (i % 3)) + i * 0.377) % 1
-        x = ((i * 0.618 + 0.13) % 1) * width + math.sin(way * 9 + i) * 2.2 * unit
-        top = near[min(len(near) - 1, max(0, round(x / (xs[1] - xs[0]))))]
-        y = height - (height - top) * way
-        r = (0.7 + 0.35 * (i % 3) + 0.5 * way) * unit
-        if y - r < top:
-            continue
-        pen.ellipse(
-            (x - r, y - r, x + r, y + r), outline=(*WHITE, 120), width=max(1, round(unit * 0.4))
+    def many(name: str) -> Sequence[float]:
+        value = values[name]
+        return [value] if isinstance(value, int | float) else value
+
+    def colour(name: str, light: float, alpha: int) -> tuple[int, ...]:
+        return (*(round(255 * (c + (1 - c) * light)) for c in many(name)), alpha)
+
+    s = scale * 2
+    x0, y0, half, thick = many("u_body")
+    t, ripple = many("u_time")[0], many("u_ripple")
+    upper, lower = [], []
+    for i in range(129):
+        a = i / 64 - 1
+        spot = (a + 1) / 2 * (POINTS - 1)
+        k = min(POINTS - 2, int(spot))
+        swell = ripple[k] + (ripple[k + 1] - ripple[k]) * (spot - k)
+        long = min(1.0, max(0.0, half / thick - 1) / 2)
+        x = a * half
+        out = max(0.0, abs(x) - max(0.0, half - thick)) / thick
+        tip = math.sqrt(max(0.0, 1 - out * out))  # round ends, as on a capsule
+        middle = y0 - thick * swell + long * thick * 0.18 * math.sin(x * 0.042 - t * 1.3)
+        up = thick * tip * (0.95 + 0.12 * math.sin(x * 0.06 - t * 1.7))
+        down = thick * tip * (0.95 + 0.12 * math.sin(x * 0.05 - t * 1.1 + 2))
+        upper.append(((x0 + x) * s, (middle - up) * s))
+        lower.append(((x0 + x) * s, (middle + down) * s))
+    picture = Image.new("RGBA", (width * 2, height * 2), (0, 0, 0, 0))
+    pen = ImageDraw.Draw(picture)
+    drops = many("u_drop")
+    for i in range(DROPS):
+        x, y, r = (c * s for c in drops[4 * i : 4 * i + 3])
+        if r > 0:
+            pen.ellipse((x - r, y - r, x + r, y + r), fill=colour("u_lit", 0.2, 230))
+    for i in range(10):
+        by = i / 10
+        edge = [(p[0], p[1] + (q[1] - p[1]) * by * 0.8) for p, q in zip(upper, lower, strict=True)]
+        lit, deep = colour("u_lit", 0, 210), colour("u_deep", 0, 235)
+        shade = tuple(
+            round(p + (q - p) * min(1.0, 0.25 + by)) for p, q in zip(lit, deep, strict=True)
         )
-        dot = r * 0.35
-        pen.ellipse((x - dot * 1.6, y - dot * 1.6, x, y), fill=(*WHITE, 200))
+        pen.polygon([*edge, *reversed(lower)], fill=shade)
+    pen.line(upper, fill=colour("u_lit", 0.7, 255), width=round(1.4 * s))
+    pen.line(lower, fill=colour("u_lit", 0.3, 200), width=round(s))
+    return picture.convert("RGBa").reduce(2).crop((0, 0, width, height))
 
 
-def draw(
-    width: float,
-    height: float,
-    flow: float,
-    look: Look,
-    *,
-    ripples: Sequence[float] = (),
-    scale: float = 1.0,
-    text: Image.Image | None = None,
-    text_alpha: float = 1.0,
-    stop: bool = False,
-    stop_hot: bool = False,
-) -> Image.Image:
-    """One picture of the pill: a clear glass capsule with water in it.
+class Studio:
+    """Draws on a thread of its own, so that no window ever waits for a picture."""
 
-    What is not water stays see-through, so the desktop shows behind it. The water is
-    seen a little from above: its far edge, the lit surface, then the near side, which
-    gets darker with depth. Returns "RGBa" (premultiplied). ``flow`` is how far the
-    water has moved, ``ripples`` the heights of a Pool; ``text`` is a mask ("L") as high
-    as the pill.
-    """
-    from PIL import Image, ImageChops, ImageDraw
+    def __init__(self) -> None:
+        self._hand = ThreadPoolExecutor(1, thread_name_prefix="water")
+        self._painter: Painter | None = None
+        self._hand.submit(self._open)
 
-    aa = 2  # drawn at twice the size, then shrunk for smooth edges
-    w, h = max(8, round(width * scale)), max(6, round(height * scale))
-    big_w, big_h = w * aa, h * aa
-    unit = scale * aa
-    talking = text is not None and text_alpha > 0
-    # Words need a darker pane behind them, or white text is lost on a white window.
-    dim = 0.16 + (0.5 * text_alpha if talking else 0.0)
-    strength = 1.0 - (0.25 * text_alpha if talking else 0.0)
-    body = Image.new("RGBA", (big_w, big_h), (*DEEP, round(255 * dim)))
+    def _open(self) -> None:
+        try:
+            self._painter = Painter()
+        except (OSError, AttributeError) as e:
+            log.info("the water is drawn without the graphics chip: %s", e)
 
-    step = max(3, round(3 * unit))
-    xs = list(range(0, big_w + step, step))
-    level = big_h * (1 - look.fill)
-
-    def edge(layer: int, lift: float, swell: float, slosh: float) -> list[float]:
-        out = []
-        for x in xs:
-            at = min(1.0, x / big_w)
-            up = swell * wave_height(x / unit, flow, layer)
-            if ripples:
-                spot = at * (len(ripples) - 1)
-                i = min(len(ripples) - 2, int(spot))
-                up += slosh * (ripples[i] + (ripples[i + 1] - ripples[i]) * (spot - i))
-            # Water climbs a little where it touches the glass.
-            wall = min(x, max(0, big_w - x)) / (5 * unit)
-            up += 0.09 * math.exp(-wall)
-            out.append(level - lift - big_h * up)
-        return out
-
-    near = edge(0, 0, look.swell, 1.0)
-    behind = edge(1, big_h * 0.15, look.swell * 0.55, 0.6)
-    far = [min(a, b - unit) for a, b in zip(behind, near, strict=True)]
-
-    def below(line: Sequence[float], down: float = 0.0) -> list[tuple[float, float]]:
-        return [
-            (0, big_h),
-            *((x, y + down) for x, y in zip(xs, line, strict=True)),
-            (xs[-1], big_h),
-        ]
-
-    # The surface between the far and the near edge, brighter towards us.
-    pane = Image.new("RGBA", (big_w, big_h), (0, 0, 0, 0))
-    pen = ImageDraw.Draw(pane)
-    bands = 4
-    for i in range(bands):
-        upper = [f + (n - f) * i / bands for f, n in zip(far, near, strict=True)]
-        shade = _mix(_mix(look.water, DEEP, 0.45), _mix(look.water, WHITE, 0.3), i / (bands - 1))
-        pen.polygon(below(upper), fill=(*shade, round((90 + 30 * i) * strength)))
-    # The near side: each depth is painted over the one above it, down to the bottom.
-    deepest = big_h * 0.95 - min(near)
-    for i, colour in enumerate(_depths(look.water, round(strength, 2))):
-        pen.polygon(below(near, deepest * i / DEPTHS), fill=colour)
-    body = Image.alpha_composite(body, pane)
-
-    # The net of light in the water, and paler on the surface, where it is a reflection.
-    reach = Image.new("L", (big_w, big_h), 0)
-    pen = ImageDraw.Draw(reach)
-    pen.polygon(below(far), fill=round(110 * strength))
-    for i in range(6):
-        fade = round((150 - 20 * i) * strength)
-        pen.polygon(below(near, (big_h - level) * i / 6), fill=fade)
-    net = Image.new("RGBA", (big_w, big_h), (*_mix(look.water, WHITE, 0.7), 0))
-    net.putalpha(ImageChops.multiply(_light(big_w, big_h, flow), reach))
-    body = Image.alpha_composite(body, net)
-
-    shine = Image.new("RGBA", (big_w, big_h), (*WHITE, 0))
-    pen = ImageDraw.Draw(shine)
-    _bubbles(pen, xs, near, (big_w, big_h), unit, flow)
-    glowing = _mix(look.water, WHITE, 0.45)
-    for i in range(len(xs) - 1):
-        x, x2, y, y2 = xs[i], xs[i + 1], near[i], near[i + 1]
-        # A crest is thin: light comes through it. A trough is not.
-        high = min(1.0, max(0.0, (level - (y + y2) / 2) / (big_h * 0.16)))
-        if high > 0.05:
-            deep = big_h * 0.2 * high
-            for part, alpha in ((1.0, 40), (0.5, 60)):
-                lower = [(x2, y2 + deep * part), (x, y + deep * part)]
-                pen.polygon(
-                    [(x, y), (x2, y2), *lower], fill=(*glowing, round(alpha * high * strength))
-                )
-        # The slope that faces the light (top left) glitters, the other one does not.
-        glow = min(1.0, max(0.0, 0.25 + (y - y2) / step * 2.4))
-        pen.line(
-            (x, y, x2, y2),
-            fill=(*WHITE, round((45 + 205 * glow**1.5) * strength)),
-            width=max(1, round((0.7 + 0.9 * glow) * unit)),
-        )
-        pen.line(
-            (x, far[i], x2, far[i + 1]),
-            fill=(*WHITE, round(60 * strength)),
-            width=max(1, round(0.5 * unit)),
-        )
-    body = Image.alpha_composite(body, shine)
-
-    shell, shape = _glass(big_w, big_h, unit)
-    body = Image.alpha_composite(body, shell)
-    body.putalpha(ImageChops.multiply(body.getchannel("A"), shape))
-    small = body.convert("RGBa").reduce(aa)
-    if text is not None and talking:
-        room = (
-            w - round(PADDING * scale) - round((STOP_SIZE + PADDING if stop else PADDING) * scale)
-        )
-        small = _write(small, text, text_alpha, scale, room)
-    if stop:
-        size = round((STOP_SIZE + 2) * scale)
-        drop = stop_drop(size, flow, stop_hot)
-        spot = (round(w - h / 2 - size / 2), round(h / 2 - size / 2))
-        layer = Image.new("RGBa", small.size, (0, 0, 0, 0))
-        layer.paste(drop, spot)
-        small = Image.alpha_composite(small.convert("RGBA"), layer.convert("RGBA")).convert("RGBa")
-    return small
+    def ask(self, draw: Callable[..., Any], *how: Any, **more: Any) -> Future[Any]:
+        """``draw(painter, *how)`` as soon as possible."""
+        return self._hand.submit(lambda: partial(draw, self._painter)(*how, **more))
 
 
-def _write(
-    picture: Image.Image, text: Image.Image, alpha: float, scale: float, room: int
-) -> Image.Image:
-    """The words, with a soft shadow that keeps them readable on bright water."""
-    from PIL import Image, ImageFilter
-
-    if room <= 0:
-        return picture
-    words = Image.new("L", picture.size, 0)
-    cut = text.crop((0, 0, min(text.width, room), text.height))
-    words.paste(cut, (round(PADDING * scale), (picture.height - text.height) // 2))
-    words = words.point([round(i * alpha) for i in range(256)])
-    shadow = words.filter(ImageFilter.GaussianBlur(1.8 * scale))
-    shadow = shadow.point([min(255, round(i * 2.4)) for i in range(256)])
-    out = picture.convert("RGBA")
-    for ink, mask in ((DEEP, shadow), (WHITE, words)):
-        layer = Image.new("RGBA", picture.size, (*ink, 0))
-        layer.putalpha(mask)
-        out = Image.alpha_composite(out, layer)
-    return out.convert("RGBa")
-
-
-@lru_cache(maxsize=24)
-def drop_shadow(width: int, height: int, scale: float) -> Image.Image:
-    """A soft shadow that lifts the glass off the desktop; SHADOW pixels wider all round."""
-    from PIL import Image, ImageDraw, ImageFilter
-
-    pad = round(SHADOW * scale)
-    mask = Image.new("L", (width + 2 * pad, height + 2 * pad), 0)
-    drop = round(2 * scale)
-    pen = ImageDraw.Draw(mask)
-    box = (pad, pad + drop, pad + width, pad + height + drop)
-    pen.rounded_rectangle(box, height // 2, fill=120)
-    mask = mask.filter(ImageFilter.GaussianBlur(3 * scale))
-    pen = ImageDraw.Draw(mask)  # not under the glass: it is clear
-    pen.rounded_rectangle((pad, pad, pad + width - 1, pad + height - 1), height // 2, fill=0)
-    return Image.merge("RGBa", (*[Image.new("L", mask.size, 0)] * 3, mask))
+@cache
+def studio() -> Studio:
+    """The one for the whole program; made when the first water is shown."""
+    return Studio()

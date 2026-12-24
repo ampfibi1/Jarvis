@@ -1,48 +1,21 @@
-const STEPS = 48; // points per period; enough for a smooth edge at phone size
+import type { Body } from './water/sim';
 
-/** Like a sine from -1 to 1, with a narrow top and a wide bottom. */
-function swell(turn: number): number {
-  return ((Math.exp(Math.sin(turn) - 1) - Math.exp(-2)) / (1 - Math.exp(-2))) * 2 - 1;
-}
-
-/** The edge of the water over two periods: x, y pairs. */
-function edge(period: number, amplitude: number, phase: number): [string, number][] {
-  const points: [string, number][] = [];
-  for (let i = 0; i <= STEPS * 2; i++) {
-    const t = (i / STEPS) * 2 * Math.PI;
-    // Real swells have sharp crests and flat troughs; a smaller one rides on the first.
-    const y = amplitude * (1 - 0.7 * swell(t + phase) - 0.3 * swell(2 * t - phase * 1.7));
-    points.push([((i / STEPS) * period).toFixed(1), y]);
+/** The outline of a resting body of water: round ends as on a capsule, uneven sides. */
+export function waterPath([x0, y0, half, thick]: Body): string {
+  const long = Math.min(1, Math.max(0, half / thick - 1) / 2); // 0 a drop, 1 a stream
+  const upper: string[] = [];
+  const lower: string[] = [];
+  for (let i = 0; i <= 96; i++) {
+    const x = (i / 48 - 1) * half;
+    const out = Math.max(0, Math.abs(x) - Math.max(0, half - thick)) / thick;
+    const tip = Math.sqrt(Math.max(0, 1 - out * out));
+    const middle = y0 + long * thick * 0.12 * Math.sin(x * 0.042);
+    const up = thick * tip * (0.95 + 0.1 * Math.sin(x * 0.06 + 1));
+    const down = thick * tip * (0.95 + 0.1 * Math.sin(x * 0.05 + 2));
+    upper.push(`${(x0 + x).toFixed(1)} ${(middle - up).toFixed(1)}`);
+    lower.unshift(`${(x0 + x).toFixed(1)} ${(middle + down).toFixed(1)}`);
   }
-  return points;
-}
-
-/** One swell that repeats after `period`, so sliding it by one period looks endless. */
-export function wavePath(period: number, height: number, amplitude: number, phase: number): string {
-  const points = edge(period, amplitude, phase).map(([x, y]) => `${x} ${y.toFixed(1)}`);
-  return `M${points.join('L')}L${period * 2} ${height}L0 ${height}Z`;
-}
-
-/** The parts of the same edge that lean towards the light (top left), to draw brighter. */
-export function litPath(period: number, amplitude: number, phase: number): string {
-  const points = edge(period, amplitude, phase);
-  const steepest = Math.max(...points.slice(1).map(([, y], i) => points[i]![1] - y));
-  let d = '';
-  let drawing = false;
-  points.slice(1).forEach(([x, y], i) => {
-    const [fromX, fromY] = points[i]!;
-    const lit = fromY - y > steepest * 0.25; // y grows downwards: this part rises
-    if (lit) d += `${drawing ? '' : `M${fromX} ${fromY.toFixed(1)}`}L${x} ${y.toFixed(1)}`;
-    drawing = lit;
-  });
-  return d;
-}
-
-/** From colour `a` towards colour `b` (both "#rrggbb"). */
-export function mix(a: string, b: string, by: number): string {
-  const part = (hex: string, i: number) => parseInt(hex.slice(1 + i * 2, 3 + i * 2), 16);
-  const one = (i: number) => Math.round(part(a, i) + (part(b, i) - part(a, i)) * by);
-  return `#${[0, 1, 2].map((i) => one(i).toString(16).padStart(2, '0')).join('')}`;
+  return `M${[...upper, ...lower].join('L')}Z`;
 }
 
 /** Microphone level in dBFS to 0..1: a quiet room is still, normal speech is full. */

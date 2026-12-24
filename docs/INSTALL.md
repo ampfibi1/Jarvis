@@ -19,7 +19,7 @@ Downloads: **https://github.com/ampfibi1/Jarvis/releases/latest**
      - If a page asks you to enable HTTPS or Serve, click to approve, then press **Connect** again.
      - JARVIS moves on only when your phone can really reach the PC.
    - **Phone**: a QR code appears (it works for 2 minutes; **New code** makes another).
-3. After pairing, the window closes and only the **water bar** stays: a small glass pill at the top of the screen.
+3. After pairing, the window closes and only the **water bar** stays: a little stream of water at the top of the screen.
 
 ### The water bar
 
@@ -27,7 +27,8 @@ Downloads: **https://github.com/ampfibi1/Jarvis/releases/latest**
 - **Colours:** blue is ready or working, amber needs you, green is done or controlled from your phone, red is stopped.
 - **Click it** to open the JARVIS window: status, **STOP / Resume**, your phones (**Remove**, **Add another device**) and settings. Starting JARVIS again from the Start menu does the same.
 - While JARVIS works, the red button on the bar stops it.
-- **Drag it** left or right if it covers something. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
+- **Drag it** left or right if it covers something; shake it and it splashes. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
+- It keeps still when Windows' animation effects are off. On PCs without OpenGL (some remote and virtual ones) the water is drawn in a simpler way.
 - To turn it off, use the **Water bar** switch in the window. Then closing the window asks whether to keep running in the background.
 - **Quit** in the window ends it. It starts by itself when you sign in to Windows.
 

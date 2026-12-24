@@ -252,7 +252,6 @@ def setup(root: tk.Tk) -> ttk.Style:
     for name, fill, line, hover, ink in (
         ("", CARD_HI, BORDER, HOVER, TEXT),
         ("Primary.", PRIMARY, None, PRIMARY_HOVER, ON_PRIMARY),
-        ("Stop.", RED, None, RED_HOVER, "#ffffff"),
         ("Danger.", CARD_HI, BORDER, RED_SOFT, RED_TEXT),
         ("Ghost.", CARD, None, CARD_HI, SECONDARY),
         ("Segment.", BG, None, CARD, MUTED),
@@ -286,7 +285,17 @@ def setup(root: tk.Tk) -> ttk.Style:
             foreground=[("disabled", MUTED), ("active", TEXT if name == "Ghost." else ink)],
             background=[("active", under)],
         )
-    style.configure("Stop.TButton", font=font(11, True), padding=(px(14), px(12)))
+    # STOP is water (water_button.py): the picture is the button.
+    style.layout("Water.TButton", [("Button.label", {"sticky": "nswe"})])
+    style.configure(
+        "Water.TButton",
+        background=CARD,
+        foreground="#ffffff",
+        font=font(11, True),
+        anchor="center",
+        padding=0,
+    )
+    style.map("Water.TButton", background=[("active", CARD)])
     style.configure("Ghost.TButton", width=0)  # as wide as its words
     style.configure("Segment.TButton", padding=(px(10), px(6)))
     style.configure("SegmentOn.TButton", padding=(px(10), px(6)))

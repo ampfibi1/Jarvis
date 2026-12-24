@@ -1,15 +1,15 @@
-"""The water bar: a small pill of flowing water at the top of the PC's screen.
+"""The water bar: a small stream of water at the top of the PC's screen.
 
 Once JARVIS is set up this is all that stays visible. It rests as a thin bar and
 grows only when there is something to say: a step being done, a question, an
 approval waiting on the phone, the result. This file decides what it shows and
 how it moves; water.py draws it and island_window.py puts it on the screen.
 
-It is drawn as clear glass: the desktop shows behind it, and the water has depth.
+It has no fixed shape: it flows, sloshes when it is dragged, splashes and drips, and the
+desktop shows through it.
 
-The flowing layers follow Opensky's voice wave, the springs and the "small until
-needed" pill follow Atoll (dynamic-island-windows). Both are MIT licensed; see
-THIRD_PARTY_NOTICES.md.
+The springs and "small until needed" follow Atoll (dynamic-island-windows, MIT licensed);
+see THIRD_PARTY_NOTICES.md.
 """
 
 from __future__ import annotations
@@ -24,13 +24,13 @@ Mode = Literal["idle", "working", "waiting", "control", "done", "failed", "stopp
 RGB = tuple[int, int, int]
 
 # Sizes in 96-dpi pixels.
-REST = (150, 26)
-OPEN_HEIGHT = 40
-MIN_OPEN, MAX_OPEN = 190, 420
-PADDING = 18
-STOP_SIZE = 26
-SHADOW = 9  # room for the shadow around the pill
-MAX_SIZE = (MAX_OPEN + 12 + 2 * SHADOW, OPEN_HEIGHT + 4 + 2 * SHADOW)
+REST = (164, 22)
+OPEN_HEIGHT = 44
+MIN_OPEN, MAX_OPEN = 230, 470
+LEFT, RIGHT = 27, 27  # from the round ends to the words
+STOP_SIZE = 25
+TOP = 15  # room for splashes above the water
+MAX_SIZE = (MAX_OPEN + 40, 124)  # and below it, for falling drops
 
 RESULT_SECONDS = 5.0
 HELLO_SECONDS = 6.0
@@ -39,21 +39,25 @@ FINISHED = ("completed", "failed", "cancelled")
 
 @dataclass(frozen=True)
 class Look:
-    water: RGB
-    fill: float  # how much of the pill is water
-    pace: float  # swells per second
-    swell: float  # height of the waves, as a part of the pill
+    lit: RGB  # thin water
+    deep: RGB  # thick water
+    pace: float  # how fast it flows
+    wild: float  # 0 still .. 1 splashing
 
+
+_BLUE, _AMBER = ((143, 208, 238), (11, 63, 115)), ((255, 213, 138), (122, 67, 0))
+_GREEN, _RED = ((143, 240, 192), (10, 90, 60)), ((255, 138, 146), (176, 12, 34))
 
 LOOKS: dict[Mode, Look] = {
-    "idle": Look((98, 210, 232), 0.5, 0.16, 0.2),
-    "working": Look((98, 210, 232), 0.5, 0.45, 0.28),
-    "waiting": Look((246, 189, 85), 0.48, 0.3, 0.2),
-    "control": Look((82, 223, 160), 0.48, 0.3, 0.2),
-    "done": Look((82, 223, 160), 0.56, 0.4, 0.2),
-    "failed": Look((246, 140, 85), 0.42, 0.14, 0.12),
-    "stopped": Look((217, 54, 62), 0.36, 0.05, 0.03),
+    "idle": Look(*_BLUE, 0.7, 0.1),
+    "working": Look(*_BLUE, 1.9, 0.5),
+    "waiting": Look(*_AMBER, 1.1, 0.25),
+    "control": Look(*_GREEN, 1.0, 0.2),
+    "done": Look(*_GREEN, 1.4, 0.35),
+    "failed": Look((255, 184, 143), (128, 44, 6), 0.5, 0.1),
+    "stopped": Look(*_RED, 0.12, 0.0),
 }
+STOP_LOOK = Look(*_RED, 0.0, 0.0)
 
 
 @dataclass(frozen=True)
@@ -149,6 +153,6 @@ class Spring:
 
 
 def open_width(text_width: float, stop: bool) -> float:
-    """Width of the grown pill for a text this wide."""
-    wanted = text_width + 2 * PADDING + (STOP_SIZE if stop else 0)
+    """Width of the grown stream for a text this wide."""
+    wanted = text_width + LEFT + RIGHT + (STOP_SIZE if stop else 0)
     return min(MAX_OPEN, max(MIN_OPEN, wanted))

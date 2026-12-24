@@ -29,21 +29,21 @@ import { Glass } from '../src/ui/Glass';
 import { Icon, Mark } from '../src/ui/Icon';
 import { PageHeader } from '../src/ui/Shell';
 import { StatusHero } from '../src/ui/StatusHero';
-import { STOP_DEEP, useOnStop } from '../src/ui/StopButton';
+import { useOnStop } from '../src/ui/StopButton';
 import { Tap } from '../src/ui/Tap';
 import { colors, font, radius, space, type } from '../src/ui/theme';
 import { useLayout } from '../src/ui/useLayout';
-import { GlassBall, Water } from '../src/ui/Water';
+import { ON_WATER, Water, WATER } from '../src/ui/Water';
 
-/** The water in the talk button tells what JARVIS is doing: how high, how fast, which colour. */
-const ORB: Record<TalkPhase, { label: string; color: string; fill: number; period: number }> = {
-  off: { label: 'Tap to talk', color: colors.accent, fill: 0.5, period: 5200 },
-  listening: { label: 'Listening…', color: colors.accent, fill: 0.54, period: 2600 },
-  hearing: { label: 'Hearing you…', color: colors.green, fill: 0.58, period: 1500 },
-  thinking: { label: 'Understanding…', color: colors.accent, fill: 0.62, period: 1300 },
-  working: { label: 'Working on it…', color: colors.accent, fill: 0.7, period: 1800 },
-  approval: { label: 'Needs your OK', color: colors.amber, fill: 0.7, period: 3600 },
-  speaking: { label: 'Speaking…', color: colors.green, fill: 0.62, period: 2200 },
+/** The water in the talk button tells what JARVIS is doing: its colour, and how lively it is. */
+const ORB: Record<TalkPhase, { label: string; colour: keyof typeof WATER; pace: number; wild: number }> = {
+  off: { label: 'Tap to talk', colour: 'blue', pace: 0.7, wild: 0.1 },
+  listening: { label: 'Listening…', colour: 'blue', pace: 1.2, wild: 0.2 },
+  hearing: { label: 'Hearing you…', colour: 'green', pace: 1.7, wild: 0.35 },
+  thinking: { label: 'Understanding…', colour: 'blue', pace: 2.2, wild: 0.45 },
+  working: { label: 'Working on it…', colour: 'blue', pace: 1.8, wild: 0.6 },
+  approval: { label: 'Needs your OK', colour: 'amber', pace: 0.9, wild: 0.2 },
+  speaking: { label: 'Speaking…', colour: 'green', pace: 1.6, wild: 0.4 },
 };
 
 const ORB_SIZE = 88;
@@ -145,6 +145,8 @@ export default function HomeScreen() {
   };
 
   const orb = ORB[talk.phase];
+  const [hits, setHits] = useState(0);
+  const [stops, setStops] = useState(0);
   // A typed task moves the water too.
   const water = running && talk.phase === 'off' ? (approvals.length ? ORB.approval : ORB.working) : orb;
 
@@ -288,14 +290,16 @@ export default function HomeScreen() {
       <Tap
         title={talk.active ? 'End conversation' : 'Talk to JARVIS'}
         disabled={!online}
-        onPress={() => void (talk.active ? talk.end() : talk.start())}
+        onPress={() => {
+          setHits((n) => n + 1);
+          void (talk.active ? talk.end() : talk.start());
+        }}
         look={({ pressed, hovered }) => [
           st.orb,
           { opacity: online ? 1 : 0.4, transform: [{ scale: pressed ? 0.97 : hovered ? 1.02 : 1 }] },
         ]}
       >
-        <Water color={water.color} fill={water.fill} period={water.period} level={talk.level} />
-        <GlassBall size={ORB_SIZE} />
+        <Water colour={water.colour} pace={water.pace} wild={water.wild} dense={0.6} spill={34} level={talk.level} hits={hits} />
         <View style={{ zIndex: 1 }}>
           <Icon name={talk.phase === 'speaking' ? 'sound' : 'mic'} size={28} color="#fff" />
         </View>
@@ -369,13 +373,13 @@ export default function HomeScreen() {
         <Tap
           title="Emergency stop"
           onPress={() => {
+            setStops((n) => n + 1);
             void talk.end();
             void emergencyStop().catch((e) => setError(describeError(e)));
           }}
           look={({ pressed }) => [st.side, st.stop, { transform: [{ scale: pressed ? 0.95 : 1 }] }]}
         >
-          <Water color={colors.red} deep={STOP_DEEP} fill={0.84} period={4600} light={0.4} />
-          <GlassBall size={SIDE_SIZE} shade={STOP_DEEP} />
+          <Water colour="red" spill={16} hits={stops} />
           <View style={{ zIndex: 1 }}>
             <Text style={st.stopText}>STOP</Text>
           </View>
@@ -527,7 +531,6 @@ const st = StyleSheet.create({
     paddingHorizontal: space.xl,
     paddingVertical: space.md,
     borderRadius: 28,
-    overflow: 'hidden',
   },
   side: {
     width: SIDE_SIZE,
@@ -537,15 +540,12 @@ const st = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.cardHi,
   },
-  stop: { backgroundColor: STOP_DEEP, overflow: 'hidden' },
-  stopText: { ...font.medium, color: '#fff', fontSize: 13, letterSpacing: 0.4 },
+  stop: { backgroundColor: 'transparent' },
+  stopText: { ...font.medium, ...ON_WATER, color: '#fff', fontSize: 13, letterSpacing: 0.4 },
   orb: {
     width: ORB_SIZE,
     height: ORB_SIZE,
-    borderRadius: ORB_SIZE / 2,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: 'rgba(4, 34, 44, 0.35)', // clear glass: what is behind shows
-    overflow: 'hidden',
   },
 });

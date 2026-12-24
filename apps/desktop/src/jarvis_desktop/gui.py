@@ -38,6 +38,7 @@ from jarvis_desktop.controller import Controller, Pairing, qr_matrix
 from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.logging_setup import configure_logging
 from jarvis_desktop.security.secrets import GEMINI
+from jarvis_desktop.water_button import WaterButton
 from jarvis_desktop.window_kit import (
     ACCENT,
     BG,
@@ -699,7 +700,7 @@ class JarvisWindow:
         self.dash_text.pack(fill="x", pady=(px(2), px(16)))
         self.dash_actions = ttk.Frame(status, style="Card.TFrame")
         self.dash_actions.pack(fill="x")
-        self.stop_btn = button(self.dash_actions, "STOP", self.stop, "Stop")
+        self.stop_btn = WaterButton(self.dash_actions, "STOP", self.stop)
         self.stop_btn.pack(side="left", fill="x", expand=True)
         self.resume_btn = button(self.dash_actions, "Resume", self.resume, "Primary")
 
@@ -749,7 +750,12 @@ class JarvisWindow:
             stopped = self.status is not None and self.status.get("state") == "stopped"
             if stopped and not self.resume_btn.winfo_manager():
                 self.resume_btn.pack(
-                    side="left", fill="both", expand=True, padx=(px(8), 0), after=self.stop_btn
+                    side="left",
+                    fill="both",
+                    expand=True,
+                    padx=(px(8), 0),
+                    pady=px(9),
+                    after=self.stop_btn,
                 )
             elif not stopped and self.resume_btn.winfo_manager():
                 self.resume_btn.pack_forget()

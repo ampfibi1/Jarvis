@@ -30,8 +30,8 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
   answers in the same one. "Stop" is understood in about 40 languages.
 - **Simple things are instant.** *"Open Notepad"* or *"volume up"* need no AI call and even work without an AI
   key. Scrolling and opening the calculator or browser work like this in 67 languages; other languages use the AI.
-- **It stays out of your way.** After setup the PC shows only a small glass bar with flowing water. It grows
-  when JARVIS works, asks or finishes, and has a STOP button.
+- **It stays out of your way.** After setup the PC shows only a little stream of real-looking water at the
+  top of the screen. It grows when JARVIS works, asks or finishes, splashes when you shake it, and has a STOP button.
 
   ![The water bar: resting, showing steps in English and Bangla, asking for an OK, done](docs/media/water-bar.gif)
 
