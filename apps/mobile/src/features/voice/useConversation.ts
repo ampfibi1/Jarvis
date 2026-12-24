@@ -6,6 +6,7 @@ import {
 } from 'expo-audio';
 import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { Animated, Platform } from 'react-native';
 
 import { TERMINAL_TASK_STATES, type Language } from '../../protocol/types';
 import { authHeader } from '../../services/credentials';
@@ -19,7 +20,10 @@ import {
 } from '../../services/session';
 import { deleteFile, fileSize, nativeUploader } from '../../services/upload';
 import { store, useAppState } from '../../state/store';
-import { approvalPrompt, speechLanguage, spokenReply } from './reply';
+import { NATIVE } from '../../ui/Water';
+import { loudness } from '../../ui/wave';
+import { spokenFor as phrasesFor, speechVoice } from '../../i18n/spoken';
+import { approvalPrompt, spokenReply } from './reply';
 import { isStopCommand } from './stopWords';
 import { VOICE_RECORDING } from './useVoiceRecorder';
 import { SilenceDetector, isAlreadyPrepared } from './vad';
@@ -52,6 +56,14 @@ export function useConversation() {
   const [reply, setReply] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // 0..1, how loud you are right now; moves the water, never re-renders.
+  const level = useRef(new Animated.Value(0)).current;
+  const showLevel = useCallback(
+    (to: number) =>
+      Animated.timing(level, { toValue: to, duration: POLL_MS, useNativeDriver: NATIVE }).start(),
+    [level],
+  );
+
   const phaseRef = useRef<TalkPhase>('off');
   const activeRef = useRef(false); // conversation on
   const taskRef = useRef<string | null>(null);
@@ -74,6 +86,7 @@ export function useConversation() {
   const clearPoll = () => {
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = null;
+    showLevel(0);
   };
 
   const stopRecorder = useCallback(async () => {
@@ -123,7 +136,7 @@ export function useConversation() {
       .then(() => {
         if (gen !== genRef.current || utterance !== utteranceRef.current) return;
         Speech.speak(text, {
-          language: speechLanguage(langRef.current),
+          language: speechVoice(text, langRef.current),
           rate: 1.05,
           onDone: next,
           onStopped: () => undefined,
@@ -169,7 +182,7 @@ export function useConversation() {
       if (isStopCommand(text)) {
         await emergencyStop();
         // Nothing runs until Resume is pressed, so don't keep listening.
-        if (live()) say('Stopped.', () => void endRef.current());
+        if (live()) say(phrasesFor(r.language).stopped, () => void endRef.current());
         return;
       }
       const pending = taskRef.current ? store.getState().tasks[taskRef.current] : undefined;
@@ -210,7 +223,9 @@ export function useConversation() {
     const vad = new SilenceDetector();
     clearPoll();
     pollRef.current = setInterval(() => {
-      const st = vad.feed(recorder.getStatus().metering, Date.now());
+      const { metering } = recorder.getStatus();
+      showLevel(loudness(metering));
+      const st = vad.feed(metering, Date.now());
       if (st === 'speaking' && phaseRef.current === 'listening') setPhase('hearing');
       if (st === 'done') {
         clearPoll();
@@ -226,6 +241,8 @@ export function useConversation() {
     if (activeRef.current) return;
     activeRef.current = true;
     const gen = ++genRef.current;
+    // Safari only lets a page talk later if it first spoke during a tap.
+    if (Platform.OS === 'web') Speech.speak(' ', { volume: 0 });
     setError(null);
     await endingRef.current?.catch(() => undefined);
     let granted = false;
@@ -273,7 +290,7 @@ export function useConversation() {
         setPhase('approval');
         const id = pendingApproval.approval_id;
         // It may have been answered while JARVIS was still talking.
-        say(approvalPrompt(pendingApproval), () =>
+        say(approvalPrompt(pendingApproval, langRef.current), () =>
           setPhase(store.getState().approvals[id] ? 'approval' : 'working'),
         );
       }
@@ -284,7 +301,7 @@ export function useConversation() {
     if ((done || task.state === 'needs_user_input') && !spokenFor.current.has(key)) {
       spokenFor.current.add(key);
       if (done) taskRef.current = null;
-      say(spokenReply(task), () => void listenRef.current());
+      say(spokenReply(task, langRef.current), () => void listenRef.current());
     }
   }, [task, approvals, say]);
 
@@ -298,5 +315,5 @@ export function useConversation() {
     [],
   );
 
-  return { phase, heard, reply, error, start, end, active: phase !== 'off' };
+  return { phase, heard, reply, error, level, start, end, active: phase !== 'off' };
 }

@@ -19,7 +19,7 @@ class KeyHelp:
 KEY_HELP: dict[str, KeyHelp] = {
     GEMINI: KeyHelp(
         title="Google Gemini",
-        summary="Best for voice, Bangla and Banglish. Needs a Google account.",
+        summary="Best for voice, in any language. Needs a Google account.",
         steps=(
             "Press the button below and sign in with your Google account.",
             "Press 'Create API key'. If Google asks for a project, create one with any name.",

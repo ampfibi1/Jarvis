@@ -1169,7 +1169,38 @@ computer-control bot.**
 - **Not tested:** this version on the real phone, real mouse/keyboard input on a real desktop, and the JARVIS window by hand.
 - **Known limits:** in one of the tests `gemini-3.1-flash-lite` (last backup) still heard a command in pure digital silence. Paint cannot be opened on Windows 11 (Store app without a fixed path).
 
-## 2026-12-25: v0.7.0 free models from OpenRouter
+## 2026-12-25: every language, water design, bar on the PC (part of v0.8.0)
+
+- **Languages:** any BCP-47 tag instead of three languages. The AI answers and names its steps in the user's language (`action.say`); the English description stays for the rules. Risky words, stop words and spoken sentences cover many languages (`orchestration/words.py`, `apps/mobile/src/i18n/spoken.ts`).
+- **Instant commands** (`orchestration/instant.py`): opening apps, volume, scrolling and the like without an AI call. Phrases from Opensky, idea from Freefall; see `THIRD_PARTY_NOTICES.md`.
+- **App design:** deep-water colours, line icons, `expo-glass-effect` (`src/ui/Glass.tsx`), and a glass ball with 3D water as the talk button (`src/ui/Water.tsx`).
+- **Water bar on the PC** (`island.py` decides, `water.py` moves and draws the water, `island_window.py` shows it): a clear layered window drawn with Pillow. The words are drawn by Windows (GDI), so every script has a font. About 3 % of one core at rest on the owner's PC, about 15 % while working. Starting JARVIS a second time opens the window through a named event.
+- **Not checked:** Liquid Glass on a real iPhone, an Android build with the new native modules, voice in other languages with real recordings, the bar on two screens with different scaling. The translations of the short sentences were not read by native speakers.
+
+## 2026-12-25: browser app for any device (part of v0.8.0)
+
+- **What:** the Expo app also builds for browsers (`npm run build:web`). The agent serves it (`api/webapp.py`) at its Tailscale address, so iPhones, tablets, Macs, Linux and other PCs need only Tailscale. The PC being controlled is still Windows only.
+- **Sign-in:** pairing link `https://<pc>/pair#c=CODE`; WebSocket credential as a sub-protocol.
+- **Window:** pairing asks which kind of device it is. The step now fits the window; before, *New code* and *Back* were cut off at the default size.
+- **Home:** the result of a typed command is shown (before, only spoken ones were).
+- **Checked** in Chromium with `serve --fake` and real Gemini: pairing, reload, typed command, voice (a recorded sentence as microphone), clicks, right-click, double-click, wheel, touchpad, STOP, unpair.
+- **Not checked:** Safari on a real iPhone or Mac, Firefox, a real microphone, and access through Tailscale.
+
+## 2026-12-25: v0.8.0 routines, own AI, whole pages, MCP
+
+Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits JARVIS's rules (credits in `THIRD_PARTY_NOTICES.md`):
+
+- **Routines** (`orchestration/routines.py`): a finished task is kept under a name and repeated without the AI. Steps find controls by role and name; where the screen differs the AI takes over. Same approvals every time.
+- **An AI on this PC** (`ai/local.py`): Ollama, LM Studio, llama.cpp, Jan. The screen goes only there; an online key is then used for speech only.
+- **Whole pages and small print:** `read_window` (UI Automation text, also what is scrolled out of view) and `look_closer`.
+- **Notes and going in circles:** the AI keeps notes between steps, and the same step without any change on the screen is noticed.
+- **MCP** (`mcp.py`): Claude Code, Cursor and others can give tasks, never approve.
+- **Fixed on the way:** true quotes across line breaks were refused as proof; long text boxes were cut at 160 characters; the command line crashed on non-Latin text when its output went to another program; the list of AIs did not fit the window.
+- **Small models say "saved" without saving.** The answer has a `save_as` field for this; the agent then saves by itself, after approval. Before: 5 of 8 with real Gemini in Bangla, Spanish, Banglish and English. After: 8 of 8.
+- **Checked:** desktop 559 tests, mobile 200; real Gemini on a pretend desktop; whole-page reading on a real Edge window; routines in a real browser; `mcp` as a child process against `serve --fake`.
+- **Not checked:** a real local model, MCP from a real Claude Code or Cursor, OpenRouter with a key, a real phone, and everything listed under the two entries above.
+
+## 2026-12-25: v0.7.0 free models from OpenRouter (never released on its own, part of v0.8.0)
 
 - **AI choice:** the window asks which free AI to use, then shows how to get that key, with buttons for the pages. The key is checked with its service before it is saved. Keys can be changed or removed under *AI keys*.
 - **OpenRouter** (`ai/openrouter.py`): reads the live model list, uses only models whose every price is zero, prefers ones that see the screen, and tries up to four. Text-only models are told they have no picture. Daily limit, privacy setting, negative balance and wrong key each get their own message.

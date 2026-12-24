@@ -1,6 +1,6 @@
-import * as SecureStore from 'expo-secure-store';
+import { deleteItem, getItem, setItem } from './secureStorage';
 
-/** What pairing gives us. The secret never leaves SecureStore except in the Authorization header. */
+/** What pairing gives us. The secret leaves the device's storage only in request headers. */
 export interface DeviceCredential {
   baseUrl: string;
   deviceId: string;
@@ -11,13 +11,8 @@ export interface DeviceCredential {
 
 const KEY = 'jarvis.device_credential.v1';
 
-const OPTS: SecureStore.SecureStoreOptions = {
-  // Keystore-backed on Android; on iOS only readable while unlocked, never synced.
-  keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY,
-};
-
 export async function loadCredential(): Promise<DeviceCredential | null> {
-  const raw = await SecureStore.getItemAsync(KEY, OPTS);
+  const raw = await getItem(KEY);
   if (!raw) return null;
   try {
     const v = JSON.parse(raw) as Partial<DeviceCredential>;
@@ -41,11 +36,11 @@ export async function loadCredential(): Promise<DeviceCredential | null> {
 }
 
 export async function saveCredential(c: DeviceCredential): Promise<void> {
-  await SecureStore.setItemAsync(KEY, JSON.stringify(c), OPTS);
+  await setItem(KEY, JSON.stringify(c));
 }
 
 export async function clearCredential(): Promise<void> {
-  await SecureStore.deleteItemAsync(KEY, OPTS);
+  await deleteItem(KEY);
 }
 
 /** `Bearer <device_id>.<secret>` */

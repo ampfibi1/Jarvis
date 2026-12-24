@@ -46,13 +46,23 @@ def build_adapter(use_fake: bool, abort: threading.Event, apps: Any) -> Any:
 
 
 def build_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
+    """The AI to use: the user's own if there is one, else the online ones."""
+    online = online_provider(settings, keys)
+    if settings.local_ai is None:
+        return online
+    from jarvis_desktop.ai.local import LocalProvider, OwnAiFirst
+
+    return OwnAiFirst(LocalProvider(*settings.local_ai), online)
+
+
+def online_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
     """The AI for these keys (service -> key). With several, each backs up the others."""
     from jarvis_desktop.security.secrets import GEMINI, OPENROUTER
 
     providers: list[Any] = []
     for key in keys.values():
         REDACTOR.add_secret(key)
-    if keys.get(GEMINI):  # first: the best at voice and Bangla
+    if keys.get(GEMINI):  # first: the best at voice and at most languages
         from jarvis_desktop.ai.gemini import GeminiProvider
 
         providers.append(
@@ -92,6 +102,7 @@ class Runtime:
         from jarvis_desktop.storage.audit import AuditLog
         from jarvis_desktop.storage.database import Database
         from jarvis_desktop.storage.memory import MemoryStore
+        from jarvis_desktop.storage.routines import RoutineStore
         from jarvis_desktop.tools.registry import ToolContext
 
         self.settings = settings
@@ -116,6 +127,7 @@ class Runtime:
         self.provider = build_provider(settings, get_api_keys())
         self.db = Database(settings.db_path)
         ctx.memory = MemoryStore(self.db)
+        ctx.routines = RoutineStore(self.db)
         threading.Thread(target=self._find_apps, name="jarvis-apps", daemon=True).start()
         token = generate_token()
         REDACTOR.add_secret(token)
@@ -177,7 +189,7 @@ class Runtime:
                     }
                 },
             )
-            if s.planner_send_screenshot:
+            if s.planner_send_screenshot and s.local_ai is None:
                 log.warning(
                     "AI tasks send screenshots of your screen to the AI services you added a "
                     "key for. On free tiers they may use this content to improve their products."

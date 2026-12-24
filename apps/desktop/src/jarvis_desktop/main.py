@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import io
 import json
 import logging
 import sys
@@ -69,6 +70,13 @@ def main(argv: list[str] | None = None) -> int:
     p_ans.add_argument("text")
     p_cancel = sub.add_parser("cancel", help="cancel a task")
     p_cancel.add_argument("task_id")
+    p_rout = sub.add_parser("routines", help="list, run or delete saved routines")
+    p_rout.add_argument("action", nargs="?", choices=["list", "run", "delete"], default="list")
+    p_rout.add_argument("routine_id", nargs="?", type=int)
+    p_save = sub.add_parser("save-routine", help="keep a finished task under a name")
+    p_save.add_argument("task_id")
+    p_save.add_argument("name")
+    sub.add_parser("mcp", help="offer JARVIS as a tool to Claude Code, Cursor, Codex, ... (stdio)")
     sub.add_parser("set-api-key", help="store a Gemini or OpenRouter key in Credential Manager")
     sub.add_parser(
         "check-ai", aliases=["check-gemini"], help="verify the AI keys and show the models used"
@@ -79,6 +87,10 @@ def main(argv: list[str] | None = None) -> int:
     p_shot.add_argument("--out", required=True, type=Path)
     p_shot.add_argument("--monitor", type=int, default=0)
     ns = parser.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):
+        # Into a pipe or file Windows would use a code page without most languages.
+        if isinstance(stream, io.TextIOWrapper) and not stream.isatty():
+            stream.reconfigure(encoding="utf-8")
 
     try:
         settings = Settings.from_env()
@@ -92,7 +104,8 @@ def main(argv: list[str] | None = None) -> int:
         from jarvis_desktop.setup_wizard import run_setup
 
         try:
-            if ns.cmd == "setup" or not get_api_keys() or not settings.public_hostnames:
+            has_ai = settings.local_ai is not None or bool(get_api_keys())
+            if ns.cmd == "setup" or not has_ai or not settings.public_hostnames:
                 settings = run_setup(settings, force=ns.cmd == "setup")
         except ConfigError as e:
             print(f"config error: {e}", file=sys.stderr)
@@ -118,6 +131,11 @@ def main(argv: list[str] | None = None) -> int:
         return _check_keyring()
     if ns.cmd == "doctor":
         return _doctor()
+
+    if ns.cmd == "mcp":
+        from jarvis_desktop.mcp import main as serve_mcp
+
+        return serve_mcp(settings)
 
     from jarvis_desktop.client import AgentClient
 
@@ -167,6 +185,15 @@ def main(argv: list[str] | None = None) -> int:
                 return 2
             return _print(*client.request("POST", f"/v1/memories/{ns.memory_id}/forget"))
         return _print(*client.request("GET", "/v1/memories"))
+    if ns.cmd == "routines":
+        if ns.action == "list":
+            return _print(*client.request("GET", "/v1/routines"))
+        if ns.routine_id is None:
+            print(f"usage: jarvis-desktop routines {ns.action} <number>", file=sys.stderr)
+            return 2
+        return _print(*client.command(f"routine.{ns.action}", {"routine_id": ns.routine_id}))
+    if ns.cmd == "save-routine":
+        return _print(*client.command("routine.save", {"task_id": ns.task_id, "name": ns.name}))
     if ns.cmd == "approvals":
         return _print(*client.request("GET", "/v1/approvals"))
     if ns.cmd in ("approve", "reject"):
@@ -251,6 +278,7 @@ def _doctor() -> int:
         "Buttons by name": controls,
         "Start menu apps": lambda: f"{len(build_catalog(adapter.installed_apps()))} apps",
         "Built-in apps": lambda: ", ".join(AppResolver(load_apps(None)).installed_ids()),
+        "Own AI": lambda: (Settings.from_env().local_ai or ("", "not set"))[1],
         "AI key": lambda: ", ".join(map(service_name, get_api_keys())) or "not set",
     }
     failed = 0

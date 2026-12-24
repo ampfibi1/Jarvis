@@ -12,12 +12,15 @@ from __future__ import annotations
 import asyncio
 import base64
 import contextlib
+import hashlib
 import json
 import logging
 import re
+import time
 import uuid
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections import Counter
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlsplit
@@ -29,11 +32,21 @@ from jarvis_desktop.ai.prompts import build_step_prompt
 from jarvis_desktop.ai.provider import AgentProvider, ProviderError
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor
+from jarvis_desktop.orchestration.instant import BROWSER_PROCESSES, Instant, done_word, match
+from jarvis_desktop.orchestration.routines import (
+    ASK_AI,
+    in_window,
+    named_in,
+    ready_args,
+    record,
+)
+from jarvis_desktop.orchestration.words import REMEMBER_RE, RISKY_CLICK_RE, SAVE_AS_RE
 from jarvis_desktop.protocol.envelopes import ErrorCode
 from jarvis_desktop.security.policy import Verdict, decide
 from jarvis_desktop.storage.audit import redact_args, truncate_title
 from jarvis_desktop.storage.database import Database
-from jarvis_desktop.tools.desktop import UiElement
+from jarvis_desktop.storage.routines import MAX_NAME, RoutineError, RoutineStore
+from jarvis_desktop.tools.desktop import UiElement, WindowInfo
 from jarvis_desktop.tools.registry import TOOLS, ToolError, seen_element
 
 log = logging.getLogger(__name__)
@@ -41,29 +54,18 @@ log = logging.getLogger(__name__)
 TERMINAL = frozenset({"completed", "failed", "cancelled"})
 WAITING = frozenset({"paused", "needs_user_input", "connection_lost"})
 
-# Words in an AI click's own description that suggest an irreversible or
-# outward-facing effect (English, Bangla, Banglish). The model could omit them,
-# so set JARVIS_AI_CLICK_APPROVAL=always for maximum safety.
-RISKY_CLICK_RE = re.compile(
-    r"\b(send|submit|post|publish|reply|tweet|share|pay|payment|buy|purchase|order|checkout|"
-    r"delete|remove|erase|discard|confirm|transfer|install|uninstall|accept|agree|sign|"
-    r"pathao|pathai|muche|kino|kinbo)\b"
-    r"|পাঠা|জমা|মুছ|ডিলিট|কিন|কেন|পেমেন্ট|শেয়ার|নিশ্চিত",
-    re.IGNORECASE,
-)
-
-# A request to save a fact (English, Bangla, Banglish), not "do you remember ...?".
-REMEMBER_RE = re.compile(
-    r"^\W*(please\s+)?(remember|memori[sz]e|keep in mind|don'?t forget|mone rakho|mone rekho)\b"
-    r"(\s+that\b|\s+je\b)?|মনে রাখ\S*|মনে রেখ\S*",
-    re.IGNORECASE,
-)
-
 # Earlier requests shown to the model so follow-ups make sense.
 RECENT_REQUESTS = 3
 RECENT_MINUTES = 30
 # How often "done" may fail the proof check before JARVIS admits it is not sure.
 MAX_UNPROVEN = 3
+# The same step on the same screen: from the second time the model is told that it
+# changes nothing, and at this many JARVIS stops. (Idea: browser-use's loop detection.)
+MAX_SAME_STEP = 4
+# A text the model has read is shortened in later prompts; its notes keep what matters.
+OLD_TEXT = 400
+ROUTINE_WAIT_S = 8.0
+ROUTINES_SHOWN = 20
 
 Publish = Callable[[str, dict[str, Any], str | None], None]
 
@@ -108,6 +110,9 @@ class Task:
     question: str | None = None
     answers: list[str] = field(default_factory=list)
     history: list[dict[str, Any]] = field(default_factory=list)
+    notes: str = ""  # what the model wrote down for its own later steps
+    recording: list[dict[str, Any]] = field(default_factory=list)
+    routine: dict[str, Any] | None = None  # the saved steps this task repeats
     # control flags
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     cancel_requested: bool = False
@@ -126,7 +131,13 @@ class Task:
             "message": self.message,
             "question": self.question,
             "origin_device": self.origin_name,
+            "can_save": self.can_save,
         }
+
+    @property
+    def can_save(self) -> bool:
+        """Finished well, with steps that can be repeated as a routine."""
+        return self.state == "completed" and any(s["tool"] != ASK_AI for s in self.recording)
 
 
 class TaskManager:
@@ -144,6 +155,7 @@ class TaskManager:
         url_allowlist: tuple[str, ...] = (),
         settle_s: float = 0.4,
         verify_done: bool = True,
+        routine_wait_s: float = ROUTINE_WAIT_S,
     ) -> None:
         self.executor = executor
         self.approvals = approvals
@@ -154,6 +166,8 @@ class TaskManager:
         self._approved_apps: set[str] = set()  # Start-menu apps allowed since start-up
         self.max_steps = max_steps
         self.send_screenshot = send_screenshot
+        executor.ctx.may_read_screen = send_screenshot
+        self.routine_wait_s = routine_wait_s
         self.click_approval = click_approval
         self.url_allowlist = frozenset(h.lower() for h in url_allowlist)
         self.settle_s = settle_s
@@ -207,7 +221,43 @@ class TaskManager:
         return task
 
     def history(self, limit: int = 20) -> list[dict[str, Any]]:
-        return self.db.recent_tasks(limit)
+        # The steps to repeat are kept in memory only, until someone saves them.
+        return [
+            {**t, "can_save": (live := self.tasks.get(t["task_id"])) is not None and live.can_save}
+            for t in self.db.recent_tasks(limit)
+        ]
+
+    # --- routines ---------------------------------------------------------------
+    @property
+    def routines(self) -> RoutineStore:
+        store = self.executor.ctx.routines
+        if store is None:
+            store = self.executor.ctx.routines = RoutineStore(self.db)
+        return store
+
+    def save_routine(self, task_id: str, name: str) -> int:
+        task = self.get(task_id)
+        if not task.can_save:
+            raise ToolError(ErrorCode.INVALID_ARGS, "this task cannot be saved as a routine")
+        try:
+            return self.routines.save(name, task.instruction, task.recording)
+        except RoutineError as e:
+            raise ToolError(ErrorCode.INVALID_ARGS, str(e)) from None
+
+    async def run_routine(
+        self, routine_id: int, origin_device: str | None, origin_name: str
+    ) -> Task:
+        routine = self.routines.get(routine_id)
+        if routine is None:
+            raise ToolError(ErrorCode.INVALID_ARGS, "there is no routine with this number")
+        return await self.submit(
+            routine["request"], "text", None, origin_device, origin_name, routine
+        )
+
+    def _routine_named(self, instruction: str) -> dict[str, Any] | None:
+        store = self.routines
+        name = named_in(instruction, [r["name"] for r in store.all()])
+        return store.find(name) if name else None
 
     # --- commands ---------------------------------------------------------------
     async def submit(
@@ -217,23 +267,28 @@ class TaskManager:
         language: str | None,
         origin_device: str | None,
         origin_name: str,
+        routine: dict[str, Any] | None = None,
     ) -> Task:
         if self.active is not None and self.active.state not in TERMINAL:
             raise ToolError(ErrorCode.BUSY, "another task is in progress; cancel it first")
         if self.executor.kill.tripped:
             raise ToolError(ErrorCode.AGENT_STOPPED, "emergency stop is active; resume first")
-        if self._provider_factory() is None:
+        routine = routine or self._routine_named(instruction)
+        instant = None if routine else await asyncio.to_thread(self._instant, instruction)
+        if routine is None and instant is None and self._provider_factory() is None:
             raise ToolError(
                 ErrorCode.PLANNER_UNAVAILABLE,
                 "no AI key is set up; add one in the JARVIS window",
             )
         task = Task(
             task_id=str(uuid.uuid4()),
-            instruction=instruction.strip(),
+            # The words it was made from: the model needs them if it has to take over.
+            instruction=routine["request"] if routine else instruction.strip(),
             source=source,
             language=language,
             origin_device=origin_device,
             origin_name=origin_name,
+            routine=routine,
         )
         self.tasks[task.task_id] = task
         self.active = task
@@ -246,7 +301,7 @@ class TaskManager:
         )
         self.db.save_task(task.to_dict())
         self._publish("task_created", {"task": task.to_dict()}, task.task_id)
-        self._runner = asyncio.create_task(self._run(task))
+        self._runner = asyncio.create_task(self._run(task, instant))
         return task
 
     def cancel(self, task_id: str, reason: str = "Cancelled by user.") -> Task:
@@ -340,9 +395,105 @@ class TaskManager:
             if not task.cancel_requested and task.pause_requested is None:
                 self._update(task, "executing", "Resumed.")
 
-    async def _run(self, task: Task) -> None:
+    def _instant(self, instruction: str) -> Instant | None:
+        """The fixed phrase this request is, if it needs no AI."""
+        ctx = self.executor.ctx
+        installed = ctx.apps.installed_ids()
+        browsers = [a for a in installed if ctx.apps.entry(a).accepts_url]
+        found = match(instruction, {*installed, *ctx.catalog}, browsers)
+        if found is None or found.tool == "open_application":
+            return found
+        window = ctx.adapter.active_window()
+        if window is None or (found.browser_only and window.process_name not in BROWSER_PROCESSES):
+            return None
+        if found.tool == "mouse_scroll":
+            r = window.rect
+            middle = {"x": (r.left + r.right) // 2, "y": (r.top + r.bottom) // 2}
+            return replace(found, args={**found.args, **middle})
+        return found
+
+    async def _run_instant(self, task: Task, found: Instant) -> bool:
+        """True when the task is finished; False leaves it to the model."""
+        await self._checkpoint(task)
+        step = Step(str(uuid.uuid4()), 0, found.description, found.tool, {})
+        ok, code = await self._execute_step(task, step, found.tool, found.args, actor="instant")
+        if code in ("APPROVAL_REJECTED", "APPROVAL_EXPIRED"):
+            task.message = "You did not approve it, so I stopped."
+            raise TaskCancelledError
+        if ok and step.state == "succeeded":
+            self._update(task, "completed", done_word(found.language))
+            return True
+        if self._provider_factory() is None:
+            self._update(task, "failed", f"I could not do this (error: {code or step.error_code}).")
+            return True
+        return False
+
+    async def _run_routine(self, task: Task, routine: dict[str, Any]) -> bool:
+        """Repeat saved steps without the model, by the same rules and approvals.
+
+        True when the task is finished; False when the model has to go on from here.
+        """
+        self._update(task, "executing", f"Running “{routine['name']}”…")
+        for n, saved in enumerate(routine["steps"]):
+            if not await self._repeat_step(task, n, saved):
+                if self._provider_factory() is None:
+                    self._update(
+                        task,
+                        "failed",
+                        f"I stopped at “{saved.get('say') or saved['description']}”: the screen "
+                        "is not as it was, and there is no AI key to work out the rest.",
+                    )
+                    return True
+                task.history.append(
+                    {
+                        "note": "A saved routine did the steps above. It could not do this one: "
+                        f"{saved['description']}. Look at the screen and finish the TASK."
+                    }
+                )
+                return False
+            await asyncio.sleep(self.settle_s)
+        self._update(task, "completed", f"Done: {routine['name']}.")
+        return True
+
+    async def _repeat_step(self, task: Task, index: int, saved: dict[str, Any]) -> bool:
+        if saved["tool"] == ASK_AI:
+            return False
+        # Twice: an approval is void if the screen changed while the user looked at it.
+        for _ in range(2):
+            deadline = time.monotonic() + self.routine_wait_s
+            args = None
+            while args is None:
+                await self._checkpoint(task)
+                args = await asyncio.to_thread(ready_args, self.executor.ctx, saved)
+                if args is None:
+                    if time.monotonic() >= deadline:
+                        return False
+                    await asyncio.sleep(0.25)
+            text = saved.get("say") or saved["description"]
+            step = Step(str(uuid.uuid4()), index, text, saved["tool"], {})
+            ok, code = await self._execute_step(
+                task, step, saved["tool"], args, saved["description"], actor="routine"
+            )
+            self._stop_if_refused(task, code)
+            if not ok or step.state == "succeeded":
+                return ok
+        return False
+
+    @staticmethod
+    def _stop_if_refused(task: Task, code: str | None) -> None:
+        if code == "APPROVAL_REJECTED":
+            task.message = "You rejected the step, so I stopped."
+            raise TaskCancelledError
+        if code == "APPROVAL_EXPIRED":
+            task.message = "Nobody approved the step in time, so I stopped."
+            raise TaskCancelledError
+
+    async def _run(self, task: Task, instant: Instant | None = None) -> None:
         try:
-            await self._loop(task)
+            if task.routine is not None and await self._run_routine(task, task.routine):
+                return
+            if instant is None or not await self._run_instant(task, instant):
+                await self._loop(task)
         except TaskCancelledError:
             self._update(task, "cancelled", task.message or "Cancelled.")
         except Exception:
@@ -363,12 +514,13 @@ class TaskManager:
         last_failed: tuple[str, str] | None = None
         claim: str | None = None  # "done" said once, still to be proven
         unproven = 0
+        same: Counter[int] = Counter()
         self._update(task, "planning", "Looking at the screen…")
         for index in range(self.max_steps):
             await self._checkpoint(task)
             self._update(task, "planning")
             try:
-                observation, screenshot = await self._observe()
+                observation, screenshot, closeup = await self._observe()
             except Exception:
                 # Windows refuses screen capture on the lock screen and UAC prompts.
                 log.exception("could not observe the screen")
@@ -380,22 +532,28 @@ class TaskManager:
                 return
             prompt = build_step_prompt(
                 task.instruction,
-                [_tool_card(name) for name in TOOLS],
+                [_tool_card(name) for name in TOOLS if self._offered(name)],
                 observation,
                 task.history,
                 task.answers,
                 memories=self._memories(),
                 recent=self._recent_requests(task),
                 claim=claim,
+                notes=task.notes,
+                savable=self.executor.ctx.finished[0] if self.executor.ctx.finished else None,
+                routines=self._known_routines(),
             )
             try:
-                decision = await self._cancellable(task, provider.decide(prompt, screenshot))
+                decision = await self._cancellable(
+                    task, provider.decide(prompt, screenshot, closeup)
+                )
             except ProviderError as e:
                 self._update(task, "failed", f"Planner error: {e}")
                 return
             await self._checkpoint(task)
             if decision.summary:
                 task.message = decision.summary
+            task.notes = decision.notes or task.notes
 
             if decision.status == "done" and (fact := self._unsaved_fact(task)):
                 # The model said "I'll remember that" without saving anything.
@@ -406,6 +564,17 @@ class TaskManager:
                         tool="remember",
                         args_json=json.dumps({"fact": fact}),
                         description=f"Remember: {fact}",
+                    ),
+                )
+            if decision.status == "done" and (
+                name := self._unsaved_routine(task, decision.save_as)
+            ):
+                decision = AgentDecision(
+                    status="continue",
+                    action=ProposedAction(
+                        tool="save_routine",
+                        args_json=json.dumps({"name": name}),
+                        description=f"Save the last request as the routine {name}",
                     ),
                 )
             if decision.status == "done" and claim is None and self.verify_done:
@@ -420,6 +589,9 @@ class TaskManager:
                 if problem is not None:
                     unproven += 1
                     claim = None
+                    if self.executor.ctx.finished and not task.steps:
+                        problem += "; if the TASK is to save the last request, nothing is saved "
+                        problem += "until you call save_routine: do it now"
                     task.history.append({"error": "NOT_PROVEN", "detail": problem})
                     continue
             if decision.status == "done":
@@ -428,6 +600,8 @@ class TaskManager:
                     self._update(task, "failed", note)
                     return
                 self._update(task, "completed", decision.summary or "Done.")
+                if task.can_save:
+                    self.executor.ctx.finished = (task.instruction, task.recording)
                 return
             if decision.status == "cannot_do":
                 self._update(task, "failed", decision.summary or "I could not do this.")
@@ -442,23 +616,36 @@ class TaskManager:
             step = Step(
                 step_id=str(uuid.uuid4()),
                 index=index,
-                description=action.description,
+                description=action.say or action.description,
                 tool=action.tool,
                 args_preview={},
             )
-            ok, code = await self._execute_step(task, step, action.tool, action.args)
+            window = await asyncio.to_thread(self.executor.ctx.adapter.active_window)
+            ok, code = await self._execute_step(
+                task, step, action.tool, action.args, action.description
+            )
             if ok:
                 consecutive_failures = 0
                 last_failed = None
+                if step.state == "succeeded":
+                    unproven = 0  # something new happened, so there is something new to prove
+                    self._record(task, action, window)
+                    place = hash((action.tool, action.args_json, _look(observation, screenshot)))
+                    same[place] += 1
+                    if same[place] >= MAX_SAME_STEP:
+                        self._update(
+                            task, "failed", "Stopped: I kept doing the same and nothing changed."
+                        )
+                        return
+                    if same[place] > 1:
+                        task.history[-1]["warning"] = (
+                            "you already did exactly this on exactly this screen and it changed "
+                            "nothing; try something else"
+                        )
             else:
                 consecutive_failures += 1
                 signature = (action.tool, action.args_json)
-                if code in ("APPROVAL_REJECTED",):
-                    task.message = "You rejected the step, so I stopped."
-                    raise TaskCancelledError
-                if code == "APPROVAL_EXPIRED":
-                    task.message = "Nobody approved the step in time, so I stopped."
-                    raise TaskCancelledError
+                self._stop_if_refused(task, code)
                 if consecutive_failures >= 3 or signature == last_failed:
                     self._update(
                         task, "failed", f"Stopped after repeated failures (last error: {code})."
@@ -494,7 +681,13 @@ class TaskManager:
         return work.result()
 
     async def _execute_step(
-        self, task: Task, step: Step, tool: str, raw_args: dict[str, Any]
+        self,
+        task: Task,
+        step: Step,
+        tool: str,
+        raw_args: dict[str, Any],
+        english: str = "",
+        actor: str = "gemini",
     ) -> tuple[bool, str | None]:
         task.steps.append(step)
         spec = TOOLS.get(tool)
@@ -512,7 +705,7 @@ class TaskManager:
             return self._fail_step(task, step, "POLICY_DENIED", decision.reason)
         needs_approval = decision.verdict is Verdict.REQUIRE_APPROVAL
         reason = decision.reason
-        extra = self._ai_extra_approval(tool, clean, step.description)
+        extra = self._ai_extra_approval(tool, clean, f"{english} {step.description}")
         if extra is not None:
             needs_approval, reason = True, extra
 
@@ -566,7 +759,7 @@ class TaskManager:
                 clean,
                 origin="ai",
                 approved_by=approved_by,
-                actor="gemini",
+                actor=actor,
                 task_id=task.task_id,
             )
         except ToolError as e:
@@ -580,10 +773,37 @@ class TaskManager:
         step.state = "succeeded"
         step.finished_at = _now()
         self._step_event(task, step)
-        task.history.append(
-            {"step": step.description, "tool": tool, "result": _summarize_result(result)}
-        )
+        for earlier in task.history:
+            text = (earlier.get("result") or {}).get("text") if tool == "read_window" else None
+            if isinstance(text, str) and len(text) > OLD_TEXT:
+                earlier["result"]["text"] = text[:OLD_TEXT] + "… (shortened)"
+        summary = result if tool == "read_window" else _summarize_result(result)
+        task.history.append({"step": step.description, "tool": tool, "result": summary})
         return True, None
+
+    def _record(self, task: Task, action: ProposedAction, window: WindowInfo | None) -> None:
+        """Keep a step that worked, in case the user wants this task as a routine."""
+        if task.routine is not None:
+            return
+        args = (
+            TOOLS[action.tool].args_model.model_validate(action.args).model_dump(exclude_none=True)
+        )
+        kept = record(self.executor.ctx, action.tool, args, action.description, action.say)
+        if kept is not None:
+            tied = TOOLS[action.tool].is_input
+            task.recording.append(in_window(kept, window) if tied else kept)
+
+    def _offered(self, tool: str) -> bool:
+        """Whether the model gets to see this tool now."""
+        if tool in ("read_window", "look_closer"):
+            return self.send_screenshot
+        return tool != "save_routine" or self.executor.ctx.finished is not None
+
+    def _known_routines(self) -> list[dict[str, Any]]:
+        return [
+            {"name": r["name"], "request": r["request"], "steps": r["steps"]}
+            for r in self.routines.public()[:ROUTINES_SHOWN]
+        ]
 
     def _ai_extra_approval(self, tool: str, args: dict[str, Any], description: str) -> str | None:
         """Approval rules that apply only to AI-proposed actions. They depend on
@@ -613,6 +833,10 @@ class TaskManager:
                 return f"clicking {names} may send, submit, buy or delete something"
         if tool == "remember":
             return "JARVIS will keep this fact on the PC and use it in later tasks"
+        if tool == "save_routine" and self.executor.ctx.finished is not None:
+            request, steps = self.executor.ctx.finished
+            listed = "; ".join(s.get("say") or s["description"] for s in steps)
+            return f'"{args["name"]}" will repeat "{request[:80]}": {listed}'[:600]
         if tool == "forget":
             facts = {m["memory_id"]: m["fact"] for m in self._memories()}
             return f'JARVIS will forget: "{facts.get(args["memory_id"], "(unknown)")}"'
@@ -684,6 +908,15 @@ class TaskManager:
         fact = REMEMBER_RE.sub("", task.instruction, count=1).strip(" ,:.-।")
         return fact[:300] if len(fact) >= 3 else None
 
+    def _unsaved_routine(self, task: Task, save_as: str) -> str | None:
+        """The name to save the last request under, if the model only said it did.
+        Saving still needs the user's OK, so a wrong guess saves nothing."""
+        if self.executor.ctx.finished is None or task.steps:
+            return None
+        match = SAVE_AS_RE.fullmatch(" ".join(task.instruction.split()))
+        name = " ".join((match[1] if match else save_as).split()).strip(" .!?\"'“”")
+        return name if 2 <= len(name) <= MAX_NAME else None
+
     def _memories(self) -> list[dict[str, Any]]:
         store = self.executor.ctx.memory
         return [{"memory_id": m["id"], "fact": m["fact"]} for m in store.all()] if store else []
@@ -708,11 +941,11 @@ class TaskManager:
                 break
         return out[::-1]
 
-    async def _observe(self) -> tuple[dict[str, Any], bytes | None]:
+    async def _observe(self) -> tuple[dict[str, Any], bytes | None, bytes | None]:
         ctx = self.executor.ctx
         adapter = ctx.adapter
 
-        def collect() -> tuple[dict[str, Any], bytes | None]:
+        def collect() -> tuple[dict[str, Any], bytes | None, bytes | None]:
             installed = ctx.apps.installed_ids()
             active = adapter.active_window()
             windows = adapter.list_windows()[:25]
@@ -739,6 +972,8 @@ class TaskManager:
                 "other_installed_apps": sorted(set(ctx.catalog) - set(installed)),
             }
             shot: bytes | None = None
+            close: bytes | None = None
+            wanted, ctx.closeup = ctx.closeup, None
             if self.send_screenshot:
                 s = adapter.capture(0, 1280, "jpeg")
                 shot = s.data
@@ -753,14 +988,26 @@ class TaskManager:
                     "origin_y": s.origin_y,
                     "scale": s.scale,
                 }
+                if wanted is not None:
+                    # Taken now, so that it never shows an older screen than the rest.
+                    c = adapter.capture_region(
+                        wanted.left, wanted.top, wanted.width, wanted.height, enlarge=2
+                    )
+                    close = c.data
+                    obs["closeup"] = {
+                        "picture": "the second one",
+                        "origin_x": c.origin_x,
+                        "origin_y": c.origin_y,
+                        "scale": c.scale,
+                    }
             else:
                 ctx.seen = None
                 obs["screenshot"] = "not provided (disabled in settings)"
-            return obs, shot
+            return obs, shot, close
 
-        obs, shot = await asyncio.to_thread(collect)
+        obs, shot, close = await asyncio.to_thread(collect)
         self.executor.audit.write("observation", screenshot=shot is not None)
-        return obs, shot
+        return obs, shot, close
 
 
 def _tool_card(name: str) -> dict[str, Any]:
@@ -774,8 +1021,28 @@ def _tool_card(name: str) -> dict[str, Any]:
     }
 
 
+def _look(observation: dict[str, Any], screenshot: bytes | None) -> str:
+    """What the screen looked like, to notice that a step changed nothing."""
+    parts = [observation.get(k) for k in ("active_window", "open_windows", "ui_elements")]
+    picture = hashlib.sha256(screenshot or b"").hexdigest()
+    return json.dumps([parts, picture], ensure_ascii=False)
+
+
 def _words(text: str) -> str:
     return " " + " ".join(re.sub(r"[\W_]+", " ", text).casefold().split()) + " "
+
+
+def _strings(value: Any) -> Iterator[str]:
+    """Every text inside, as it is: JSON would turn a line break into the letter n."""
+    if isinstance(value, dict):
+        for key, inner in value.items():
+            yield str(key)
+            yield from _strings(inner)
+    elif isinstance(value, list | tuple):
+        for inner in value:
+            yield from _strings(inner)
+    elif value is not None:
+        yield str(value)
 
 
 def _proof_problem(evidence: str, observation: dict[str, Any], task: Task) -> str | None:
@@ -785,7 +1052,7 @@ def _proof_problem(evidence: str, observation: dict[str, Any], task: Task) -> st
     model: the quoted text must really be on the screen or in a step's result.
     """
     done = [s.tool for s in task.steps if s.state == "succeeded"]
-    if done and done[-1] in ("remember", "forget"):
+    if done and done[-1] in ("remember", "forget", "save_routine"):
         return None  # saved by the agent itself; nothing on the screen shows it
     acted = bool(done)
     quote = _words(evidence)
@@ -799,7 +1066,7 @@ def _proof_problem(evidence: str, observation: dict[str, Any], task: Task) -> st
     # The numbers in front of ui_elements are ours, not text on the screen.
     lines = [re.sub(r"^\d+ ", "", line) for line in observation.get("ui_elements", [])]
     results = [h.get("result") for h in task.history]
-    seen = _words(json.dumps([{**observation, "ui_elements": lines}, results], ensure_ascii=False))
+    seen = _words(" ".join(_strings([{**observation, "ui_elements": lines}, results])))
     if quote in seen:
         return None
     # Several lines may be quoted at once; then every one of them must be there.

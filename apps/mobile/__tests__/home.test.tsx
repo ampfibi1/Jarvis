@@ -7,12 +7,14 @@ import { approval, ev, task } from './helpers/fixtures';
 
 const mockAnswer = jest.fn((_id: string, _text: string) => Promise.resolve());
 const mockSubmit = jest.fn(() => Promise.resolve());
+const mockSave = jest.fn((_id: string, _name: string) => Promise.resolve());
+const mockRun = jest.fn((_id: number) => Promise.resolve());
 const mockTask = jest.fn((_type: string, _id: string) => Promise.resolve());
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('../src/features/screen/useLiveScreen', () => ({ useLiveScreen: () => undefined }));
 jest.mock('../src/features/voice/useConversation', () => ({
-  useConversation: () => ({ phase: 'off', heard: null, reply: null, error: null, active: false }),
+  useConversation: () => ({ phase: 'off', heard: null, reply: null, error: null, active: false, level: undefined }),
 }));
 jest.mock('../src/services/session', () => ({
   answerTask: (id: string, t: string) => mockAnswer(id, t),
@@ -24,6 +26,8 @@ jest.mock('../src/services/session', () => ({
   describeError: (e: Error) => e.message,
   emergencyStop: jest.fn(),
   send: jest.fn(),
+  saveRoutine: (id: string, name: string) => mockSave(id, name),
+  runRoutine: (id: number) => mockRun(id),
 }));
 
 let root: ReturnType<typeof createRoot>;
@@ -74,4 +78,32 @@ it('offers Resume and Cancel for a paused task', async () => {
 it('shows an approval that was waiting before the phone connected', async () => {
   await show({ state: 'awaiting_approval' }, [approval()]);
   expect(screen()).toContain('Type the message into ChatGPT');
+});
+
+const MORNING = { routine_id: 7, name: 'Morning start', request: 'open mail', steps: ['Open mail'] };
+
+it('saves a finished task as a routine', async () => {
+  await show({ state: 'completed', message: 'Mail is open.', can_save: true });
+  await press('Save as routine');
+  const input = all((i) => typeof i.props.onChangeText === 'function')[0]!;
+  await act(async () => input.props.onChangeText(' Morning start '));
+  await press('Save');
+  expect(mockSave).toHaveBeenCalledWith(task().task_id, 'Morning start');
+  expect(screen()).toContain('Saved.');
+});
+
+it('does not offer it for a task that cannot be repeated', async () => {
+  await show({ state: 'completed', message: 'It is ten.', can_save: false });
+  expect(screen()).not.toContain('Save as routine');
+});
+
+it('runs a saved routine with one tap, but not while a task is running', async () => {
+  store.dispatch({ kind: 'routines_loaded', routines: [MORNING] });
+  await show({ state: 'completed' });
+  await press('Morning start');
+  expect(mockRun).toHaveBeenCalledWith(7);
+  await act(async () =>
+    store.dispatch({ kind: 'event', event: ev('task_updated', { task: task({ state: 'executing' }) }) }),
+  );
+  expect(screen()).not.toContain('Morning start');
 });

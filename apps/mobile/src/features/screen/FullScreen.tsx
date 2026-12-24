@@ -1,7 +1,9 @@
 import { useState } from 'react';
-import { Image, Modal, Pressable, StatusBar, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Dimensions, Image, Modal, Pressable, StatusBar, Text, View, type LayoutChangeEvent } from 'react-native';
 
 import type { ScreenshotPayload } from '../../protocol/types';
+import { Glass } from '../../ui/Glass';
+import { Icon, type IconName } from '../../ui/Icon';
 import { colors } from '../../ui/theme';
 import { screenToView } from './coords';
 import { Touchpad, type TouchpadHandlers } from './Touchpad';
@@ -11,23 +13,31 @@ export function unrotate(dx: number, dy: number, rotated: boolean): { dx: number
   return rotated ? { dx: dy, dy: -dx } : { dx, dy };
 }
 
-function Chip({ label, onPress }: { label: string; onPress: () => void }) {
+/** Floats above the picture, so it is glass. */
+function Chip({ label, icon, onPress }: { label: string; icon?: IconName; onPress: () => void }) {
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={onPress}
       hitSlop={6}
-      style={({ pressed }) => ({
-        paddingHorizontal: 14,
-        paddingVertical: 9,
-        borderRadius: 20,
-        backgroundColor: pressed ? colors.accent : 'rgba(15,23,42,0.78)',
-        borderWidth: 1,
-        borderColor: 'rgba(148,163,184,0.35)',
-      })}
+      style={({ pressed }) => ({ opacity: pressed ? 0.6 : 1 })}
     >
-      <Text style={{ color: colors.text, fontWeight: '700', fontSize: 14 }}>{label}</Text>
+      <Glass
+        interactive
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 6,
+          minHeight: 40,
+          paddingHorizontal: 14,
+          borderRadius: 20,
+          overflow: 'hidden',
+        }}
+      >
+        {icon ? <Icon name={icon} size={16} /> : null}
+        <Text style={{ color: colors.text, fontWeight: '600', fontSize: 14 }}>{label}</Text>
+      </Glass>
     </Pressable>
   );
 }
@@ -53,7 +63,11 @@ export function FullScreen({
   handlers: TouchpadHandlers;
   onClick: (button: 'left' | 'right', count: 1 | 2) => void;
 }) {
-  const [rotated, setRotated] = useState(true);
+  // A phone held upright shows the PC sideways; a wide screen already fits it.
+  const [rotated, setRotated] = useState(() => {
+    const w = Dimensions.get('window');
+    return w.height > w.width;
+  });
   const [area, setArea] = useState({ w: 0, h: 0 });
   const onLayout = (e: LayoutChangeEvent) =>
     setArea({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
@@ -125,8 +139,8 @@ export function FullScreen({
               <Chip label="Right" onPress={() => onClick('right', 1)} />
             </>
           ) : null}
-          <Chip label="⟳ Rotate" onPress={() => setRotated((r) => !r)} />
-          <Chip label="✕ Close" onPress={onClose} />
+          <Chip label="Rotate" icon="rotate" onPress={() => setRotated((r) => !r)} />
+          <Chip label="Close" icon="close" onPress={onClose} />
         </View>
       </View>
     </Modal>

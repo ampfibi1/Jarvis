@@ -6,6 +6,7 @@ import { HttpError, checkReachable, pair } from '../../services/http';
 import { startSession } from '../../services/session';
 import { normalizeBaseUrl } from '../../services/url';
 import { Button, Card, ErrorText, Input, Label, Muted, styles } from '../../ui/components';
+import { colors } from '../../ui/theme';
 import { PAIR_CODE_LEN, cleanPairCode } from './pairCode';
 import { PairTarget } from './pairLink';
 import { setPairingStatus, takePairingNotice } from './pairingState';
@@ -138,8 +139,8 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
             {reach === 'checking'
               ? 'Checking the connection…'
               : reach === 'ok'
-                ? '✓ PC found'
-                : "✗ Can't reach the PC yet"}
+                ? 'PC found'
+                : "Can't reach the PC yet"}
           </Text>
           {reach === 'unreachable' ? (
             <Muted>
@@ -176,13 +177,13 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
         <Muted>Control your PC by voice, from anywhere. Two steps.</Muted>
       </View>
       {notice ? (
-        <Card style={{ borderColor: '#f59e0b' }}>
+        <Card style={{ borderColor: colors.amber }}>
           <Text style={styles.text}>{notice}</Text>
         </Card>
       ) : null}
       <Card>
         <Text style={[styles.text, { fontWeight: '700' }]}>
-          {step === 1 ? 'Step 1 of 2: ' : '✓ Step 1: '}Tailscale on this phone
+          {step === 1 ? 'Step 1 of 2: ' : 'Step 1 done: '}Tailscale on this phone
         </Text>
         <Muted>
           Tailscale is the private, encrypted link between this phone and your PC, so it works on
@@ -198,7 +199,7 @@ export function PairForm({ onPaired, initial }: { onPaired: () => void; initial?
       </Card>
       <Card style={step === 1 ? { opacity: 0.5 } : undefined}>
         <Text style={[styles.text, { fontWeight: '700' }]}>Step 2 of 2: Scan the QR code</Text>
-        <Muted>On the PC, open JARVIS. It shows a QR code in step 3 (or press "Add another phone"). Scan it here.</Muted>
+        <Muted>On the PC, open JARVIS. It shows a QR code in step 3 (or press "Add another device"). Scan it here.</Muted>
         {step === 2 ? (
           <View style={{ marginTop: 12 }}>
             <Button title="Scan QR code" onPress={() => { setError(null); setScanning(true); }} />

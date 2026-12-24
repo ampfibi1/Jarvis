@@ -19,7 +19,14 @@ from jarvis_desktop.protocol.envelopes import ErrorCode
 from jarvis_desktop.security.apps import AppNotAllowedError, AppNotFoundError, AppResolver
 from jarvis_desktop.security.catalog import InstalledApp
 from jarvis_desktop.storage.memory import MemoryFullError, MemoryStore
-from jarvis_desktop.tools.desktop import ActionAbortedError, DesktopAdapter, UiElement, WindowInfo
+from jarvis_desktop.storage.routines import RoutineError, RoutineStore
+from jarvis_desktop.tools.desktop import (
+    ActionAbortedError,
+    DesktopAdapter,
+    Rect,
+    UiElement,
+    WindowInfo,
+)
 from jarvis_desktop.tools.schemas import (
     AppArgs,
     CaptureScreenshotArgs,
@@ -30,12 +37,15 @@ from jarvis_desktop.tools.schemas import (
     KeyboardHotkeyArgs,
     KeyboardPressArgs,
     KeyboardTypeArgs,
+    LookCloserArgs,
     MouseClickArgs,
     MouseScrollArgs,
     NoArgs,
     OpenUrlArgs,
     PointArgs,
+    ReadWindowArgs,
     RememberArgs,
+    SaveRoutineArgs,
     SwitchWindowArgs,
     TypeIntoArgs,
 )
@@ -60,6 +70,13 @@ class ToolContext:
     # Start-menu apps beyond the allowlist, by id (see security/catalog.py).
     catalog: dict[str, InstalledApp] = field(default_factory=dict)
     memory: MemoryStore | None = None
+    routines: RoutineStore | None = None
+    # The last finished task that can become a routine: (request, its steps).
+    finished: tuple[str, list[dict[str, Any]]] | None = None
+    # Text on the screen may be read and enlarged for the model (a setting).
+    may_read_screen: bool = True
+    # The part of the screen the model wants enlarged in its next picture.
+    closeup: Rect | None = None
     # What the model was last shown: (window handle, its controls).
     seen: tuple[int, list[UiElement]] | None = None
 
@@ -377,6 +394,54 @@ def forget(ctx: ToolContext, args: ForgetArgs) -> dict[str, Any]:
     return {"forgotten": args.memory_id}
 
 
+def save_routine(ctx: ToolContext, args: SaveRoutineArgs) -> dict[str, Any]:
+    if ctx.routines is None:
+        raise ToolError(ErrorCode.TOOL_FAILED, "routines are not available")
+    if ctx.finished is None:
+        raise ToolError(ErrorCode.TOOL_FAILED, "there is no finished task to save yet")
+    request, steps = ctx.finished
+    try:
+        ctx.routines.save(args.name, request, steps)
+    except RoutineError as e:
+        raise ToolError(ErrorCode.INVALID_ARGS, str(e)) from None
+    return {"saved_routine": args.name, "steps": len(steps)}
+
+
+READ_CHARS = 6000
+
+
+def _may_read(ctx: ToolContext) -> None:
+    if not ctx.may_read_screen:
+        raise ToolError(ErrorCode.POLICY_DENIED, "reading the screen is turned off in settings")
+
+
+def read_window(ctx: ToolContext, args: ReadWindowArgs) -> dict[str, Any]:
+    """The text of the window in front, also what is scrolled out of sight."""
+    _may_read(ctx)
+    window = ctx.adapter.active_window()
+    if window is None:
+        raise ToolError(ErrorCode.TOOL_FAILED, "there is no window in front")
+    text = ctx.adapter.window_text(window.hwnd, args.start + READ_CHARS + 1)
+    part = text[args.start : args.start + READ_CHARS]
+    if not part:
+        raise ToolError(ErrorCode.TOOL_FAILED, "this window has no (more) readable text")
+    out: dict[str, Any] = {"text": part}
+    if len(text) > args.start + READ_CHARS:
+        out["continues_at"] = args.start + READ_CHARS
+    return out
+
+
+def look_closer(ctx: ToolContext, args: LookCloserArgs) -> dict[str, Any]:
+    """Only notes the place: the picture is taken together with the next look."""
+    _may_read(ctx)
+    vs = ctx.adapter.virtual_screen()
+    left = max(vs.left, min(args.x, vs.right - args.width))
+    top = max(vs.top, min(args.y, vs.bottom - args.height))
+    right, bottom = min(left + args.width, vs.right), min(top + args.height, vs.bottom)
+    ctx.closeup = Rect(left, top, right, bottom)
+    return {"closeup": "attached to the next observation"}
+
+
 def mouse_move(ctx: ToolContext, args: PointArgs) -> dict[str, Any]:
     _check_point(ctx, args.x, args.y)
     ctx.adapter.mouse_move(args.x, args.y)
@@ -494,6 +559,30 @@ TOOLS: dict[str, ToolSpec] = {
             "Delete a saved fact by its number, only when the user asks.",
             ForgetArgs,
             forget,
+            False,
+        ),
+        ToolSpec(
+            "save_routine",
+            "Keep the steps of the request finished just before this one as a routine, only "
+            "when the user asks to save them. Saying its name later repeats them.",
+            SaveRoutineArgs,
+            save_routine,
+            False,
+        ),
+        ToolSpec(
+            "read_window",
+            "Read the text of the window in front, also the part that is scrolled out of "
+            "sight (web page, document, mail). For summaries and questions about it.",
+            ReadWindowArgs,
+            read_window,
+            False,
+        ),
+        ToolSpec(
+            "look_closer",
+            "Get an enlarged picture of one part of the screen with the next observation, "
+            "when something is too small to read or to click safely.",
+            LookCloserArgs,
+            look_closer,
             False,
         ),
         ToolSpec(

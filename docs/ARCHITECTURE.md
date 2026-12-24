@@ -30,12 +30,14 @@ orchestration/
   killswitch.py       latched emergency stop shared with the adapters
   tasks.py            task loop: observe -> ask the AI for ONE action -> validate -> policy
                       -> AI extra approval -> bound approval -> executor -> re-observe
+  routines.py         turns a finished task into steps that can be repeated without the AI
   approvals.py        approvals bound to step_hash, expiring, with server-made crop
 ai/
   gemini.py           google-genai generate_content with response_json_schema; on 429/5xx/timeouts
                       switches to a fallback model, within a time budget
   openrouter.py       the free models on OpenRouter, picked from its live list; never a paid one
   multi.py            several services as one: when one fails, the next is asked
+  local.py            an AI on this PC (Ollama, LM Studio, ...); online ones then only hear speech
   models.py prompts.py  decision schema; fenced untrusted observations
   fake.py             scripted provider for tests
 security/
@@ -52,7 +54,8 @@ tools/
   win32.py            ctypes SendInput / Win32 windows / mss screenshots (Windows only)
   fake.py             in-memory adapter for tests and `serve --fake`
 storage/audit.py      JSONL audit trail with redaction
-storage/database.py   sqlite: paired devices (hashed), task history
+storage/database.py   sqlite: paired devices (hashed), task history, facts, routines
+mcp.py                offers JARVIS to other AI programs (stdio), as a client of the local API
 protocol/             wire models; JSON Schemas generated into packages/protocol/
 ```
 
@@ -82,7 +85,7 @@ One action per model call, not a whole plan up front. Each step: capture window 
 
 ### Voice (Phase 4)
 
-The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an instruction to transcribe in the spoken script (Bengali script for Bangla, Latin for English and Banglish). The user sees and can edit the transcript before sending. Stop words are recognised on the phone in all three languages.
+The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an instruction to transcribe in the spoken script (any language, for example Bengali script for Bangla and Latin for Banglish). The user sees and can edit the transcript before sending. Stop words are recognised on the phone in about 40 languages.
 
 ## 4. Reconciled decisions (where specialist reports disagreed)
 

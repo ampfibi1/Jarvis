@@ -68,6 +68,22 @@ class ForgetArgs(ToolArgs):
     memory_id: Annotated[int, Field(ge=1)]
 
 
+class SaveRoutineArgs(ToolArgs):
+    name: Annotated[str, Field(min_length=2, max_length=60)]
+
+
+class ReadWindowArgs(ToolArgs):
+    start: Annotated[int, Field(ge=0, le=1_000_000)] = 0  # continue a long text here
+
+
+class LookCloserArgs(ToolArgs):
+    # Top left corner and size, in screen coordinates like mouse_click.
+    x: Coord
+    y: Coord
+    width: Annotated[int, Field(ge=40, le=900)]
+    height: Annotated[int, Field(ge=40, le=700)]
+
+
 class OpenUrlArgs(ToolArgs):
     app: Annotated[str, Field(pattern=APP_ID_PATTERN)]  # an allowlisted browser
     url: Annotated[str, Field(min_length=9, max_length=2048)]

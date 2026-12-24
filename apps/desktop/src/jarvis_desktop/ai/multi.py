@@ -48,8 +48,12 @@ class MultiProvider:
             unavailable=all(e.unavailable for e in errors),
         )
 
-    async def decide(self, prompt: str, screenshot_jpeg: bytes | None) -> AgentDecision:
-        return await self._first("decide", lambda p: p.decide(prompt, screenshot_jpeg))
+    async def decide(
+        self, prompt: str, screenshot_jpeg: bytes | None, closeup_jpeg: bytes | None = None
+    ) -> AgentDecision:
+        return await self._first(
+            "decide", lambda p: p.decide(prompt, screenshot_jpeg, closeup_jpeg)
+        )
 
     async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
         return await self._first("transcribe", lambda p: p.transcribe(audio, mime_type))

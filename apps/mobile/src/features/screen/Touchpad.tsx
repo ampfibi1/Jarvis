@@ -1,6 +1,7 @@
 import { useMemo, useRef, type ReactNode } from 'react';
 import {
   PanResponder,
+  Platform,
   View,
   type GestureResponderEvent,
   type LayoutChangeEvent,
@@ -12,6 +13,11 @@ import {
 /** A touch shorter than this that barely moved is a tap. */
 export const TAP_MS = 250;
 export const TAP_SLOP = 8;
+
+/** Browsers would otherwise scroll the page or select text while a finger drags. */
+const NO_BROWSER_GESTURES = (
+  Platform.OS === 'web' ? { touchAction: 'none', userSelect: 'none' } : {}
+) as ViewStyle;
 
 export interface TouchpadHandlers {
   /** One finger moved by (dx, dy) dp since the last call. */
@@ -122,7 +128,7 @@ export function Touchpad({
   };
 
   return (
-    <View onLayout={onLayout} style={style} {...responder.panHandlers}>
+    <View onLayout={onLayout} style={[NO_BROWSER_GESTURES, style]} {...responder.panHandlers}>
       {children}
     </View>
   );

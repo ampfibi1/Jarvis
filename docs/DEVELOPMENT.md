@@ -79,7 +79,10 @@ Mobile:
 ```bash
 cd apps/mobile
 npm ci && npm run typecheck && npm test
+npm run build:web   # the browser app, into apps/desktop/src/jarvis_desktop/web (not in Git)
 ```
+
+The agent serves the browser app when that folder exists at start-up. Files ending in `.web.ts(x)` replace their neighbours in the browser.
 
 CI (`.github/workflows/ci.yml`) runs the desktop checks on `ubuntu-latest` and `windows-latest`, and the mobile checks on `ubuntu-latest`. Hosted runners do not prove real desktop input; use the manual script in `docs/TEST_REPORT.md`.
 

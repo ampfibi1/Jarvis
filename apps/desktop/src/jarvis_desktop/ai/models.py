@@ -4,14 +4,24 @@ re-validated here and again by the tool registry + policy before execution."""
 from __future__ import annotations
 
 import json
+import re
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+
+from jarvis_desktop.protocol.envelopes import LANGUAGE_PATTERN
 
 
 def _clip(limit: int) -> BeforeValidator:
     """Shorten over-long display text instead of rejecting the whole answer."""
     return BeforeValidator(lambda v: v[:limit] if isinstance(v, str) else v)
+
+
+def _language(value: object) -> str:
+    """A tidy BCP-47 tag; "mixed" for anything the model made up."""
+    parts = str(value or "").strip().replace("_", "-").split("-")
+    tag = "-".join([parts[0].lower(), *parts[1:]])
+    return tag if re.fullmatch(LANGUAGE_PATTERN, tag) else "mixed"
 
 
 class ProposedAction(BaseModel):
@@ -22,6 +32,8 @@ class ProposedAction(BaseModel):
     # the agent validate the arguments itself against the tool's model.
     args_json: Annotated[str, Field(max_length=4000)] = "{}"
     description: Annotated[str, _clip(200), Field(min_length=1, max_length=200)]
+    # The same sentence in the user's language, for the phone to show and say.
+    say: Annotated[str, _clip(200), Field(max_length=200)] = ""
 
     @field_validator("args_json")
     @classmethod
@@ -46,11 +58,16 @@ class AgentDecision(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     status: Literal["continue", "done", "need_user_input", "cannot_do"]
-    summary: Annotated[str, _clip(600), Field(max_length=600)] = ""
+    summary: Annotated[str, _clip(1200), Field(max_length=1200)] = ""
     action: ProposedAction | None = None
     question: Annotated[str, _clip(500), Field(max_length=500)] | None = None
     # With "done": text copied from the screen that proves it. Checked by the agent.
     evidence: Annotated[str, _clip(300), Field(max_length=300)] = ""
+    # What the model wants to know again at its next step (it has no other memory).
+    notes: Annotated[str, _clip(800), Field(max_length=800)] = ""
+    # The name, if TASK asks to keep the last request as a routine. Small models fill this
+    # in reliably, but often say "saved" without calling the tool.
+    save_as: Annotated[str, _clip(60), Field(max_length=60)] = ""
 
 
 # JSON Schema handed to the model (kept to widely supported keywords).
@@ -67,7 +84,8 @@ DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
             "properties": {
                 "tool": {"type": "string"},
                 "args_json": {"type": "string", "description": "JSON object of tool arguments"},
-                "description": {"type": "string"},
+                "description": {"type": "string", "description": "What this does, in English"},
+                "say": {"type": "string", "description": "description in the language of TASK"},
             },
             "required": ["tool", "args_json", "description"],
         },
@@ -75,6 +93,15 @@ DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
         "evidence": {
             "type": "string",
             "description": "Only with status done: exact text copied from OBSERVATION as proof",
+        },
+        "notes": {
+            "type": "string",
+            "description": "Facts found so far that later steps need; replaces your old notes",
+        },
+        "save_as": {
+            "type": "string",
+            "description": "Only if TASK, in any language, asks to save, keep or name what was "
+            "just done (LAST FINISHED REQUEST): the name from TASK. Never for files. Else empty",
         },
     },
     "required": ["status", "summary"],
@@ -86,7 +113,7 @@ class Transcript(BaseModel):
 
     has_speech: bool = True
     text: Annotated[str, Field(max_length=4000)]
-    language: Literal["en", "bn", "banglish", "mixed"] = "mixed"
+    language: Annotated[str, BeforeValidator(_language)] = "mixed"
 
 
 TRANSCRIPT_RESPONSE_SCHEMA: dict[str, Any] = {
@@ -98,7 +125,10 @@ TRANSCRIPT_RESPONSE_SCHEMA: dict[str, Any] = {
             "description": "True only if a person clearly speaks in the audio",
         },
         "text": {"type": "string"},
-        "language": {"type": "string", "enum": ["en", "bn", "banglish", "mixed"]},
+        "language": {
+            "type": "string",
+            "description": "BCP-47 tag of the main language, e.g. en, bn, es, pt-BR, hi, zh-Hans",
+        },
     },
     "required": ["has_speech", "text", "language"],
     "propertyOrdering": ["has_speech", "text", "language"],

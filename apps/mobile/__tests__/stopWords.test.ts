@@ -24,6 +24,23 @@ describe('isStopCommand', () => {
     'bondho koro',
     'bondo',
     'thamao ekhon',
+    '¡Para!',
+    'detente ahora',
+    'Arrête, s’il te plaît',
+    'Hör auf!',
+    'Стоп!',
+    'остановись сейчас',
+    'توقف',
+    'रुको',
+    'बंद करो',
+    'ruko abhi',
+    '停止。',
+    '止めて',
+    '멈춰!',
+    'หยุด',
+    'dừng lại',
+    'iptal et',
+    'थांबा',
   ])('treats %p as an emergency stop', (s) => {
     expect(isStopCommand(s)).toBe(true);
   });
@@ -39,6 +56,12 @@ describe('isStopCommand', () => {
     'বন্ধুকে মেসেজ পাঠাও', // "send a message to my friend" – বন্ধু is not বন্ধ
     'stopwatch',
     'thamo na, continue',
+    'thamo na', // do not stop
+    'seis',
+    'acha',
+    'para la música en Spotify',
+    '停止播放音乐',
+    'открой стоп лист',
   ])('does not treat %p as a stop', (s) => {
     expect(isStopCommand(s)).toBe(false);
   });

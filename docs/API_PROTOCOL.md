@@ -106,13 +106,14 @@ Then set `JARVIS_PUBLIC_HOSTNAMES=<pc-name>.<tailnet>.ts.net` so the Host check 
 | POST | `/v1/pair` | none (the code is the credential); rate-limited | `{"code","device_name"}` → `{"device_id","device_secret","agent_name"}` |
 | GET | `/v1/devices` | local token only | list paired devices |
 | POST | `/v1/devices/{id}/revoke` | local token only | revoke a device (closes its sockets) |
-| POST | `/v1/transcribe` | local or device | body = audio bytes (`audio/mp4`, `audio/m4a`, `audio/aac`, `audio/wav`, `audio/webm`, `audio/ogg`; ≤ 4 MB, ≤ 60 s) → `{"text","language"}`; `language` is `en`, `bn`, `banglish`, or `mixed` |
+| POST | `/v1/transcribe` | local or device | body = audio bytes (`audio/mp4`, `audio/m4a`, `audio/aac`, `audio/wav`, `audio/webm`, `audio/ogg`; ≤ 4 MB, ≤ 60 s) → `{"text","language"}`; `language` is a BCP-47 tag (`en`, `es`, `zh-Hans`), `banglish` or `mixed` |
 | GET | `/v1/ws` | local or device (header) | WebSocket carrying command envelopes up and event envelopes down |
 | GET | `/v1/tasks` | local or device | recent task history (`?limit=20`) |
+| GET | `/v1/routines` | local or device | saved routines |
 
 ## WebSocket
 
-1. Connect with `Authorization: Bearer …`. (React Native's `WebSocket(url, null, {headers})` supports this on Android/iOS.)
+1. Connect with `Authorization: Bearer …`. (React Native's `WebSocket(url, null, {headers})` supports this on Android/iOS.) Browsers cannot set that header; they offer the sub-protocols `jarvis.v1` and `jarvis.auth.<device_id>.<secret>`, and the agent accepts `jarvis.v1`.
 2. First client frame: `{"type":"hello","last_seq":<int or null>,"boot_id":"<uuid or null>"}`.
 3. Server replies `hello_ok` event with status + control owner, then replays buffered events with `seq > last_seq` if `boot_id` matches; otherwise sends `resync_required` and the client should fetch `/v1/tasks`.
 4. Every later client frame is a command envelope. Each command gets exactly one response event with the same `request_id` (an `error` or a type-specific event); asynchronous events (task progress etc.) have `request_id: null`.
@@ -123,12 +124,15 @@ Then set `JARVIS_PUBLIC_HOSTNAMES=<pc-name>.<tailnet>.ts.net` so the Host check 
 
 | `type` | `payload` | Response event |
 |---|---|---|
-| `task.submit` | `{"instruction": str ≤ 2000, "source": "text"|"voice", "language": "en"|"bn"|"banglish"|"mixed"|null}` | `task_created` |
+| `task.submit` | `{"instruction": str ≤ 2000, "source": "text"|"voice", "language": BCP-47 tag|"banglish"|"mixed"|null}` | `task_created` |
 | `task.cancel` | `{"task_id"}` | `task_updated` |
 | `task.pause` | `{"task_id"}` | `task_updated` |
 | `task.resume` | `{"task_id"}` | `task_updated` |
 | `task.answer` | `{"task_id", "answer": str ≤ 500}` (reply to `needs_user_input`) | `task_updated` |
 | `approval.respond` | `{"approval_id", "decision": "approve"|"reject", "step_hash"}` | `approval_resolved` |
+| `routine.save` | `{"task_id", "name": str 2–60}`; only a finished task with `can_save`; the same name replaces the old one | `routines_changed` |
+| `routine.run` | `{"routine_id": int}` | `task_created` |
+| `routine.delete` | `{"routine_id": int}` | `routines_changed` |
 | `control.take` | `{}` (human takes over; AI pauses) | `control_changed` |
 | `control.release` | `{}` | `control_changed` |
 | `manual.input` | `{"tool": one of mouse_move/mouse_click/mouse_scroll/keyboard_type/keyboard_press/keyboard_hotkey, "args": {...}}` only while the human owns control | `tool_result` |
@@ -147,12 +151,14 @@ Then set `JARVIS_PUBLIC_HOSTNAMES=<pc-name>.<tailnet>.ts.net` so the Host check 
 | `step_updated` | `{"task_id", "step": Step}` |
 | `approval_requested` | `{"approval": Approval}` |
 | `approval_resolved` | `{"approval_id", "decision": "approved"|"rejected"|"expired"}` |
+| `routines_changed` | `{"routines": [Routine]}`; also sent to the other clients |
 | `control_changed` | `{"owner": "ai"|"human", "by": device name}` |
 | `screenshot` | `{"mime":"image/jpeg","image_base64","width","height","origin_x","origin_y","scale","monitor"}` |
 
 ```text
 Task     = {task_id, instruction, source, state, created_at, updated_at, steps: [Step], message: str|null,
-            question: str|null, origin_device: str|null}
+            question: str|null, origin_device: str|null, can_save: bool}
+Routine  = {routine_id: int, name, request, steps: [str]}
 state    = created | planning | executing | awaiting_approval | verifying | paused | needs_user_input
            | completed | failed | cancelled | connection_lost
 Step     = {step_id, index, description, tool, args_preview, state, error_code|null, started_at, finished_at}

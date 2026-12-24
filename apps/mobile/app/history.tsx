@@ -60,6 +60,6 @@ export default function HistoryScreen() {
 
 function stateColor(s: string) {
   if (s === 'completed') return colors.green;
-  if (s === 'failed' || s === 'cancelled') return colors.red;
+  if (s === 'failed' || s === 'cancelled') return colors.redText;
   return colors.amber;
 }

@@ -226,7 +226,7 @@ def test_long_descriptions_are_shortened_not_rejected(monkeypatch) -> None:
     )
     p, _ = provider_with([raw], monkeypatch)
     d = asyncio.run(p.decide("prompt", None))
-    assert len(d.summary) == 600 and d.action is not None and len(d.action.description) == 200
+    assert len(d.summary) == 900 and d.action is not None and len(d.action.description) == 200
 
 
 def test_hanging_model_is_left_early_when_a_backup_exists(monkeypatch) -> None:

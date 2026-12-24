@@ -228,6 +228,43 @@
       "title": "NoArgs",
       "type": "object"
     },
+    "look_closer": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "maximum": 32767,
+          "minimum": -32768,
+          "title": "X",
+          "type": "integer"
+        },
+        "y": {
+          "maximum": 32767,
+          "minimum": -32768,
+          "title": "Y",
+          "type": "integer"
+        },
+        "width": {
+          "maximum": 900,
+          "minimum": 40,
+          "title": "Width",
+          "type": "integer"
+        },
+        "height": {
+          "maximum": 700,
+          "minimum": 40,
+          "title": "Height",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "title": "LookCloserArgs",
+      "type": "object"
+    },
     "mouse_click": {
       "additionalProperties": false,
       "properties": {
@@ -397,6 +434,20 @@
       "title": "OpenUrlArgs",
       "type": "object"
     },
+    "read_window": {
+      "additionalProperties": false,
+      "properties": {
+        "start": {
+          "default": 0,
+          "maximum": 1000000,
+          "minimum": 0,
+          "title": "Start",
+          "type": "integer"
+        }
+      },
+      "title": "ReadWindowArgs",
+      "type": "object"
+    },
     "remember": {
       "additionalProperties": false,
       "properties": {
@@ -411,6 +462,22 @@
         "fact"
       ],
       "title": "RememberArgs",
+      "type": "object"
+    },
+    "save_routine": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "maxLength": 60,
+          "minLength": 2,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "title": "SaveRoutineArgs",
       "type": "object"
     },
     "switch_window": {

@@ -46,6 +46,7 @@ class FakeDesktopAdapter:
     focus_succeeds: bool = True
     start_menu: list[tuple[str, str, str]] = field(default_factory=list)
     elements: dict[int, list[UiElement]] = field(default_factory=dict)
+    texts: dict[int, str] = field(default_factory=dict)
     # Folder used to build a plausible image path for windows added without one
     # (tests point it at the fake %ProgramFiles%). None -> image path unknown.
     image_root: str | None = None
@@ -114,9 +115,12 @@ class FakeDesktopAdapter:
             scale=scale,
         )
 
-    def capture_region(self, left: int, top: int, width: int, height: int) -> Screenshot:
+    def capture_region(
+        self, left: int, top: int, width: int, height: int, enlarge: int = 1
+    ) -> Screenshot:
         self.calls.append(("capture_region", (left, top, width, height)))
-        return Screenshot(_TINY_JPEG, width, height, left, top, 0, 1.0, "image/jpeg")
+        w, h = width * enlarge, height * enlarge
+        return Screenshot(_TINY_JPEG, w, h, left, top, 0, float(enlarge), "image/jpeg")
 
     def active_window(self) -> WindowInfo | None:
         return next((w for w in self.windows if w.hwnd == self.foreground), None)
@@ -149,6 +153,9 @@ class FakeDesktopAdapter:
 
     def ui_elements(self, hwnd: int, limit: int = 250) -> list[UiElement]:
         return self.elements.get(hwnd, [])[:limit]
+
+    def window_text(self, hwnd: int, limit: int) -> str:
+        return self.texts.get(hwnd, "")[:limit]
 
     def mouse_move(self, x: int, y: int) -> None:
         self._check_abort()

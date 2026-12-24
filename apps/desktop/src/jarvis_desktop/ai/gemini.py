@@ -245,12 +245,14 @@ class GeminiProvider:
                 raise ProviderError("model returned no content", retryable=True)
             return text
 
-    async def decide(self, prompt: str, screenshot_jpeg: bytes | None) -> AgentDecision:
+    async def decide(
+        self, prompt: str, screenshot_jpeg: bytes | None, closeup_jpeg: bytes | None = None
+    ) -> AgentDecision:
         from google.genai import types
 
         contents: list[Any] = [prompt]
-        if screenshot_jpeg:
-            contents.append(types.Part.from_bytes(data=screenshot_jpeg, mime_type="image/jpeg"))
+        for picture in filter(None, (screenshot_jpeg, closeup_jpeg)):
+            contents.append(types.Part.from_bytes(data=picture, mime_type="image/jpeg"))
         # One malformed answer should not end the whole task: ask once more.
         for _ in range(2):
             raw = await self._generate(

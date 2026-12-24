@@ -7,11 +7,13 @@ import {
   type CommandType,
   type ErrorCode,
 } from '../protocol/types';
+import { openSocket } from './socket';
 
 /**
  * WebSocket client for `GET /v1/ws` (docs/API_PROTOCOL.md, "WebSocket").
  *
- * - Connects with `Authorization: Bearer <device_id>.<secret>` in the upgrade headers.
+ * - Connects with `Authorization: Bearer <device_id>.<secret>` in the upgrade headers
+ *   (browsers: see socket.web.ts).
  * - First frame is `hello {last_seq, boot_id}`; the connection counts as online on `hello_ok`.
  * - Heartbeat watchdog: if nothing arrives for 45 s the socket is dropped and we reconnect.
  * - Reconnect backoff 1, 2, 5, 10, 30 s (stays at 30 s), reset after a `hello_ok`.
@@ -84,16 +86,6 @@ interface Pending {
 type EventListener = (ev: AgentEvent) => void;
 type StateListener = (s: ConnectionState) => void;
 
-/** React Native's WebSocket takes a third `{headers}` argument (the DOM typing doesn't know it). */
-type RNWebSocketCtor = new (
-  url: string,
-  protocols: string | string[] | null,
-  options: { headers: Record<string, string> },
-) => SocketLike;
-
-const defaultSocketFactory: SocketFactory = (url, headers) =>
-  new (WebSocket as unknown as RNWebSocketCtor)(url, null, { headers });
-
 const defaultTimers: TimerApi = {
   setTimeout: (fn, ms) => setTimeout(fn, ms),
   clearTimeout: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
@@ -124,7 +116,7 @@ export class AgentClient {
       wsUrl: options.wsUrl,
       authorization: options.authorization,
       envelopeDeps: options.envelopeDeps,
-      socketFactory: options.socketFactory ?? defaultSocketFactory,
+      socketFactory: options.socketFactory ?? openSocket,
       timers: options.timers ?? defaultTimers,
       requestTimeoutMs: options.requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
       heartbeatTimeoutMs: options.heartbeatTimeoutMs ?? HEARTBEAT_TIMEOUT_MS,

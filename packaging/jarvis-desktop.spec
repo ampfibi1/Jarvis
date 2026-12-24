@@ -10,6 +10,8 @@
 # one-file builds. No secrets are bundled: the Gemini key lives in Windows
 # Credential Manager, the session token is created at runtime.
 # ruff: noqa
+import os
+
 import comtypes.client
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
 
@@ -28,6 +30,15 @@ hidden = (
 datas = copy_metadata("keyring") + copy_metadata("google-genai")
 # The window icon (PNG) used by the JARVIS window at runtime.
 datas += [("../apps/desktop/src/jarvis_desktop/assets", "jarvis_desktop/assets")]
+datas += [
+    ("../apps/desktop/src/jarvis_desktop/orchestration/phrases.json", "jarvis_desktop/orchestration")
+]
+datas += [("../LICENSE", "."), ("../THIRD_PARTY_NOTICES.md", ".")]
+# The app for browsers. A release without it would leave iPhones and Macs out.
+WEB = "../apps/desktop/src/jarvis_desktop/web"
+if not os.path.isfile(os.path.join(SPECPATH, WEB, "index.html")):
+    raise SystemExit("browser app missing: run 'npm ci && npm run build:web' in apps/mobile")
+datas += [(WEB, "jarvis_desktop/web")]
 ICON = "windows/jarvis.ico"  # made by scripts/make_icon.py
 common = dict(
     pathex=["../apps/desktop/src"],

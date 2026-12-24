@@ -29,6 +29,13 @@ CREATE TABLE IF NOT EXISTS memories (
     fact        TEXT NOT NULL,
     created_at  TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS routines (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    request     TEXT NOT NULL,
+    steps       TEXT NOT NULL,
+    created_at  TEXT NOT NULL
+);
 CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at);
 """
 

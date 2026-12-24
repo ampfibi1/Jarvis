@@ -31,7 +31,7 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
     <Card style={{ borderColor: colors.amber, borderWidth: 2 }}>
       <View style={[styles.row, { justifyContent: 'space-between' }]}>
         <Label>Approval needed</Label>
-        <Text style={{ color: expired ? colors.red : colors.amber, fontWeight: '700' }}>
+        <Text style={{ color: expired ? colors.redText : colors.amber, fontWeight: '700' }}>
           {expired ? 'expired' : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`}
         </Text>
       </View>

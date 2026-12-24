@@ -119,6 +119,9 @@ CommandType = Literal[
     "control.release",
     "manual.input",
     "screen.capture",
+    "routine.save",
+    "routine.run",
+    "routine.delete",
 ]
 
 
@@ -150,13 +153,20 @@ EventType = Literal[
     "approval_resolved",
     "control_changed",
     "screenshot",
+    "routines_changed",
 ]
+
+
+# Any language: a BCP-47 tag such as "es", "pt-BR" or "hi-Latn" (Hindi in Latin
+# letters). "banglish" and "mixed" come from phones older than 0.8.
+LANGUAGE_PATTERN = r"^([a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}|banglish|mixed)$"
+LanguageTag = Annotated[str, Field(pattern=LANGUAGE_PATTERN, max_length=35)]
 
 
 class TaskSubmitPayload(_Strict):
     instruction: Annotated[str, Field(min_length=1, max_length=2000)]
     source: Literal["text", "voice"] = "text"
-    language: Literal["en", "bn", "banglish", "mixed"] | None = None
+    language: LanguageTag | None = None
 
 
 class TaskRefPayload(_Strict):
@@ -199,6 +209,15 @@ class ManualInputPayload(_Strict):
 class ScreenCapturePayload(_Strict):
     monitor: Annotated[int, Field(ge=0, le=16)] = 0
     max_width: Annotated[int, Field(ge=320, le=1600)] = 1280
+
+
+class RoutineSavePayload(_Strict):
+    task_id: UUID
+    name: Annotated[str, Field(min_length=2, max_length=60)]
+
+
+class RoutineRefPayload(_Strict):
+    routine_id: Annotated[int, Field(ge=1)]
 
 
 class ErrorPayload(_Strict):

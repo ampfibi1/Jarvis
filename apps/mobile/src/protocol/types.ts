@@ -63,7 +63,10 @@ export interface ErrorPayload {
 // Commands (client -> agent)
 // ---------------------------------------------------------------------------
 
-export type Language = 'en' | 'bn' | 'banglish' | 'mixed';
+/** A BCP-47 tag ('es', 'pt-BR'); PCs older than 0.8 also send 'banglish' and 'mixed'. */
+export type Language = string;
+/** Same rule as the PC (LANGUAGE_PATTERN in envelopes.py). */
+export const LANGUAGE_RE = /^([a-z]{2,3}(-[A-Za-z0-9]{2,8}){0,3}|banglish|mixed)$/;
 export type TaskSource = 'text' | 'voice';
 
 export type ManualTool =
@@ -141,6 +144,9 @@ export interface CommandPayloads {
   'control.release': Record<string, never>;
   'manual.input': ManualInputPayload;
   'screen.capture': { monitor: number; max_width: number };
+  'routine.save': { task_id: string; name: string };
+  'routine.run': { routine_id: number };
+  'routine.delete': { routine_id: number };
 }
 
 export type CommandType = keyof CommandPayloads;
@@ -226,7 +232,18 @@ export interface Task {
   message: string | null;
   question: string | null;
   origin_device: string | null;
+  /** Its steps can be kept as a routine (PCs older than 0.8 do not send it). */
+  can_save?: boolean;
 }
+
+/** The steps of a finished task, kept on the PC under a name to run again. */
+export interface Routine {
+  routine_id: number;
+  name: string;
+  request: string;
+  steps: string[];
+}
+export const MAX_ROUTINE_NAME = 60;
 
 export interface Approval {
   approval_id: string;
@@ -306,6 +323,7 @@ export interface EventPayloads {
   };
   control_changed: { owner: ControlOwner; by: string | null };
   screenshot: ScreenshotPayload;
+  routines_changed: { routines: Routine[] };
 }
 
 export type EventType = keyof EventPayloads;
@@ -341,6 +359,9 @@ export const RESPONSE_EVENT: { [K in CommandType]: EventType } = {
   'control.release': 'control_changed',
   'manual.input': 'tool_result',
   'screen.capture': 'screenshot',
+  'routine.save': 'routines_changed',
+  'routine.run': 'task_created',
+  'routine.delete': 'routines_changed',
 };
 
 // ---------------------------------------------------------------------------

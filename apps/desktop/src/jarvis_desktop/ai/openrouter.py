@@ -136,6 +136,11 @@ def _rank(m: FreeModel) -> tuple[int, bool, bool, str]:
     return place, not m.image, "structured_outputs" not in m.parameters, m.id
 
 
+def picture_part(jpeg: bytes) -> dict[str, Any]:
+    url = "data:image/jpeg;base64," + base64.b64encode(jpeg).decode()
+    return {"type": "image_url", "image_url": {"url": url}}
+
+
 def extract_json(text: str) -> dict[str, Any] | None:
     """The first JSON object in an answer that may have text or ``` around it."""
     decoder = json.JSONDecoder()
@@ -396,20 +401,18 @@ class OpenRouterProvider:
             return result
         raise last
 
-    async def decide(self, prompt: str, screenshot_jpeg: bytes | None) -> AgentDecision:
-        picture = (
-            "data:image/jpeg;base64," + base64.b64encode(screenshot_jpeg).decode()
-            if screenshot_jpeg
-            else None
-        )
+    async def decide(
+        self, prompt: str, screenshot_jpeg: bytes | None, closeup_jpeg: bytes | None = None
+    ) -> AgentDecision:
+        pictures = [picture_part(p) for p in (screenshot_jpeg, closeup_jpeg) if p]
 
         async def ask(model: FreeModel, timeout_s: float) -> str:
-            blind = picture is not None and not model.image
+            blind = bool(pictures) and not model.image
             content: list[dict[str, Any]] = [
                 {"type": "text", "text": prompt + (NO_PICTURE if blind else "")}
             ]
-            if picture and model.image:
-                content.append({"type": "image_url", "image_url": {"url": picture}})
+            if model.image:
+                content += pictures
             return await self._ask(
                 model, content, DECISION_RESPONSE_SCHEMA, SYSTEM_INSTRUCTION, timeout_s
             )

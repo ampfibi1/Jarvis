@@ -12,8 +12,11 @@ logs/
 *.db
 *.sqlite
 *.png
+# Built from apps/mobile by `npm run build:web`
+apps/desktop/src/jarvis_desktop/web/
 # App icons (drawn by scripts/make_icon.py) are not screenshots.
 !apps/mobile/assets/*.png
+!apps/mobile/public/*.png
 !apps/desktop/src/jarvis_desktop/assets/*.png
 *.jpg
 !docs/**/*.png

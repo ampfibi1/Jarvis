@@ -14,6 +14,7 @@ import { transcribe } from '../../services/http';
 import { currentCredential } from '../../services/session';
 import { deleteFile, fileSize, nativeUploader } from '../../services/upload';
 import { isAlreadyPrepared } from './vad';
+import { webRecordingType } from './webMime';
 
 /** Mono AAC in an MP4 (.m4a) container, 16 kHz, ~32 kbps: ~240 KB per minute. */
 export const VOICE_RECORDING: RecordingOptions = {
@@ -23,7 +24,7 @@ export const VOICE_RECORDING: RecordingOptions = {
   bitRate: 32000,
   android: { outputFormat: 'mpeg4', audioEncoder: 'aac' },
   ios: { outputFormat: IOSOutputFormat.MPEG4AAC, audioQuality: AudioQuality.MEDIUM },
-  web: { mimeType: 'audio/webm', bitsPerSecond: 32000 },
+  web: { mimeType: webRecordingType(), bitsPerSecond: 32000 },
 };
 
 export type VoicePhase = 'idle' | 'recording' | 'transcribing';

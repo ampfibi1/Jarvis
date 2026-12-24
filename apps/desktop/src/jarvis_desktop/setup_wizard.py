@@ -190,7 +190,7 @@ def run_setup(settings: Settings, ask: Ask = input, *, force: bool = False) -> S
     from jarvis_desktop.security.secrets import detect_service, get_api_keys, store_api_key
 
     print("\n=== JARVIS setup ===")
-    if force or not get_api_keys():
+    if force or (settings.local_ai is None and not get_api_keys()):
         import getpass
 
         print("JARVIS needs a free AI key from one of these. You can add the other one later.")

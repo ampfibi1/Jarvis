@@ -12,6 +12,7 @@ import sys
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 class ConfigError(ValueError):
@@ -46,6 +47,10 @@ FILE_KEYS = frozenset(
         "JARVIS_APPROVAL_TIMEOUT_S",
         "JARVIS_AI_CLICK_APPROVAL",
         "JARVIS_AI_URL_ALLOWLIST",
+        "JARVIS_LOCAL_AI_URL",
+        "JARVIS_LOCAL_AI_MODEL",
+        "JARVIS_ISLAND",
+        "JARVIS_ISLAND_PLACE",
     }
 )
 
@@ -165,6 +170,51 @@ def _free_models(env: Mapping[str, str], key: str) -> tuple[str, ...]:
     return values
 
 
+def validate_local_ai_url(url: str) -> str:
+    """The address of the user's own AI server, e.g. http://127.0.0.1:11434/v1.
+
+    Pictures of the screen go there, so without encryption only this computer and
+    the home network are accepted.
+    """
+    url = url.strip().rstrip("/")
+    try:
+        parts = urlsplit(url)
+        host, _ = parts.hostname or "", parts.port
+    except ValueError:
+        raise ConfigError("JARVIS_LOCAL_AI_URL is not a web address") from None
+    if parts.scheme not in ("http", "https") or not host or "@" in parts.netloc:
+        raise ConfigError("JARVIS_LOCAL_AI_URL must look like http://127.0.0.1:11434/v1")
+    if parts.query or parts.fragment:
+        raise ConfigError("JARVIS_LOCAL_AI_URL must not have a ? or # part")
+    if parts.scheme == "http" and host != "localhost":
+        try:
+            near = ipaddress.ip_address(host).is_private
+        except ValueError:
+            near = False
+        if not near:
+            raise ConfigError("JARVIS_LOCAL_AI_URL needs https outside your own network")
+    return url
+
+
+_LOCAL_MODEL_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+\-]{0,150}")
+
+
+def validate_local_model(name: str) -> str:
+    if not _LOCAL_MODEL_RE.fullmatch(name):
+        raise ConfigError("JARVIS_LOCAL_AI_MODEL must be a model name like 'gemma3:12b'")
+    return name
+
+
+def _local_ai(env: Mapping[str, str]) -> tuple[str, str] | None:
+    """(address, model), or None if the user has no AI of their own."""
+    url, model = env.get("JARVIS_LOCAL_AI_URL", ""), env.get("JARVIS_LOCAL_AI_MODEL", "")
+    if not url and not model:
+        return None
+    if not url or not model:
+        raise ConfigError("set JARVIS_LOCAL_AI_URL and JARVIS_LOCAL_AI_MODEL together")
+    return validate_local_ai_url(url), validate_local_model(model)
+
+
 def _bool(env: Mapping[str, str], key: str, default: bool) -> bool:
     raw = env.get(key)
     if raw is None or raw == "":
@@ -189,6 +239,16 @@ def _int(env: Mapping[str, str], key: str, default: int, lo: int, hi: int) -> in
     return value
 
 
+def _part(env: Mapping[str, str], key: str, default: float) -> float:
+    try:
+        value = float(env.get(key) or default)
+    except ValueError:
+        raise ConfigError(f"{key} must be a number") from None
+    if not 0 <= value <= 1:
+        raise ConfigError(f"{key} must be between 0 and 1")
+    return value
+
+
 @dataclass(frozen=True)
 class Settings:
     bind_host: str = "127.0.0.1"
@@ -207,11 +267,14 @@ class Settings:
     gemini_transcribe_model: str = DEFAULT_TEXT_MODEL
     gemini_fallback_models: tuple[str, ...] = DEFAULT_FALLBACK_MODELS
     openrouter_models: tuple[str, ...] = ()  # empty: pick from the current free list
+    local_ai: tuple[str, str] | None = None  # (address, model) of the user's own AI
     planner_send_screenshot: bool = True
     max_task_steps: int = 25
     approval_timeout_s: int = 120
     ai_click_approval: str = "always"  # "always" | "risky"
     ai_url_allowlist: tuple[str, ...] = DEFAULT_AI_URL_HOSTS
+    island: bool = True  # the water bar at the top of the screen
+    island_place: float = 0.5  # 0 = left edge, 1 = right edge
 
     @property
     def db_path(self) -> Path:
@@ -264,11 +327,14 @@ class Settings:
             ),
             gemini_fallback_models=_models(env, "GEMINI_FALLBACK_MODELS", DEFAULT_FALLBACK_MODELS),
             openrouter_models=_free_models(env, "OPENROUTER_MODELS"),
+            local_ai=_local_ai(env),
             planner_send_screenshot=_bool(env, "JARVIS_PLANNER_SEND_SCREENSHOT", True),
             max_task_steps=_int(env, "JARVIS_MAX_TASK_STEPS", 25, 1, 100),
             approval_timeout_s=_int(env, "JARVIS_APPROVAL_TIMEOUT_S", 120, 15, 900),
             ai_click_approval=click_mode,
             ai_url_allowlist=url_hosts,
+            island=_bool(env, "JARVIS_ISLAND", True),
+            island_place=_part(env, "JARVIS_ISLAND_PLACE", 0.5),
             bind_host=validate_bind_host(env.get("JARVIS_BIND_HOST", "127.0.0.1")),
             port=_int(env, "JARVIS_PORT", 8765, 1024, 65535),
             log_level=level,

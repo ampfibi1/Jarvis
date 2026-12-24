@@ -48,6 +48,10 @@ _BASE_RULES: dict[str, tuple[Verdict, Risk]] = {
     # A page could tell the model to "remember" something: a person decides.
     "remember": (Verdict.REQUIRE_APPROVAL, Risk.MEDIUM),
     "forget": (Verdict.REQUIRE_APPROVAL, Risk.LOW),
+    # It will act again later, with one word: a person decides.
+    "save_routine": (Verdict.REQUIRE_APPROVAL, Risk.MEDIUM),
+    "read_window": (Verdict.ALLOW, Risk.LOW),
+    "look_closer": (Verdict.ALLOW, Risk.LOW),
     "open_url": (Verdict.ALLOW, Risk.MEDIUM),  # https only, allowlisted browsers only
     "mouse_move": (Verdict.ALLOW, Risk.LOW),
     "mouse_scroll": (Verdict.ALLOW, Risk.LOW),

@@ -18,14 +18,18 @@ class ScriptedProvider:
     transcript: Transcript = field(default_factory=lambda: Transcript(text="", language="en"))
     prompts: list[str] = field(default_factory=list)
     screenshots: list[bytes | None] = field(default_factory=list)
+    closeups: list[bytes | None] = field(default_factory=list)
     name: str = "scripted"
     # Answer the agent's proof check for "done" without a scripted decision.
     confirm_done: bool = True
     _done: AgentDecision | None = None
 
-    async def decide(self, prompt: str, screenshot_jpeg: bytes | None) -> AgentDecision:
+    async def decide(
+        self, prompt: str, screenshot_jpeg: bytes | None, closeup_jpeg: bytes | None = None
+    ) -> AgentDecision:
         self.prompts.append(prompt)
         self.screenshots.append(screenshot_jpeg)
+        self.closeups.append(closeup_jpeg)
         if self.confirm_done and self._done is not None and "PROOF CHECK:" in prompt:
             confirmed, self._done = self._done, None
             return confirmed.model_copy(update={"evidence": "question"})

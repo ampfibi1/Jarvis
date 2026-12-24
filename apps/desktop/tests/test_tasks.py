@@ -286,7 +286,7 @@ def test_repeating_a_failed_action_stops_the_task(ai, provider, adapter) -> None
 
 
 def test_step_budget(ai, provider, adapter) -> None:
-    provider.decisions = [act("get_active_window", "{}", f"look {i}") for i in range(20)]
+    provider.decisions = [act("mouse_move", f'{{"x": {i}, "y": 1}}') for i in range(20)]
     submit(ai)
     s = wait_until(ai, task_state("failed"))
     assert "8-step limit" in s["active_task"]["message"]

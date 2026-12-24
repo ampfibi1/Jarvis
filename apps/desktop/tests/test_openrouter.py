@@ -254,7 +254,9 @@ class Stub:
     def __init__(self, name: str, act: Callable[[], Any]) -> None:
         self.name, self.act, self.calls = name, act, 0
 
-    async def decide(self, prompt: str, screenshot: bytes | None) -> AgentDecision:
+    async def decide(
+        self, prompt: str, screenshot: bytes | None, closeup: bytes | None = None
+    ) -> AgentDecision:
         self.calls += 1
         return self.act()
 

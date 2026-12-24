@@ -7,15 +7,26 @@ That keeps every agent action on the server's own event loop.
 
 from __future__ import annotations
 
+import logging
 import time
-from dataclasses import dataclass
+from collections.abc import Callable
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import parse_qs, quote, urlsplit
 
 import segno
 
 from jarvis_desktop.client import AgentClient
-from jarvis_desktop.config import Settings, validate_public_hostname, write_setting
+from jarvis_desktop.config import (
+    ConfigError,
+    Settings,
+    validate_local_ai_url,
+    validate_local_model,
+    validate_public_hostname,
+    write_setting,
+)
+
+log = logging.getLogger(__name__)
 
 PAIR_SCHEME = "jarvis"
 KEY_NOT_USABLE = (
@@ -27,6 +38,11 @@ KEY_NOT_USABLE = (
 def pairing_link(base_url: str, code: str) -> str:
     """What the QR code holds: where the PC is and the one-time code."""
     return f"{PAIR_SCHEME}://pair?u={quote(base_url, safe='')}&c={quote(code, safe='')}"
+
+
+def browser_link(base_url: str, code: str) -> str:
+    """Opens the app in a browser. After # the code stays out of requests and logs."""
+    return f"{base_url}/pair#c={quote(code, safe='')}"
 
 
 def parse_pairing_link(link: str) -> tuple[str, str] | None:
@@ -50,6 +66,7 @@ class Pairing:
     code: str
     expires_at: float
     link: str | None  # None when no remote address is set up yet
+    browser_link: str | None = None  # for devices without the Android app
 
 
 class Controller:
@@ -57,6 +74,7 @@ class Controller:
         self.settings = settings
         self.runtime = runtime
         self._client: AgentClient | None = None
+        self._live: dict[str, Any] | None = None
 
     @property
     def client(self) -> AgentClient:
@@ -70,6 +88,9 @@ class Controller:
         from jarvis_desktop.security.secrets import get_api_keys
 
         return bool(get_api_keys())
+
+    def has_ai(self) -> bool:
+        return self.settings.local_ai is not None or self.has_api_key()
 
     @staticmethod
     def saved_services() -> list[str]:
@@ -105,10 +126,10 @@ class Controller:
         import asyncio
 
         from jarvis_desktop.ai.provider import ProviderError
-        from jarvis_desktop.runtime import build_provider
+        from jarvis_desktop.runtime import online_provider
 
         try:
-            asyncio.run(build_provider(self.settings, {service: key}).check_key())
+            asyncio.run(online_provider(self.settings, {service: key}).check_key())
         except ProviderError as e:
             return f"{e}. Copy the whole key and try again." if e.unavailable else None
         return None
@@ -127,6 +148,31 @@ class Controller:
             return f"This key is set by {AI_SERVICES[service][1]} in Windows, not by JARVIS."
         return None
 
+    # --- the user's own AI --------------------------------------------------
+    @staticmethod
+    def find_local_ai() -> list[tuple[str, str, list[str]]]:
+        """(program, address, models) of the AI servers running on this PC."""
+        import asyncio
+
+        from jarvis_desktop.ai.local import find_servers
+
+        return asyncio.run(find_servers())
+
+    def set_local_ai(self, choice: tuple[str, str] | None) -> str | None:
+        """Use this (address, model) for the screen, or None to go back to the online AI."""
+        try:
+            url = validate_local_ai_url(choice[0]) if choice else ""
+            model = validate_local_model(choice[1]) if choice else ""
+        except ConfigError as e:
+            return str(e)
+        write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_URL", url)
+        write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_MODEL", model)
+        self.settings = replace(self.settings, local_ai=(url, model) if choice else None)
+        if self.runtime is not None:
+            self.runtime.settings = replace(self.runtime.settings, local_ai=self.settings.local_ai)
+            self.runtime.reload_api_key()
+        return None
+
     # --- remote address -----------------------------------------------------
     @property
     def public_url(self) -> str | None:
@@ -142,7 +188,33 @@ class Controller:
             self.runtime.set_public_hostnames((name,))
         self.settings = Settings.from_env()
 
+    # --- water bar ----------------------------------------------------------
+    def set_island(self, on: bool) -> None:
+        write_setting(self.settings.data_dir, "JARVIS_ISLAND", "true" if on else "false")
+        self.settings = replace(self.settings, island=on)
+
+    def set_island_place(self, place: float) -> None:
+        write_setting(self.settings.data_dir, "JARVIS_ISLAND_PLACE", f"{place:.3f}")
+        self.settings = replace(self.settings, island_place=place)
+
+    def before_pointer(self, call: Callable[[int, int], None] | None) -> None:
+        """Run ``call(x, y)`` just before JARVIS moves the mouse there."""
+        if self.runtime is not None:
+            self.runtime.adapter.before_pointer = call
+
     # --- agent --------------------------------------------------------------
+    def live_status(self) -> dict[str, Any] | None:
+        """The status straight from the agent in this process, without a request."""
+        from jarvis_desktop.api.app import status_payload
+
+        if self.runtime is None:
+            return None
+        try:
+            self._live = status_payload(self.runtime.state)
+        except RuntimeError:  # a list changed in the agent's thread while it was read
+            log.debug("status read again next time")
+        return self._live
+
     def status(self) -> dict[str, Any] | None:
         try:
             code, body = self.client.status()
@@ -170,6 +242,7 @@ class Controller:
             code=str(body["code"]),
             expires_at=time.monotonic() + float(body["expires_in_s"]),
             link=pairing_link(url, str(body["code"])) if url else None,
+            browser_link=browser_link(url, str(body["code"])) if url else None,
         )
 
     def devices(self) -> list[dict[str, Any]]:
