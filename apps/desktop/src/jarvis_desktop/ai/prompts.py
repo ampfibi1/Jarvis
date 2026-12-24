@@ -89,5 +89,8 @@ Transcribe this voice command exactly as spoken. The speaker may use English, \
 Bangla, or a mix of both in one sentence (code-switching). Write Bengali words \
 in Bengali script and English words (app names, websites, technical terms) in \
 Latin script. Do not translate, summarise or answer the command. Set language \
-to "en" (English only), "bn" (Bangla only) or "mixed". If there is no speech, \
-return empty text."""
+to "en" (English only), "bn" (Bangla only) or "mixed".
+
+First decide has_speech. Silence, background noise, hum, music or clicks are not \
+speech: then has_speech is false and text is empty. Never invent a command that \
+was not spoken."""

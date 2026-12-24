@@ -6,7 +6,12 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+
+
+def _clip(limit: int) -> BeforeValidator:
+    """Shorten over-long display text instead of rejecting the whole answer."""
+    return BeforeValidator(lambda v: v[:limit] if isinstance(v, str) else v)
 
 
 class ProposedAction(BaseModel):
@@ -16,7 +21,7 @@ class ProposedAction(BaseModel):
     # JSON-encoded object. A string keeps the response schema simple and lets
     # the agent validate the arguments itself against the tool's model.
     args_json: Annotated[str, Field(max_length=4000)] = "{}"
-    description: Annotated[str, Field(min_length=1, max_length=200)]
+    description: Annotated[str, _clip(200), Field(min_length=1, max_length=200)]
 
     @field_validator("args_json")
     @classmethod
@@ -41,9 +46,9 @@ class AgentDecision(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     status: Literal["continue", "done", "need_user_input", "cannot_do"]
-    summary: Annotated[str, Field(max_length=600)] = ""
+    summary: Annotated[str, _clip(600), Field(max_length=600)] = ""
     action: ProposedAction | None = None
-    question: Annotated[str, Field(max_length=500)] | None = None
+    question: Annotated[str, _clip(500), Field(max_length=500)] | None = None
 
 
 # JSON Schema handed to Gemini (kept to widely supported keywords).
@@ -73,15 +78,22 @@ DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
 class Transcript(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
+    has_speech: bool = True
     text: Annotated[str, Field(max_length=4000)]
     language: Literal["en", "bn", "banglish", "mixed"] = "mixed"
 
 
 TRANSCRIPT_RESPONSE_SCHEMA: dict[str, Any] = {
     "type": "object",
+    # has_speech first: the model decides whether anyone spoke before writing text.
     "properties": {
+        "has_speech": {
+            "type": "boolean",
+            "description": "True only if a person clearly speaks in the audio",
+        },
         "text": {"type": "string"},
         "language": {"type": "string", "enum": ["en", "bn", "banglish", "mixed"]},
     },
-    "required": ["text", "language"],
+    "required": ["has_speech", "text", "language"],
+    "propertyOrdering": ["has_speech", "text", "language"],
 }

@@ -59,6 +59,12 @@ export function useConversation() {
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const spokenFor = useRef<Set<string>>(new Set());
   const recordingRef = useRef(false);
+  // Bumped when a conversation starts or ends: work begun earlier (an upload, a
+  // starting microphone, speech) checks it so it can't act after the user ended.
+  const genRef = useRef(0);
+  const utteranceRef = useRef(0);
+  const startingRef = useRef<Promise<void> | null>(null);
+  const endingRef = useRef<Promise<void> | null>(null);
 
   const setPhase = (p: TalkPhase) => {
     phaseRef.current = p;
@@ -101,42 +107,59 @@ export function useConversation() {
 
   const say = useCallback((text: string, then: () => void) => {
     setReply(text);
+    const gen = genRef.current;
+    const utterance = ++utteranceRef.current;
+    const next = () => {
+      if (gen === genRef.current && utterance === utteranceRef.current) then();
+    };
     if (!text) {
-      then();
+      next();
       return;
     }
     setPhase('speaking');
-    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).finally(() =>
-      Speech.speak(text, {
-        language: speechLanguage(langRef.current),
-        rate: 1.05,
-        onDone: then,
-        onStopped: () => undefined,
-        onError: then,
-      }),
-    );
+    void Speech.stop(); // a newer message replaces one still being read out
+    void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
+      .catch(() => undefined)
+      .then(() => {
+        if (gen !== genRef.current || utterance !== utteranceRef.current) return;
+        Speech.speak(text, {
+          language: speechLanguage(langRef.current),
+          rate: 1.05,
+          onDone: next,
+          onStopped: () => undefined,
+          onError: next,
+        });
+      });
   }, []);
 
   // listen ↔ handleUtterance call each other; refs keep them in sync.
   const listenRef = useRef<() => Promise<void>>(async () => undefined);
+  const endRef = useRef<() => Promise<void>>(async () => undefined);
 
   const handleUtterance = useCallback(async () => {
-    const uri = recorder.uri;
+    const gen = genRef.current;
+    const live = () => gen === genRef.current && activeRef.current;
     await stopRecorder();
+    const uri = recorder.uri;
+    if (!live()) {
+      if (uri) void deleteFile(uri);
+      return;
+    }
     setPhase('thinking');
+    setError(null);
     const cred = currentCredential();
     try {
       if (!uri) throw new Error('Nothing was recorded.');
       if (!cred) throw new Error('Not paired with a PC.');
-      const size = await fileSize(recorder.uri ?? uri);
+      const size = await fileSize(uri);
       const r = await transcribe(
         { baseUrl: cred.baseUrl, authorization: authHeader(cred) },
-        recorder.uri ?? uri,
+        uri,
         size,
         nativeUploader,
       );
       const text = r.text.trim();
-      if (!activeRef.current) return;
+      if (!live()) return;
       if (!text) {
         void listenRef.current();
         return;
@@ -145,7 +168,8 @@ export function useConversation() {
       langRef.current = r.language;
       if (isStopCommand(text)) {
         await emergencyStop();
-        say('Stopped.', () => void listenRef.current());
+        // Nothing runs until Resume is pressed, so don't keep listening.
+        if (live()) say('Stopped.', () => void endRef.current());
         return;
       }
       const pending = taskRef.current ? store.getState().tasks[taskRef.current] : undefined;
@@ -155,11 +179,12 @@ export function useConversation() {
         const ev = await submitTask(text, 'voice', r.language);
         if (ev.type === 'task_created') taskRef.current = ev.payload.task.task_id;
       }
-      setPhase('working');
+      if (live()) setPhase('working');
     } catch (e) {
+      if (!live()) return;
       const msg = describeError(e);
       setError(msg);
-      if (activeRef.current) say(msg, () => void listenRef.current());
+      say(msg, () => void listenRef.current());
     } finally {
       if (uri) void deleteFile(uri);
     }
@@ -167,15 +192,20 @@ export function useConversation() {
 
   const listen = useCallback(async () => {
     if (!activeRef.current) return;
-    setError(null);
+    const gen = genRef.current;
     try {
-      await startRecorder();
+      const starting = startRecorder();
+      startingRef.current = starting;
+      await starting;
     } catch (e) {
+      if (gen !== genRef.current) return;
       setError(describeError(e));
       activeRef.current = false;
       setPhase('off');
       return;
     }
+    // Ended while the microphone was starting: end() is waiting to stop it.
+    if (gen !== genRef.current) return;
     setPhase('listening');
     const vad = new SilenceDetector();
     clearPoll();
@@ -186,10 +216,7 @@ export function useConversation() {
         clearPoll();
         void handleUtterance();
       } else if (st === 'no_speech') {
-        void stopRecorder().then(() => {
-          activeRef.current = false;
-          setPhase('off');
-        });
+        void endRef.current();
       }
     }, POLL_MS);
   }, [recorder, startRecorder, stopRecorder, handleUtterance]);
@@ -197,22 +224,40 @@ export function useConversation() {
 
   const start = useCallback(async () => {
     if (activeRef.current) return;
-    const perm = await requestRecordingPermissionsAsync();
-    if (!perm.granted) {
+    activeRef.current = true;
+    const gen = ++genRef.current;
+    setError(null);
+    await endingRef.current?.catch(() => undefined);
+    let granted = false;
+    try {
+      granted = (await requestRecordingPermissionsAsync()).granted;
+    } catch {
+      /* treated as not granted */
+    }
+    if (gen !== genRef.current) return;
+    if (!granted) {
+      activeRef.current = false;
       setError('Microphone permission is needed to talk to JARVIS.');
       return;
     }
-    activeRef.current = true;
     void Speech.stop();
     await listen();
   }, [listen]);
 
   const end = useCallback(async () => {
     activeRef.current = false;
-    void Speech.stop();
-    await stopRecorder();
+    genRef.current += 1;
     setPhase('off');
+    void Speech.stop();
+    const ending = (async () => {
+      // A microphone that is still starting can only be stopped once it runs.
+      await startingRef.current?.catch(() => undefined);
+      await stopRecorder();
+    })();
+    endingRef.current = ending;
+    await ending;
   }, [stopRecorder]);
+  endRef.current = end;
 
   // Follow the task JARVIS is working on: speak approvals, questions, results.
   const task = useAppState((s) => (taskRef.current ? s.tasks[taskRef.current] : undefined));
@@ -226,7 +271,11 @@ export function useConversation() {
       if (!spokenFor.current.has(k)) {
         spokenFor.current.add(k);
         setPhase('approval');
-        say(approvalPrompt(pendingApproval), () => setPhase('approval'));
+        const id = pendingApproval.approval_id;
+        // It may have been answered while JARVIS was still talking.
+        say(approvalPrompt(pendingApproval), () =>
+          setPhase(store.getState().approvals[id] ? 'approval' : 'working'),
+        );
       }
       return;
     }
@@ -242,6 +291,7 @@ export function useConversation() {
   useEffect(
     () => () => {
       activeRef.current = false;
+      genRef.current += 1;
       clearPoll();
       void Speech.stop();
     },

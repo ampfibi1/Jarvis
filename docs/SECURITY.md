@@ -40,12 +40,15 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | Approvals bound to `step_hash` (task, step, tool, args), expire (120 s → reject), single use; card shows a server-made crop and the foreground window; thrown away if the task paused, control changed or the foreground window changed before execution | `orchestration/approvals.py`, `tasks.py` | `test_stale_approval_is_not_executed` |
 | Approval refused while a human holds control | `api/app.py` | `test_remote.py` / `test_tasks.py` |
 | Control lock: while a human has control, AI input/launch/URL tools fail `CONTROL_HELD_BY_HUMAN`; phone input without control fails `NOT_IN_CONTROL` | `orchestration/executor.py` | `test_tasks.py` |
+| Starting a task from the phone that holds control hands control back, only once the task is accepted; from any other client it fails `CONTROL_HELD_BY_HUMAN`. Removing the phone that holds control releases it | `api/app.py` | `test_remote.py` |
+| A task paused by a lost connection continues only when the phone that started it resumes it or answers its question | `orchestration/tasks.py` | `test_tasks.py` |
 | Step limit (25), 3 consecutive failures or a repeated failing action stop the task; tasks left running at restart are marked failed | `tasks.py` | `test_tasks.py` |
 | Pairing: started only with the local token; 8-char code, 120 s, single use, 5 attempts, 5/min limit; device secret 256-bit, stored as SHA-256; revocable; phone keeps it in Android Keystore (SecureStore) | `security/devices.py`, `api/app.py`, mobile `credentials.ts` | `test_remote.py` |
 | Remote Host allowed only if listed in `JARVIS_PUBLIC_HOSTNAMES` (lowercased); Origin allowed only if it is one of our own https origins | `api/app.py::check_transport` | `test_remote.py` |
 | WebSocket: `hello` within 10 s, credential re-checked on every command, 64 KiB frame cap (`ws_max_size`), max 3 connections per device, revocation closes sockets with 1008 even when the queue is backlogged | `api/app.py`, `main.py` | `test_remote.py`, `test_process.py` |
 | Event replay buffer holds only broadcast events, redacted (typed text and screenshots removed) | `api/app.py::_redact_for_buffer` | `test_api.py`, `test_remote.py` |
 | Transcription: audio MIME allowlist, 4 MB cap, rate limited; audio is not stored | `api/app.py` | `test_remote.py` |
+| Silence is not a command: the model must first say whether the recording holds speech; "no speech" always becomes empty text. A small fallback model can still get this wrong, and a transcript runs as a task with the same policy and approvals | `ai/models.py`, `ai/gemini.py` | `test_gemini.py` |
 | `open_url`: https only, hostname required, no userinfo, whitespace or control chars; app must be marked `accepts_url`; argv launch, no shell | `tools/schemas.py`, `security/apps.py` | `test_schemas_policy.py` |
 | Deep JSON nesting and unexpected errors return a typed error instead of crashing the socket | `api/app.py` | `test_remote.py` |
 | On-screen indicator: the agent console title shows when the AI is acting | `tasks.py`, adapters | fake adapter only |

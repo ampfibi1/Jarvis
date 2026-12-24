@@ -264,6 +264,10 @@ export interface StatusPayload {
   uptime_s?: number;
   tools?: string[];
   apps?: string[];
+  control_owner?: ControlOwner;
+  /** The current task, or the last one after it ended (check its state). */
+  active_task?: Task | null;
+  pending_approvals?: Approval[];
   [key: string]: unknown;
 }
 

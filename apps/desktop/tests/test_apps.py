@@ -43,6 +43,12 @@ def test_missing_app(fake_windows_env: dict[str, str]) -> None:
         r.resolve_executable("chrome")
 
 
+def test_installed_ids_leaves_out_apps_that_cannot_start(fake_windows_env: dict[str, str]) -> None:
+    r = AppResolver(DEFAULT_APPS, env=fake_windows_env)
+    ids = r.installed_ids()
+    assert "notepad" in ids and "edge" in ids and "chrome" not in ids
+
+
 def test_only_allowlisted_env_vars_expand() -> None:
     assert expand(r"%SystemRoot%\x.exe", {"SystemRoot": "C:\\Windows"}) == "C:\\Windows\\x.exe"
     assert expand(r"%TEMP%\evil.exe", {"TEMP": "C:\\Temp"}) is None
