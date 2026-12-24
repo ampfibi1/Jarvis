@@ -51,10 +51,10 @@ def pairing_link(link: LinkService, code: str) -> str:
     return f"{link.relay}/pair#{fields}" if link.relay else f"{PAIR_SCHEME}://pair?{fields}"
 
 
-def qr_matrix(text: str) -> list[list[bool]]:
-    """QR modules (True = dark), with the standard 4-module quiet zone."""
+def qr_matrix(text: str, border: int = 4) -> list[list[bool]]:
+    """QR modules (True = dark). The standard asks for a quiet zone of 4 modules."""
     qr = segno.make(text, error="m", micro=False)
-    return [[bool(v) for v in row] for row in qr.matrix_iter(border=4)]
+    return [[bool(v) for v in row] for row in qr.matrix_iter(border=border)]
 
 
 @dataclass

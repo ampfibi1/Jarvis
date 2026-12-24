@@ -124,7 +124,7 @@ class QrPanel:
     Used by the setup and by 'Add another device'.
     """
 
-    SIZE = 220
+    SIZE = 232
 
     def __init__(self, parent: tk.Misc) -> None:
         self.pairing: Pairing | None = None
@@ -178,7 +178,7 @@ class QrPanel:
         self.canvas.delete("all")
         if not text:
             return
-        m = qr_matrix(text)
+        m = qr_matrix(text, border=2)  # the white tile adds the rest
         cell = max(1, self.size // len(m))
         off = (self.size - cell * len(m)) // 2
         for y, row in enumerate(m):
