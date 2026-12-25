@@ -57,7 +57,8 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "extraProguardRules": "# The water: expo-gl finds these by name. Without this the app closes as soon as it is paired.\n-keep class expo.modules.gl.** { *; }\n-keepclassmembers class * extends android.view.View { public <init>(android.content.Context, expo.modules.kotlin.AppContext); }"
           }
         }
       ],
