@@ -16,11 +16,13 @@ import pytest
 from jarvis_desktop.config import Settings
 from jarvis_desktop.controller import (
     Controller,
+    _TalkAgent,
     pairing_link,
     qr_matrix,
 )
 from jarvis_desktop.link.identity import Identity, b64
 from jarvis_desktop.link.service import LinkService
+from jarvis_desktop.voice.talk import TalkError
 
 
 def _link(relay: str = "") -> LinkService:
@@ -115,6 +117,34 @@ def test_window_flow_pair_list_revoke_stop(agent, monkeypatch) -> None:
     assert c.status()["state"] == "stopped"
     assert c.resume()
     assert c.status()["state"] == "ready"
+
+
+def test_stop_works_although_the_agent_does_not_answer(agent) -> None:
+    """The button is as sure as the keys for STOP: it asks nobody."""
+    c, _runtime = agent
+
+    class Silent:
+        def stop(self) -> Any:
+            raise TimeoutError
+
+    asked, c._client = c._client, Silent()
+    try:
+        assert c.stop()
+    finally:
+        c._client = asked
+    assert c.status()["state"] == "stopped"
+    assert c.resume()
+
+
+def test_a_spoken_stop_that_failed_is_not_called_stopped(tmp_path) -> None:
+    class Refuses:
+        def stop(self) -> Any:
+            return 500, None
+
+    c = Controller(Settings(data_dir=tmp_path))
+    c._client = Refuses()  # type: ignore[assignment]
+    with pytest.raises(TalkError):
+        _TalkAgent(c).stop()
 
 
 def test_save_api_key_validates_and_reloads(agent, monkeypatch) -> None:

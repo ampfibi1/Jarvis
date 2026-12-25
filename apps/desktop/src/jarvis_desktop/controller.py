@@ -107,7 +107,8 @@ class _TalkAgent:
         self._command("task.answer", {"task_id": task_id, "answer": text})
 
     def stop(self) -> None:
-        self._c.stop()
+        if not self._c.stop():
+            raise TalkError("That did not work. Press STOP in the JARVIS window.")
 
     def voice(self, state: str) -> None:
         if self._c.runtime is not None:
@@ -317,6 +318,10 @@ class Controller:
         return payload if isinstance(payload, dict) else None
 
     def stop(self) -> bool:
+        if self.runtime is not None:
+            # At once, like the keys for STOP. A request could wait behind other work.
+            self.runtime.state.stop_from_thread("window")
+            return True
         code, _ = self.client.stop()
         return code == 200
 

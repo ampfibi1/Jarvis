@@ -24,6 +24,7 @@ from jarvis_desktop import gui, water_ball
 from jarvis_desktop import window_kit as kit
 from jarvis_desktop.config import Settings
 from jarvis_desktop.controller import Controller, Pairing
+from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.water_ball import WaterBall
 
 
@@ -521,6 +522,44 @@ def test_a_switch_that_cannot_be_saved_goes_back(
     window.root.update()
     assert window.ask_each.get() == before
     assert len(said) == 1
+
+
+@pytest.mark.parametrize("answer", [False, OSError("no answer")])
+def test_what_did_not_work_is_said(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch, answer: Any
+) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(kit, "ask", lambda _root, title, *_a: said.append(title))
+    monkeypatch.setattr(window, "sure", lambda *_a: True)
+    monkeypatch.setattr(window, "in_background", lambda _work, done: done(answer))
+    monkeypatch.setattr(window, "poll_once", lambda *_a: None)
+    window.stop()
+    window.revoke("d1", "Pixel")
+    assert said == ["JARVIS could not be stopped", "Pixel was not removed"]
+    answer = True
+    window.stop()
+    window.revoke("d1", "Pixel")
+    assert len(said) == 2
+
+
+def test_a_key_being_checked_leaves_the_next_one_alone(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks: list[Any] = []
+    monkeypatch.setattr(window, "in_background", lambda _work, done: checks.append(done))
+    first, second = list(KEY_HELP)[:2]
+    window.open_ai(first)
+    window.key_entry.insert(0, "first")
+    window.save_key()
+    window.choose_service(second)
+    window.key_entry.insert(0, "second")
+    window.save_key()  # one at a time, but not without a word
+    assert "Still checking" in str(window.key_msg.cget("text"))
+    checks[0](None)
+    assert window.key_entry.get() == "second"
+    window.save_key()
+    assert len(checks) == 2
+    checks[1](None)
 
 
 def _all(parent: tk.Misc) -> Iterator[tk.Misc]:

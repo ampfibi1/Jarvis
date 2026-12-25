@@ -12,6 +12,7 @@ import threading
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -547,20 +548,102 @@ def test_relay_does_not_wait_for_connections_that_are_dead(tmp_path: Path) -> No
 
     class Again(Dead):
         async def __aiter__(self) -> Any:
-            relay.rooms[me.room].phones.update({1: Dead(), 2: Dead()})  # type: ignore[dict-item]
+            relay.rooms[me.room].phones.update({1: gone, 2: there})
             yield frame(CLOSE, 1)
             yield frame(DATA, 2, b"hello")
+            await asyncio.sleep(0)
 
     relay = relay_module.Relay()
     dead: Any = Dead()
-    relay.rooms[me.room] = relay_module._Room(dead, {1: dead})
+    gone, there = relay_module._Phone(dead), relay_module._Phone(dead)
+    relay.rooms[me.room] = relay_module._Room(dead, {1: relay_module._Phone(dead)})
 
     async def go() -> None:
+        jobs = [asyncio.create_task(p.deliver()) for p in (gone, there)]
         again: Any = Again()
         await asyncio.wait_for(relay._host(again, me.room, f"Bearer {me.relay_secret}"), 2)
+        for job in jobs:
+            job.cancel()
 
     asyncio.run(go())
     assert got == [b"hello"] and not relay.rooms
+
+
+def test_a_phone_that_stops_reading_holds_up_nobody_else(tmp_path: Path) -> None:
+    """It left the Wi-Fi in the middle of a picture, for example."""
+    me = load_identity(tmp_path)
+
+    async def go() -> None:
+        async with await relay_module.start("127.0.0.1", 0) as server:
+            relay = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            address = f"{service.ws_address(relay)}/v1/phone/{me.room}"
+            async with _host(relay, me) as pc:
+                frames = _frames(pc)
+                gone = await ws_connect(address, max_queue=1, compression=None)
+                _, first, _ = await anext(frames)
+                async with ws_connect(address) as other:
+                    _, second, _ = await anext(frames)
+
+                    async def picture() -> None:
+                        for _ in range(500):
+                            await pc.send(frame(DATA, first, bytes(60_000)))
+                        await pc.send(frame(DATA, second, b"for you"))
+
+                    sending = asyncio.create_task(picture())
+                    try:
+                        assert await asyncio.wait_for(other.recv(), 8) == b"for you"
+                        # The one that is too slow is let go, and the PC is told.
+                        assert await asyncio.wait_for(anext(frames), 15) == (CLOSE, first, b"")
+                    finally:
+                        sending.cancel()
+                        gone.transport.abort()
+
+    asyncio.run(go())
+
+
+def test_a_phone_that_takes_nothing_for_a_minute_is_let_go(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(relay_module, "SEND_S", 0.05)
+    cut: list[bool] = []
+
+    class Stuck:
+        transport = SimpleNamespace(abort=lambda: cut.append(True))
+
+        async def send(self, _data: bytes) -> None:
+            await asyncio.sleep(30)
+
+        async def close(self, *_: Any) -> None:
+            assert cut
+
+    async def go() -> None:
+        stuck: Any = Stuck()
+        phone = relay_module._Phone(stuck)
+        phone.waiting.put_nowait(b"hello")
+        await asyncio.wait_for(phone.deliver(), 5)
+
+    asyncio.run(go())
+    assert cut == [True]
+
+
+def test_the_last_words_arrive_before_the_goodbye(tmp_path: Path) -> None:
+    me = load_identity(tmp_path)
+
+    async def go() -> None:
+        async with await relay_module.start("127.0.0.1", 0) as server:
+            relay = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+            async with (
+                _host(relay, me) as pc,
+                ws_connect(f"{service.ws_address(relay)}/v1/phone/{me.room}") as phone,
+            ):
+                _, number, _ = await anext(_frames(pc))
+                for n in range(50):
+                    await pc.send(frame(DATA, number, bytes([n]) * 60_000))
+                await pc.send(frame(CLOSE, number))
+                got = [m[0] async for m in phone]
+                assert got == list(range(50)) and phone.close_code == 1000
+
+    asyncio.run(go())
 
 
 @pytest.mark.parametrize("too_much", [1, HEAD])

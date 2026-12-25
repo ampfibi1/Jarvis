@@ -1180,6 +1180,8 @@ class JarvisWindow:
     # --- actions -----------------------------------------------------------------
     def save_key(self) -> None:
         if self._key_busy:
+            text = "Still checking the other key. Try again in a moment."
+            self.key_msg.config(text=text, foreground=MUTED)
             return
         key = self.key_entry.get()
         self._key_busy = True
@@ -1191,7 +1193,8 @@ class JarvisWindow:
             self._key_busy = False
             problem = "Something went wrong. Try again." if isinstance(r, Exception) else r
             if page is None or self._key_service != page:  # the user went elsewhere
-                self.render(force=True)
+                if self._key_service is None:  # else a key may be half typed there
+                    self.render(force=True)
                 return
             if problem:
                 self.key_btn.state(["!disabled"])
@@ -1256,7 +1259,15 @@ class JarvisWindow:
         return kit.ask(self.root, title, text, (("Cancel", ""), (action, "Danger"))) == 1
 
     def stop(self) -> None:
-        self.in_background(self.c.stop, lambda _r: None)
+        def done(ok: Any) -> None:
+            if ok is not True:
+                kit.ask(
+                    self.root,
+                    "JARVIS could not be stopped",
+                    "Press Ctrl+Alt+Shift+S, or quit JARVIS in the settings.",
+                )
+
+        self.in_background(self.c.stop, done)
 
     def resume(self) -> None:
         def done(ok: Any) -> None:
@@ -1266,8 +1277,14 @@ class JarvisWindow:
         self.in_background(self.c.resume, done)
 
     def revoke(self, device_id: str, name: str) -> None:
+        def done(ok: Any) -> None:
+            if ok is not True:
+                text = "If it is still in the list, it can still control this PC. Try again."
+                kit.ask(self.root, f"{name} was not removed", text)
+            self.poll_once()
+
         if self.sure(f"Remove {name}?", "It can no longer control this PC.", "Remove"):
-            self.in_background(lambda: self.c.revoke(device_id), lambda _r: self.poll_once())
+            self.in_background(lambda: self.c.revoke(device_id), done)
 
     # --- periodic refresh ------------------------------------------------------------
     def poll_once(self, then: Callable[[], object] | None = None) -> None:

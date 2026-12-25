@@ -27,13 +27,39 @@ from jarvis_desktop.link.noise import MAX_MESSAGE
 log = logging.getLogger(__name__)
 
 MAX_PHONES = 16
+# Messages that wait for one phone: 8 MB, more than the largest picture.
+MAX_WAITING = 128
+SEND_S = 60.0  # for one message, at most 64 KB
 _PATH = re.compile(r"/v1/(host|phone)/([A-Za-z0-9_-]{22})")
+
+
+class _Phone:
+    """A phone, and what waits for it: one that stopped reading must not hold up the
+    PC, and with it all other phones."""
+
+    def __init__(self, ws: ServerConnection) -> None:
+        self.ws = ws
+        self.waiting: asyncio.Queue[bytes | None] = asyncio.Queue(MAX_WAITING)
+
+    async def deliver(self) -> None:
+        with contextlib.suppress(ConnectionClosed):
+            try:
+                while (message := await self.waiting.get()) is not None:
+                    async with asyncio.timeout(SEND_S):
+                        await self.ws.send(message)
+            except TimeoutError:
+                self.cut()
+            await self.ws.close(1000)
+
+    def cut(self) -> None:
+        """Without a goodbye, which would wait behind all that it does not take."""
+        self.ws.transport.abort()
 
 
 @dataclass
 class _Room:
     host: ServerConnection
-    phones: dict[int, ServerConnection] = field(default_factory=dict)
+    phones: dict[int, _Phone] = field(default_factory=dict)
     last: int = 0
 
 
@@ -76,11 +102,13 @@ class Relay:
                 phone = room.phones.get(got[1]) if got else None
                 if got is None or phone is None:
                     continue
-                if got[0] == DATA:
-                    with contextlib.suppress(ConnectionClosed):
-                        await phone.send(got[2])
-                elif got[0] == CLOSE:
-                    self._close(phone, 1000)
+                if got[0] not in (DATA, CLOSE):
+                    continue
+                try:  # the goodbye comes after everything that was said before it
+                    phone.waiting.put_nowait(got[2] if got[0] == DATA else None)
+                except asyncio.QueueFull:
+                    del room.phones[got[1]]
+                    phone.cut()
         finally:
             if self.rooms.get(name) is room:
                 del self.rooms[name]
@@ -88,7 +116,7 @@ class Relay:
 
     def _empty(self, room: _Room) -> None:
         for phone in room.phones.values():
-            self._close(phone, 4503, "the PC left")
+            self._close(phone.ws, 4503, "the PC left")
 
     async def _phone(self, ws: ServerConnection, name: str) -> None:
         room = self.rooms.get(name)
@@ -99,7 +127,8 @@ class Relay:
             await ws.close(4429, "too many connections")
             return
         room.last = number = (room.last + 1) % 2**32
-        room.phones[number] = ws
+        phone = room.phones[number] = _Phone(ws)
+        delivering = asyncio.create_task(phone.deliver())
         try:
             await room.host.send(frame(OPEN, number))
             async for message in ws:
@@ -110,6 +139,7 @@ class Relay:
                     return
                 await room.host.send(frame(DATA, number, message))
         finally:
+            delivering.cancel()
             room.phones.pop(number, None)
             with contextlib.suppress(ConnectionClosed):
                 await room.host.send(frame(CLOSE, number))
