@@ -3,6 +3,7 @@ import { createRoot, type TestInstance } from 'test-renderer';
 
 import HomeScreen from '../app/home';
 import { AgentRequestError } from '../src/services/agentClient';
+import { MAX_ANSWER_LEN } from '../src/protocol/types';
 import { store } from '../src/state/store';
 import { approval, ev, task } from './helpers/fixtures';
 
@@ -11,7 +12,9 @@ const mockSubmit = jest.fn(() => Promise.resolve());
 const mockSave = jest.fn((_id: string, _name: string) => Promise.resolve());
 const mockRun = jest.fn((_id: number) => Promise.resolve());
 const mockTalk = jest.fn(() => Promise.resolve());
+const mockEnd = jest.fn(() => Promise.resolve());
 const mockSetup = jest.fn(() => Promise.resolve());
+const mockStop = jest.fn(() => Promise.resolve());
 const mockTask = jest.fn((_type: string, _id: string) => Promise.resolve());
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/home' }));
@@ -19,7 +22,7 @@ jest.mock('../src/features/screen/useLiveScreen', () => ({ useLiveScreen: () => 
 jest.mock('../src/features/voice/useConversation', () => ({
   useConversation: () => {
     const { Animated } = jest.requireActual<typeof import('react-native')>('react-native');
-    return { phase: 'off', heard: null, reply: null, error: null, active: false, start: () => mockTalk(), level: new Animated.Value(0) };
+    return { phase: 'off', heard: null, reply: null, error: null, active: false, start: () => mockTalk(), end: () => mockEnd(), level: new Animated.Value(0) };
   },
 }));
 jest.mock('../src/services/session', () => ({
@@ -30,7 +33,7 @@ jest.mock('../src/services/session', () => ({
   currentCredential: () => null,
   respondApproval: jest.fn(),
   describeError: (e: Error) => e.message,
-  emergencyStop: jest.fn(),
+  emergencyStop: () => mockStop(),
   send: jest.fn(),
   saveRoutine: (id: string, name: string) => mockSave(id, name),
   runRoutine: (id: number) => mockRun(id),
@@ -71,6 +74,27 @@ it('shows the question and sends typed text as its answer', async () => {
   await press('Send to PC');
   expect(mockAnswer).toHaveBeenCalledWith(task().task_id, 'the second one');
   expect(mockSubmit).not.toHaveBeenCalled();
+});
+
+it('does not cut a long answer without a word', async () => {
+  await show({ state: 'needs_user_input', question: 'What should the letter say?' });
+  await press('Type an answer');
+  const input = () => all((i) => typeof i.props.onChangeText === 'function')[0]!;
+  await act(async () => input().props.onChangeText('x'.repeat(MAX_ANSWER_LEN + 1)));
+  await press('Send to PC');
+  expect(mockAnswer).not.toHaveBeenCalled();
+  expect(screen()).toContain(`Too long (${MAX_ANSWER_LEN + 1}/${MAX_ANSWER_LEN} characters)`);
+  expect(input().props.value).toHaveLength(MAX_ANSWER_LEN + 1);
+});
+
+it('a typed stop ends the conversation too, like the button', async () => {
+  await show({ state: 'executing' });
+  await press('Type instead');
+  const input = all((i) => typeof i.props.onChangeText === 'function')[0]!;
+  await act(async () => input.props.onChangeText('stop'));
+  await press('Send to PC');
+  expect(mockStop).toHaveBeenCalledTimes(1);
+  expect(mockEnd).toHaveBeenCalledTimes(1);
 });
 
 it('shows what came out of a spoken task when nobody read it out', async () => {

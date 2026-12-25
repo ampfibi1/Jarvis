@@ -295,11 +295,15 @@ export function useConversation() {
     const ending = (async () => {
       // A microphone that is still starting can only be stopped once it runs.
       await startingRef.current?.catch(() => undefined);
+      const unused = recordingRef.current;
       await stopRecorder();
+      // Every recording is a new file. This one goes nowhere, so it must not stay here.
+      const uri = unused ? recorder.uri : null;
+      if (uri) void deleteFile(uri);
     })();
     endingRef.current = ending;
     await ending;
-  }, [stopRecorder]);
+  }, [recorder, stopRecorder]);
   endRef.current = end;
 
   // Follow the task JARVIS is working on: speak approvals, questions, results.

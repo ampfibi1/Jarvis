@@ -23,6 +23,7 @@ const mockRec = {
 const mockTranscribe = jest.fn();
 const mockSubmit = jest.fn();
 const mockStop = jest.fn(() => Promise.resolve());
+const mockDelete = jest.fn((_uri: string) => Promise.resolve());
 const mockVoice = jest.fn();
 const mockSpeak = jest.fn((_t: string, o: { onDone: () => void; onStart?: () => void }): void => o.onDone());
 
@@ -41,7 +42,7 @@ jest.mock('expo-speech', () => ({
 jest.mock('../src/services/http', () => ({ transcribe: () => mockTranscribe() }));
 jest.mock('../src/services/credentials', () => ({ authHeader: () => 'x' }));
 jest.mock('../src/services/upload', () => ({
-  deleteFile: () => Promise.resolve(),
+  deleteFile: (uri: string) => mockDelete(uri),
   fileSize: () => Promise.resolve(100),
   nativeUploader: jest.fn(),
 }));
@@ -228,4 +229,15 @@ describe('without a working voice', () => {
     await wait(30_000);
     expect(hook.phase).not.toBe('speaking');
   });
+});
+
+it.each(['ended', 'quiet'])('leaves no recording on the phone (%s)', async (how) => {
+  await act(async () => hook.start());
+  expect(mockDelete).not.toHaveBeenCalled();
+  if (how === 'ended') await act(async () => hook.end());
+  else await wait(16_000); // nobody said anything
+  expect(hook.phase).toBe('off');
+  expect(mockRec.running).toBe(false);
+  expect(mockDelete).toHaveBeenCalledTimes(1);
+  expect(mockDelete).toHaveBeenCalledWith('file:///rec.m4a');
 });

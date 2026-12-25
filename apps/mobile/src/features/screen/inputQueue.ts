@@ -38,6 +38,8 @@ export class InputQueue {
   private lastSent = -Infinity;
   private tries = 0;
   private timerArmed = false;
+  /** clear() came while a request was under way: it is not tried again. */
+  private dropped = false;
 
   constructor(
     private readonly send: (p: ManualInputPayload) => Promise<unknown>,
@@ -72,7 +74,8 @@ export class InputQueue {
   /** Drops everything not yet sent. */
   clear(): void {
     this.queue = [];
-    if (!this.inFlight) this.current = null;
+    if (this.inFlight) this.dropped = true;
+    else this.current = null;
   }
 
   private later(ms: number) {
@@ -108,12 +111,19 @@ export class InputQueue {
     new Promise<unknown>((resolve) => resolve(this.send(p))).then(
       () => {
         this.inFlight = false;
+        this.dropped = false;
         this.current = null;
         this.onSent(p);
         this.pump();
       },
       (e: unknown) => {
         this.inFlight = false;
+        if (this.dropped) {
+          this.dropped = false;
+          this.current = null;
+          this.pump();
+          return;
+        }
         const code = errorCode(e);
         const retryable = code !== null && RETRYABLE.has(code);
         // A newer cursor position is waiting: skip retrying this one.

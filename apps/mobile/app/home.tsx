@@ -120,6 +120,7 @@ export default function HomeScreen() {
     const d = decideSubmission(text);
     if (d.kind === 'empty') return;
     if (d.kind === 'stop') {
+      void talk.end();
       await emergencyStop().catch((e) => setError(describeError(e)));
       setText('');
       return;
@@ -128,11 +129,15 @@ export default function HomeScreen() {
       setError(`Too long (${d.length}/${MAX_INSTRUCTION_LEN} characters).`);
       return;
     }
+    if (asking && d.instruction.length > MAX_ANSWER_LEN) {
+      setError(`Too long (${d.instruction.length}/${MAX_ANSWER_LEN} characters).`);
+      return;
+    }
     setBusy(true);
     setAiCard(false);
     try {
       // While JARVIS waits for an answer, what you type is that answer.
-      if (asking) await answerTask(current.task_id, d.instruction.slice(0, MAX_ANSWER_LEN));
+      if (asking) await answerTask(current.task_id, d.instruction);
       else await submitTask(d.instruction, 'text', null);
       setText('');
       setTyping(false);

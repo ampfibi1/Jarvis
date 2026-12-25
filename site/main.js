@@ -227,6 +227,7 @@ function stop() {
   run++;
   voice(0);
   $('send').classList.remove('asked');
+  for (const el of log.querySelectorAll('.now')) el.classList.remove('now');
   for (const el of log.querySelectorAll('.ask div, .talk > button')) el.remove();
   if ($('state').className === 'red') return;
   show('stopped');

@@ -1035,7 +1035,7 @@ class TaskManager:
                 continue
             out.append(
                 {
-                    "minutes_ago": round(age_min),
+                    "minutes_ago": max(0, round(age_min)),
                     "request": t.instruction[:300],
                     "outcome": t.state,
                     "result": (t.message or "")[:300],

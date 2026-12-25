@@ -17,7 +17,8 @@ export default function PairScreen() {
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={st.page} keyboardShouldPersistTaps="handled">
         <View style={{ width: '100%', maxWidth: 400 }}>
-          <PairForm initial={initial} onPaired={() => router.replace('/home')} />
+          {/* The key: another link may be opened while this page is open already. */}
+          <PairForm key={initial?.code} initial={initial} onPaired={() => router.replace('/home')} />
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

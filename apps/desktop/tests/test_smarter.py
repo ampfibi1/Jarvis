@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -294,6 +296,23 @@ def test_recent_requests_are_given_as_context(ai, provider) -> None:  # noqa: F8
     prompt = provider.prompts[-1]
     assert "open notepad" in prompt
     assert prompt.count("</recent>") == 1  # an earlier result cannot close the fence
+
+
+def test_a_clock_set_back_does_not_put_earlier_requests_in_the_future(
+    ai,  # noqa: F811
+    ai_state,  # noqa: F811
+    provider,  # noqa: F811
+) -> None:
+    provider.decisions = [done()]
+    submit(ai, "open notepad")
+    wait_until(ai, task_state("completed"))
+    for task in ai_state.tasks.tasks.values():
+        task.updated_at = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
+    provider.decisions = [done()]
+    submit(ai, "do that again")
+    wait_until(ai, lambda s: s["active_task"]["instruction"] == "do that again")
+    wait_until(ai, task_state("completed"))
+    assert re.search(r'"minutes_ago": ?0\b', provider.prompts[-1])
 
 
 def proof(evidence: str, summary: str = "It shows 400.") -> AgentDecision:

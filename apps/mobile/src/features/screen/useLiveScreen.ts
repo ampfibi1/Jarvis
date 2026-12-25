@@ -25,13 +25,13 @@ export function useLiveScreen(enabled = true, maxWidth = SCREEN_MAX_WIDTH) {
   const inFlight = useRef(false);
   const lastStart = useRef(0);
   const kickTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Something changed on the PC while a picture was under way: another one follows it. */
   const again = useRef(false);
+  const kickRef = useRef<(delayMs?: number) => void>(() => undefined);
+  const gone = useRef(false);
 
   const refresh = useCallback(async () => {
-    if (inFlight.current) {
-      again.current = true;
-      return;
-    }
+    if (inFlight.current) return;
     inFlight.current = true;
     lastStart.current = Date.now();
     try {
@@ -41,6 +41,10 @@ export function useLiveScreen(enabled = true, maxWidth = SCREEN_MAX_WIDTH) {
       if (!isTransient(e)) setError(describeError(e));
     } finally {
       inFlight.current = false;
+      if (again.current) {
+        again.current = false;
+        kickRef.current(0);
+      }
     }
   }, [maxWidth]);
 
@@ -50,27 +54,26 @@ export function useLiveScreen(enabled = true, maxWidth = SCREEN_MAX_WIDTH) {
    */
   const kick = useCallback(
     (delayMs = 150) => {
-      if (kickTimer.current) return;
+      if (kickTimer.current || gone.current) return;
       const wait = Math.max(delayMs, lastStart.current + KICK_GAP_MS - Date.now());
       kickTimer.current = setTimeout(() => {
         kickTimer.current = null;
-        void refresh().then(() => {
-          if (again.current) {
-            again.current = false;
-            kick(0);
-          }
-        });
+        if (inFlight.current) again.current = true;
+        else void refresh();
       }, wait);
     },
     [refresh],
   );
+  kickRef.current = kick;
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    gone.current = false;
+    return () => {
+      gone.current = true;
       if (kickTimer.current) clearTimeout(kickTimer.current);
-    },
-    [],
-  );
+      kickTimer.current = null;
+    };
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
