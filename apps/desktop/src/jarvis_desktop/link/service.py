@@ -26,6 +26,7 @@ log = logging.getLogger(__name__)
 
 MAX_PHONES = 16  # connections at the same time, not paired phones
 MAX_WAITING = 256  # messages of one phone; a recording of 4 MB is 64
+LISTEN_AGAIN_S = 3.0  # when the port is taken
 RETRY_S = (1, 2, 5, 10, 30, 60)
 DIRECT_PATH = "/link"
 
@@ -243,19 +244,25 @@ class LinkService:
             if ws.request is not None and ws.request.path == DIRECT_PATH:
                 await self._handle(_SocketPipe(ws))
 
-        try:
-            async with ws_serve(
-                phone,
-                self.listen_on,
-                self.direct_port,
-                max_size=MAX_MESSAGE,
-                compression=None,
-                open_timeout=10,
-                server_header=None,
-            ):
-                self.direct_online = True
-                await asyncio.Future()
-        except OSError as e:
-            log.warning("no direct connection", extra={"fields": {"reason": str(e)}})
-        finally:
-            self.direct_online = False
+        told = False
+        while True:
+            try:
+                async with ws_serve(
+                    phone,
+                    self.listen_on,
+                    self.direct_port,
+                    max_size=MAX_MESSAGE,
+                    compression=None,
+                    open_timeout=10,
+                    server_header=None,
+                ):
+                    self.direct_online = True
+                    await asyncio.Future()
+            except OSError as e:
+                # Another program has the port, perhaps only for a moment.
+                if not told:
+                    log.warning("no direct connection", extra={"fields": {"reason": str(e)}})
+                    told = True
+            finally:
+                self.direct_online = False
+            await asyncio.sleep(LISTEN_AGAIN_S)

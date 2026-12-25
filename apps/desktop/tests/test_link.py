@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import os
 import socket
@@ -177,6 +178,15 @@ def _free_port() -> int:
         return int(s.getsockname()[1])
 
 
+def _free_pair() -> int:
+    """A port with a free one after it, which the direct connection takes."""
+    while True:
+        port = _free_port()
+        with contextlib.suppress(OSError, OverflowError), socket.socket() as s:
+            s.bind(("127.0.0.1", port + 1))
+            return port
+
+
 @pytest.fixture(scope="module")
 def relay() -> Iterator[str]:
     """Our own relay, or the one at JARVIS_TEST_RELAY (relay/ under `wrangler dev`)."""
@@ -216,7 +226,7 @@ def pc(relay: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
     monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", dict)
     # Not on the network cards: Windows would ask the person at this PC.
     monkeypatch.setattr(service.LinkService, "listen_on", "127.0.0.1")
-    settings = Settings(data_dir=tmp_path, port=_free_port(), relay=relay, direct=True)
+    settings = Settings(data_dir=tmp_path, port=_free_pair(), relay=relay, direct=True)
     runtime = Runtime(settings, use_fake=True)
     runtime.state.auth_failure_delay_s = 0
     thread = threading.Thread(target=runtime.run, daemon=True)
@@ -227,6 +237,25 @@ def pc(relay: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[
     runtime.request_exit()
     thread.join(10)
     assert not thread.is_alive()
+
+
+def test_waits_for_a_port_that_another_program_has(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(service.LinkService, "listen_on", "127.0.0.1")
+    monkeypatch.setattr(service, "LISTEN_AGAIN_S", 0.05)
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        link = service.LinkService(
+            Identity(b"\x01" * 32, "s" * 43), 1, direct_port=other.getsockname()[1]
+        )
+        link.start()
+        time.sleep(0.4)
+        assert not link.direct_online
+    try:
+        _until(lambda: link.direct_online)
+    finally:
+        link.stop()
+    assert not link.direct_online
 
 
 class _Phone:
