@@ -57,6 +57,26 @@ def test_one_ok_for_an_app() -> None:
     assert "open Paint and work in it" in str(note_for(View(), status(scope=opens)))
 
 
+def test_a_problem_does_not_hide_the_question() -> None:
+    asked = status("needs_user_input")
+    asked["active_task"]["question"] = "Where should I save it?"
+    note = note_for(View(problem="I did not hear you."), asked)
+    assert note is not None and note.text == "Where should I save it?"
+    assert note.small == ("I did not hear you.",) and note.buttons[0][0] == "Answer"
+
+
+def test_a_paused_task_says_so_and_can_go_on() -> None:
+    paused = status("paused")
+    view = View("working", heard="Open the calculator")
+    held = note_for(view, {**paused, "control_owner": "human", "control_by": "Pixel"})
+    assert held is not None and held.title == "Paused"
+    assert "Pixel" in held.text and held.buttons == () and held.seconds is None
+    for v in (view, View()):
+        free = note_for(v, {**paused, "control_owner": "none", "control_by": None})
+        assert free is not None and [b[1] for b in free.buttons] == ["continue"]
+    assert note_for(View(), status("paused", "Pixel")) is None  # continued on the phone
+
+
 def test_a_task_from_the_phone_is_answered_on_the_phone() -> None:
     assert note_for(View(), status(device="Pixel")) is None
     assert pending(status(device="Pixel")) is None
@@ -194,6 +214,27 @@ def test_a_phone_works_next_to_it(agent: Any) -> None:  # noqa: F811
     talk.voice("listening")
     talk.voice("off")
     assert runtime.state.voice == "listening"
+
+
+def test_going_on_after_a_phone_had_control(agent: Any) -> None:  # noqa: F811
+    from test_tasks import act, done
+
+    c, runtime = agent
+    enter = act("keyboard_press", '{"key": "enter"}', "Press Enter")
+    provider = ScriptedProvider([enter, done("Sent.")])
+    runtime.provider = provider
+    runtime.state.provider_factory = lambda: provider
+    c.talk()._agent.submit("Press Enter", "en")
+    asks = wait(lambda: pending(c.live_status()))
+    assert c.client.command("control.take")[0] == 200  # as a phone does
+    assert c.client.command("control.release")[0] == 200
+    assert c.answer_approval(asks, "approve") is None
+    wait(lambda: c.live_status()["active_task"]["state"] == "paused")
+    note = note_for(View(), c.live_status())
+    assert note is not None and note.buttons[0][1] == "continue"
+    assert c.resume_task() is None
+    wait(lambda: c.live_status()["active_task"]["state"] == "completed")
+    assert "finished" in c.resume_task()
 
 
 def test_the_agents_own_words_for_a_problem(agent: Any) -> None:  # noqa: F811

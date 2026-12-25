@@ -29,7 +29,9 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
 - **An OK** is given with the buttons on the note, never by voice. A connected phone shows the same question; either answer counts.
 - **"Stop"** said aloud stops everything, like the STOP button. While JARVIS works it does not listen: use **Ctrl+Alt+Shift+S** then.
 - **Answers are read aloud** if Windows has a voice for the language (*Windows Settings → Time & language → Speech*). Windows has none for Bangla and some others; the note always shows the words.
-- **It hears nothing?** Windows uses the microphone chosen in *Settings → System → Sound*. *Settings → Privacy & security → Microphone* must allow desktop apps.
+- **Any STOP** also ends the talking: the microphone goes off at once, and JARVIS stops reading aloud.
+- **Somebody takes control from a phone?** The task waits. When they give control back, press **Continue** on the note.
+- **It hears nothing?** Speak a little louder or come closer. Windows uses the microphone chosen in *Settings → System → Sound*. *Settings → Privacy & security → Microphone* must allow desktop apps.
 - **Switch it off** in **Settings → Talking on this PC**. A phone can be connected at any time under **Devices**; it works as before.
 
 ### The water ball

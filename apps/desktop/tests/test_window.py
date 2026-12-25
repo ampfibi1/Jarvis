@@ -423,5 +423,8 @@ def test_the_buttons_of_the_note(window: gui.JarvisWindow, monkeypatch: pytest.M
     assert given == []
     window.answer_note("approve_task", "a1")
     assert given == [(asks, "approve_task")]
+    monkeypatch.setattr(window.c, "resume_task", lambda: given.append("on"))
+    window.answer_note("continue", None)
+    assert given[1:] == ["on"]
     window.answer_note("ai", None)
     assert window.page == "ai"

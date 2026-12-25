@@ -147,6 +147,10 @@ def status_view(
         if task.get("state") in ("awaiting_approval", "needs_user_input"):
             where = "at the top of the screen" if from_here(task) else "on your phone"
             return "Waiting for you", AMBER, f"JARVIS has a question. Answer it {where}."
+        if task.get("state") in ("paused", "connection_lost"):
+            if from_here(task):
+                return "Paused", AMBER, "The task waits. Continue it at the top of the screen."
+            return "Paused", AMBER, "The task waits. Continue it on your phone."
         return "Working", ACCENT, "Doing a task. Press STOP to end it."
     if status.get("planner") == "not_configured":
         return "Ready", GREEN, "Your phone can see and control this PC."
@@ -555,16 +559,17 @@ class JarvisWindow:
         elif action == "microphone":
             self.talk.forget()
             webbrowser.open(MICROPHONE_SETTINGS)
+        elif action == "continue":
+            self.in_background(self.c.resume_task, self._explain)
         else:
             now = pending(self.c.live_status())
             if now is None or now["approval_id"] != approval:
                 return  # answered on the phone meanwhile, or too late
+            self.in_background(lambda: self.c.answer_approval(now, action), self._explain)
 
-            def done(problem: Any) -> None:
-                if problem:
-                    kit.ask(self.root, "That did not work", str(problem))
-
-            self.in_background(lambda: self.c.answer_approval(now, action), done)
+    def _explain(self, problem: Any) -> None:
+        if problem:
+            kit.ask(self.root, "That did not work", str(problem))
 
     def toggle_pc_voice(self) -> None:
         self.c.set_pc_voice(not self.c.settings.pc_voice)

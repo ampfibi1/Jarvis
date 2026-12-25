@@ -271,6 +271,12 @@ class Controller:
         )
         return None if code == 200 else _reason(body)
 
+    def resume_task(self) -> str | None:
+        """A paused task goes on. Returns an error message, or None on success."""
+        task = (self.live_status() or {}).get("active_task") or {}
+        code, body = self.client.command("task.resume", {"task_id": task.get("task_id")})
+        return None if code == 200 else _reason(body)
+
     # --- water ball ---------------------------------------------------------
     def set_island(self, on: bool) -> None:
         write_setting(self.settings.data_dir, "JARVIS_ISLAND", "true" if on else "false")

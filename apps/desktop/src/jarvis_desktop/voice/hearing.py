@@ -31,7 +31,7 @@ _LEARN_MS = 1000
 _WARM_UP_MS = 300  # a microphone comes up from nothing, which is not the room
 _ABOVE_ROOM = 12.0
 _STILL_ABOVE = 8.0
-_QUIETEST_SPEECH = -52.0
+_QUIETEST_SPEECH = -62.0  # a soft voice, or a microphone that is turned down
 
 State = Literal["waiting", "speaking", "done", "nothing"]
 

@@ -14,7 +14,9 @@ from typing import Any, Literal
 
 from jarvis_desktop.voice.talk import View
 
-Action = Literal["talk", "end", "ai", "resume", "microphone", "approve", "approve_task", "reject"]
+Action = Literal[
+    "talk", "end", "ai", "resume", "microphone", "continue", "approve", "approve_task", "reject"
+]
 Button = tuple[str, Action, str]  # words, what it does, look
 
 THIS_PC = "this PC"
@@ -63,6 +65,9 @@ def note_for(view: View, status: dict[str, Any] | None) -> Note | None:
     if approval is not None:
         return _question(approval)
     heard = view.heard or ""
+    task = (status or {}).get("active_task") or {}
+    if view.phase in ("off", "working") and from_here(task) and task.get("state") == "paused":
+        return _paused(status or {})
     if view.phase in ("listening", "hearing"):
         said = view.problem or view.reply or "Say what to do, in any language."
         return Note("Listening", _short(said), buttons=(_END,))
@@ -72,14 +77,24 @@ def note_for(view: View, status: dict[str, Any] | None) -> Note | None:
         return Note("JARVIS", _short(view.reply or ""), heard, buttons=(_END,))
     if view.phase in ("working", "approval"):
         return Note("Working", heard=heard, seconds=WORKING_SECONDS)
+    if from_here(task) and task.get("state") == "needs_user_input" and task.get("question"):
+        answer: Button = ("Answer", "talk", "Primary")
+        small = (view.problem,) if view.problem else ()
+        question = _short(str(task["question"]))
+        return Note("JARVIS asks", question, small=small, buttons=(answer,), asks=True)
     if view.problem:
         button = _HELP.get(view.help or "", ("Try again", "talk", "Primary"))
         return Note("JARVIS", view.problem, buttons=(button,), seconds=PROBLEM_SECONDS)
-    task = (status or {}).get("active_task") or {}
-    if from_here(task) and task.get("state") == "needs_user_input" and task.get("question"):
-        answer: Button = ("Answer", "talk", "Primary")
-        return Note("JARVIS asks", _short(str(task["question"])), buttons=(answer,), asks=True)
     return None
+
+
+def _paused(status: dict[str, Any]) -> Note:
+    """Somebody took control from a phone. The task waits until that is over."""
+    if status.get("control_owner") == "human":
+        who = status.get("control_by") or "Somebody"
+        return Note("Paused", f"{who} is controlling this PC. The task waits.", asks=True)
+    go_on: Button = ("Continue", "continue", "Primary")
+    return Note("Paused", "The task waits for you.", buttons=(go_on,), asks=True)
 
 
 def _question(a: dict[str, Any]) -> Note:

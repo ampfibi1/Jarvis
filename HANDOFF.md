@@ -1276,6 +1276,7 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **Without a phone** the window counts as set up once there is an AI key (`JarvisWindow.set_up`); "Use this PC" on the first page leads to the key.
 - **Shared words:** "stop" and JARVIS's own sentences come from the app. After a change in `stopWords.ts` or `spoken.ts` run `python scripts/sync_words.py`; a test compares them.
 - **Settings:** `JARVIS_PC_VOICE` (button and keys) and `JARVIS_SPEAK` (read aloud), both on.
+- **After 0.10.0** (branch `claude/pc-voice-fixes`): every STOP ends the conversation (`Talk._watch`), softer voices count, a microphone that sends nothing between words is no error, and a task that a phone paused can go on from the note.
 - **Checked:** the whole program with a made-up voice and a pretend desktop, Gemini with a computer-made voice, the owner's microphone (loudness only), and that the program in front stays in front.
 - **Not checked:** a person really talking to it, other microphones, noisy rooms, OpenRouter for speech.
 - **Not there:** a wake word. It would need a microphone that is always on.

@@ -75,6 +75,16 @@ def test_a_quiet_microphone_is_heard_too() -> None:
     assert feed(Ear(), (-72, 1000), (-46, 1000), (-72, 1300))[-1] == "done"
 
 
+def test_a_soft_voice_in_a_quiet_room_is_heard() -> None:
+    assert feed(Ear(), (-75, 1000), (-57, 1500), (-75, 1300))[-1] == "done"
+    words = [(-57, 400), (-75, 100)] * 5
+    assert feed(Ear(), *words, (-75, 1300))[-1] == "done"  # from the first moment on
+
+
+def test_a_fan_that_starts_is_not_a_soft_voice() -> None:
+    assert "done" not in feed(Ear(), (-75, 2000), (-57, 9000))
+
+
 def test_a_click_or_a_cough_is_not_speech() -> None:
     assert feed(Ear(), (-65, 500), (-15, 100), (-65, 2000)) == ["waiting"]
 
@@ -377,7 +387,42 @@ def test_the_stop_button_ends_it(agent: Agent) -> None:
     agent.task("cancelled")
     agent.now["state"] = "stopped"
     ended(t)
-    assert voice.said == ["Stopped."] and voice.microphone.used == 1
+    assert voice.said == [] and voice.microphone.used == 1
+
+
+def test_stop_turns_the_microphone_off_at_once(agent: Agent) -> None:
+    t, voice = talk(agent, [])  # a silent room, not played fast
+    t.start()
+    until(lambda: voice.microphone.open == 1)
+    agent.now["state"] = "stopped"
+    ended(t, 0.5)
+    voice.microphone.frames = list(SENTENCE)
+    until(lambda: voice.microphone.open == 0, 0.5)
+    assert not agent.did("transcribe")
+
+
+def test_stop_ends_what_it_reads_aloud(agent: Agent) -> None:
+    agent.said = [("What is new?", "en")]
+    agent.on_submit = lambda: agent.task("completed", message="A very long story.")
+    t, _voice = talk(agent, SENTENCE)
+    cut: list[bool] = []
+    t._speak = lambda _text, _language, over: cut.append(over.wait(3))
+    t.start()
+    until(lambda: t.view.phase == "speaking")
+    agent.now["state"] = "stopped"
+    ended(t, 0.5)
+    until(lambda: cut == [True], 0.5)
+
+
+def test_an_old_conversation_does_not_end_the_next(agent: Agent) -> None:
+    t, _voice = talk(agent, [], [])
+    t.start()
+    old = t._ended
+    t.end()
+    t.start()
+    t._finish(old)
+    assert t.on
+    t.end()
 
 
 def test_ending_it_leaves_the_task_running(agent: Agent) -> None:
@@ -445,6 +490,43 @@ def test_a_microphone_that_gives_nothing_at_all_is_muted(agent: Agent) -> None:
     t.start()
     ended(t)
     assert t.view.help == "microphone" and "no sound" in (t.view.problem or "")
+
+
+def test_a_microphone_that_sends_nothing_between_words_works(agent: Agent) -> None:
+    """Some take all noise away: until somebody speaks there is no sound at all."""
+    agent.said = [("Open the calculator", "en")]
+    agent.on_submit = lambda: agent.task("completed", message="It is open.")
+    nothing = bytes(BYTES)
+    t, voice = talk(agent, [*[nothing] * 60, *sound(-25, 800), *[nothing] * 30], [nothing] * 400)
+    t.start()
+    ended(t)
+    assert voice.said == ["It is open."]
+    assert t.view.problem is None  # it gave sound before, so it is not muted
+
+
+def test_a_muted_microphone_shows_before_it_gives_up(agent: Agent) -> None:
+    t, voice = talk(agent)
+    voice.microphone.scripts = [[bytes(BYTES)] * 60]
+    t.start()
+    until(lambda: "no sound" in (t.view.problem or "").lower())
+    assert t.on
+    t.end()
+
+
+def test_it_says_that_it_heard_nobody(agent: Agent) -> None:
+    t, _voice = talk(agent)
+    t.start()
+    ended(t)
+    assert "did not hear" in (t.view.problem or "") and t.view.help is None
+
+
+def test_silence_after_a_task_is_no_problem(agent: Agent) -> None:
+    agent.said = [("Open the calculator", "en")]
+    agent.on_submit = lambda: agent.task("completed", message="It is open.")
+    t, _voice = talk(agent, SENTENCE)
+    t.start()
+    ended(t)
+    assert t.view.problem is None
 
 
 def test_a_problem_is_said_and_it_listens_again(agent: Agent) -> None:
