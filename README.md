@@ -34,10 +34,16 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 - **Simple things are instant.** *"Open Notepad"* or *"volume up"* need no AI call and even work without an AI
   key. Scrolling and opening the calculator or browser work like this in 67 languages; other languages use the AI.
 - **It stays out of your way.** After setup the PC shows only a ball of real-looking water at the top of the
-  screen. It vibrates while you speak, and its water runs while JARVIS works. Click it and it
-  becomes the JARVIS window; close the window and it is a ball again.
+  screen. It vibrates while you speak, and its water runs while JARVIS works. Click it: the ball falls, flows
+  out to every side and becomes the JARVIS window. Close the window and it is a ball again.
 
-  ![The water bar: resting, showing steps in English and Bangla, asking for an OK, done](docs/media/water-bar.gif)
+  ![The water ball falls, spreads out as water and becomes the JARVIS window; closing the window turns it back into the ball](docs/media/ball-to-window.gif)
+
+  The water is transparent and never stands still. Move the mouse over it to make rings and drops.
+
+  ![The water ball close up: text shows through it, and the mouse makes rings in it](docs/media/water-ball.gif)
+
+  <sub>Drawn by the program's own water code on a plain background, with invented tasks.</sub>
 
 - **One app on every screen.** The same calm design on a phone, a tablet and a computer.
 

@@ -1257,7 +1257,7 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **One water for all:** `assets/water.glsl` also draws the talk button of the phone app, the browser version and the website (`Water.tsx`, `water/ball.ts`, `site/src/water.ts`). After a change run `python scripts/sync_water.py`, then `npm run site:water` in `relay/`; a test compares the copies. This replaces the sloshing water with drops of v0.8.0, and `expo-sensors` with it.
 - **Everything else is formal** (owner's choice): STOP is a solid red button, the other buttons are plain, and the logo is a flat white ring with two waves (`scripts/make_icon.py`).
 - **Website:** buttons lean towards the mouse on a PC, and a pill glides between the tabs and the examples (`site/main.js`). Neither runs with reduced motion; touch screens have no leaning.
-- Still to do: `docs/media/water-bar.gif`, `docs/media/demo.gif`, `site/demo.gif` and `site/og.png` show the old bar and logo.
+- Still to do: `docs/media/demo.gif`, `site/demo.gif` and `site/og.png` show the old bar and logo.
 
 ## 2026-12-25: easy setup and one OK per app
 
