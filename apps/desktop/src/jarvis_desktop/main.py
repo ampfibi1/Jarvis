@@ -84,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
     p_save.add_argument("task_id")
     p_save.add_argument("name")
     sub.add_parser("mcp", help="offer JARVIS as a tool to Claude Code, Cursor, Codex, ... (stdio)")
-    sub.add_parser("set-api-key", help="store a Gemini or OpenRouter key in Credential Manager")
+    sub.add_parser("set-api-key", help="store an AI key (Gemini, OpenRouter, Claude, OpenAI, Grok)")
     sub.add_parser(
         "check-ai", aliases=["check-gemini"], help="verify the AI keys and show the models used"
     )
@@ -278,7 +278,9 @@ def _set_api_key() -> int:
     from jarvis_desktop.controller import KEY_NOT_USABLE
     from jarvis_desktop.security.secrets import clean_key, detect_service, store_api_key
 
-    key = clean_key(getpass.getpass("Gemini or OpenRouter API key (input hidden): "))
+    key = clean_key(
+        getpass.getpass("API key of Gemini, OpenRouter, Claude, OpenAI or Grok (input hidden): ")
+    )
     service = detect_service(key)
     if service is None:
         print(KEY_NOT_USABLE if key else "no key entered", file=sys.stderr)
@@ -314,9 +316,10 @@ def _doctor() -> int:
         return 2
     import threading
 
+    from jarvis_desktop.runtime import build_provider
     from jarvis_desktop.security.apps import AppResolver, load_apps
     from jarvis_desktop.security.catalog import build_catalog
-    from jarvis_desktop.security.secrets import get_api_keys, service_name
+    from jarvis_desktop.security.secrets import AI_SERVICES, get_api_keys, service_name
     from jarvis_desktop.tools import package, win32
 
     win32.set_dpi_awareness()
@@ -331,6 +334,15 @@ def _doctor() -> int:
         # Unlike ui_elements(), read() reports what went wrong.
         return f"{len(adapter.read_controls(window.hwnd))} controls" if window else "no window"
 
+    def connections() -> str:
+        """Every AI service can be loaded. Asks none of them."""
+        s = Settings(other_ai=("https://api.example.com/v1", "x"))
+        providers = build_provider(s, dict.fromkeys(AI_SERVICES, "x")).providers
+        for p in providers:
+            if hasattr(p, "connect"):
+                p.connect()
+        return ", ".join(p.name for p in providers)
+
     checks: dict[str, Any] = {
         "Installed": lambda: (
             "from the Microsoft Store" if package.is_packaged() else "as a program"
@@ -339,6 +351,7 @@ def _doctor() -> int:
         "Buttons by name": controls,
         "Start menu apps": lambda: f"{len(build_catalog(adapter.installed_apps()))} apps",
         "Built-in apps": lambda: ", ".join(AppResolver(load_apps(None)).installed_ids()),
+        "AI connections": connections,
         "Own AI": lambda: (Settings.from_env().local_ai or ("", "not set"))[1],
         "AI key": lambda: ", ".join(map(service_name, get_api_keys())) or "not set",
     }

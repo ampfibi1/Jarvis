@@ -7,7 +7,7 @@
 #   JARVIS.exe          the window most people use (no console)
 #   jarvis-desktop.exe  the command line (serve, pair, stop, ...)
 # One-folder builds start faster and are flagged by antivirus less often than
-# one-file builds. No secrets are bundled: the Gemini key lives in Windows
+# one-file builds. No secrets are bundled: the AI keys live in Windows
 # Credential Manager, the session token is created at runtime.
 # ruff: noqa
 import os
@@ -32,12 +32,13 @@ hidden = (
     collect_submodules("uvicorn")
     + collect_submodules("websockets")
     + collect_submodules("google.genai")
+    + collect_submodules("anthropic.resources")  # loaded only when used
     + collect_submodules("comtypes.gen")
     + ["keyring.backends.Windows", "comtypes.client.dynamic", "comtypes.stream"]
 )
 # keyring finds its Windows backend through package entry points, and some
 # libraries read their own version from metadata: ship that metadata.
-datas = copy_metadata("keyring") + copy_metadata("google-genai")
+datas = copy_metadata("keyring") + copy_metadata("google-genai") + copy_metadata("anthropic")
 # The window icon (PNG) used by the JARVIS window at runtime.
 datas += [("../apps/desktop/src/jarvis_desktop/assets", "jarvis_desktop/assets")]
 datas += [

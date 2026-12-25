@@ -19,7 +19,7 @@ py -3.13 -m venv .venv
 
 ### AI key (free)
 
-1. Create a key at Google AI Studio (aistudio.google.com → Get API key), or at OpenRouter (https://openrouter.ai/settings/keys; allow free models at https://openrouter.ai/settings/privacy). With both, Gemini is asked first and OpenRouter when it fails.
+1. Create a key at Google AI Studio (aistudio.google.com → Get API key), or at OpenRouter (https://openrouter.ai/settings/keys; allow free models at https://openrouter.ai/settings/privacy). With both, Gemini is asked first and OpenRouter when it fails. Paid keys (Claude, OpenAI, Grok) work the same way and are asked before the free ones; their models are `CLAUDE_MODEL`, `OPENAI_MODEL` and `GROK_MODEL`. Any other service with an OpenAI-style address: choose **Another AI service** in the window, or set `JARVIS_OTHER_AI_URL`, `JARVIS_OTHER_AI_MODEL` and `JARVIS_OTHER_AI_KEY`.
 2. Store it in Windows Credential Manager (it is never written to a file by JARVIS):
    ```powershell
    .venv\Scripts\jarvis-desktop set-api-key

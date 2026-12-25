@@ -46,6 +46,11 @@ FILE_KEYS = frozenset(
         "GEMINI_TRANSCRIBE_MODEL",
         "GEMINI_FALLBACK_MODELS",
         "OPENROUTER_MODELS",
+        "CLAUDE_MODEL",
+        "OPENAI_MODEL",
+        "GROK_MODEL",
+        "JARVIS_OTHER_AI_URL",
+        "JARVIS_OTHER_AI_MODEL",
         "JARVIS_PLANNER_SEND_SCREENSHOT",
         "JARVIS_MAX_TASK_STEPS",
         "JARVIS_APPROVAL_TIMEOUT_S",
@@ -186,6 +191,10 @@ def validate_relay(raw: str) -> str:
     return raw.lower()
 
 
+# Paid models, used only with a key of the user's own. Checked on 2026-12-26.
+DEFAULT_CLAUDE_MODEL = "claude-opus-5-6"
+DEFAULT_OPENAI_MODEL = "gpt-6.2-sol"
+DEFAULT_GROK_MODEL = "grok-4.7"
 # Placeholder default from the 2026-12-14 research (docs/GEMINI_INTEGRATION.md);
 # the agent checks it against the live model list at startup.
 DEFAULT_TEXT_MODEL = "gemini-3.8-flash"
@@ -295,6 +304,27 @@ def _local_ai(env: Mapping[str, str]) -> tuple[str, str] | None:
     return validate_local_ai_url(url), validate_local_model(model)
 
 
+def validate_other_ai_url(url: str) -> str:
+    """The address of an AI service on the internet. The key and the screen go there."""
+    try:
+        url = validate_local_ai_url(url)
+    except ConfigError:
+        url = ""
+    if not url.startswith("https://"):
+        raise ConfigError("The address must look like https://api.example.com/v1")
+    return url
+
+
+def _other_ai(env: Mapping[str, str]) -> tuple[str, str] | None:
+    """(address, model) of a service JARVIS has no page for, or None."""
+    url, model = env.get("JARVIS_OTHER_AI_URL", ""), env.get("JARVIS_OTHER_AI_MODEL", "")
+    if not url and not model:
+        return None
+    if not url or not model:
+        raise ConfigError("set JARVIS_OTHER_AI_URL and JARVIS_OTHER_AI_MODEL together")
+    return validate_other_ai_url(url), validate_local_model(model)
+
+
 def _bool(env: Mapping[str, str], key: str, default: bool) -> bool:
     raw = env.get(key)
     if raw is None or raw == "":
@@ -348,6 +378,10 @@ class Settings:
     gemini_transcribe_model: str = DEFAULT_TEXT_MODEL
     gemini_fallback_models: tuple[str, ...] = DEFAULT_FALLBACK_MODELS
     openrouter_models: tuple[str, ...] = ()  # empty: pick from the current free list
+    claude_model: str = DEFAULT_CLAUDE_MODEL
+    openai_model: str = DEFAULT_OPENAI_MODEL
+    grok_model: str = DEFAULT_GROK_MODEL
+    other_ai: tuple[str, str] | None = None  # (address, model)
     local_ai: tuple[str, str] | None = None  # (address, model) of the user's own AI
     planner_send_screenshot: bool = True
     max_task_steps: int = 25
@@ -421,6 +455,10 @@ class Settings:
             ),
             gemini_fallback_models=_models(env, "GEMINI_FALLBACK_MODELS", DEFAULT_FALLBACK_MODELS),
             openrouter_models=_free_models(env, "OPENROUTER_MODELS"),
+            claude_model=_model(env, "CLAUDE_MODEL", DEFAULT_CLAUDE_MODEL),
+            openai_model=_model(env, "OPENAI_MODEL", DEFAULT_OPENAI_MODEL),
+            grok_model=_model(env, "GROK_MODEL", DEFAULT_GROK_MODEL),
+            other_ai=_other_ai(env),
             local_ai=_local_ai(env),
             planner_send_screenshot=_bool(env, "JARVIS_PLANNER_SEND_SCREENSHOT", True),
             max_task_steps=_int(env, "JARVIS_MAX_TASK_STEPS", 25, 1, 100),

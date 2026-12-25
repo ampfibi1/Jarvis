@@ -76,13 +76,17 @@ def _patterns() -> list[tuple[re.Pattern[str], str]]:
                 f"(?P<{p}>.+)" if i % 2 else re.escape(p) for i, p in enumerate(parts)
             )
             found.append((re.compile(pattern, re.S), text))
-    return sorted(found, key=lambda one: -len(one[1]))  # the most exact first
+    # The most exact first; what begins with any name fits nearly everything.
+    return sorted(found, key=lambda one: (one[1].startswith("{"), -len(one[1])))
 
 
 def said(text: str) -> str:
     """A finished message of the agent, which writes English, in the chosen language."""
     if _chosen not in _COLUMNS or text in table():
         return tr(text)
+    parts = text.split(" / ")  # what several AI services said
+    if len(parts) > 1 and all(said(p) != p for p in parts):
+        return " / ".join(map(said, parts))
     for pattern, key in _patterns():
         if m := pattern.fullmatch(text):
             values = m.groupdict()

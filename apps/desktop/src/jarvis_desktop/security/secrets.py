@@ -13,8 +13,17 @@ from collections.abc import Mapping
 SERVICE = "jarvis-desktop"
 GEMINI = "gemini"
 OPENROUTER = "openrouter"
-# AI service -> (name shown to people, environment variable, name in the store)
+CLAUDE = "claude"
+OPENAI = "openai"
+GROK = "grok"
+OTHER = "other"  # any service that speaks OpenAI's dialect; its address is in the settings
+# AI service -> (name shown to people, environment variable, name in the store), in the
+# order JARVIS asks them: who pays for one wants it used.
 AI_SERVICES = {
+    CLAUDE: ("Claude", "ANTHROPIC_API_KEY", "anthropic_api_key"),
+    OPENAI: ("OpenAI", "OPENAI_API_KEY", "openai_api_key"),
+    GROK: ("Grok", "XAI_API_KEY", "xai_api_key"),
+    OTHER: ("another AI service", "JARVIS_OTHER_AI_KEY", "other_api_key"),
     GEMINI: ("Google Gemini", "GEMINI_API_KEY", "gemini_api_key"),
     OPENROUTER: ("OpenRouter", "OPENROUTER_API_KEY", "openrouter_api_key"),
 }
@@ -29,14 +38,27 @@ def clean_key(key: str) -> str:
     return "".join(c for c in key if unicodedata.category(c) != "Cf").strip()
 
 
-def detect_service(key: str) -> str | None:
-    """Which AI service a pasted key belongs to; None if JARVIS cannot use it."""
+def detect_service(key: str, page: str | None = None) -> str | None:
+    """Which AI service a pasted key belongs to; None if JARVIS cannot use it.
+
+    ``page``: the service whose page it was pasted on. It decides where the key does not say.
+    """
     key = clean_key(key)
     if len(key) < 20 or not key.isascii() or any(c.isspace() for c in key):
         return None
     if key.startswith("sk-or-"):
         return OPENROUTER
-    if key.startswith(("sk-", "sk_", "gsk_")):  # OpenAI, OpenCode, Anthropic, Groq, ...
+    if key.startswith("sk-ant-"):
+        return CLAUDE
+    if key.startswith(("AIza", "AQ.")):
+        return GEMINI
+    if key.startswith("xai-"):
+        return GROK
+    if key.startswith(("sk-proj-", "sk-svcacct-")) or "T3BlbkFJ" in key:
+        return OPENAI
+    if page in (CLAUDE, OPENAI, GROK):  # its service will say whether it is one
+        return page
+    if key.startswith(("sk-", "sk_", "gsk_")):  # DeepSeek, OpenCode, Groq, ...
         return None
     return GEMINI  # Google has changed its key format before, so do not insist on one
 

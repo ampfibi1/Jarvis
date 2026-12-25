@@ -62,7 +62,7 @@ PREFERRED = (
 # Too small or too specialised to plan desktop steps.
 UNSUITABLE = ("liquid/", "scaledown/")
 
-_AUDIO_FORMATS = {
+AUDIO_FORMATS = {
     "audio/mp4": "m4a",
     "audio/m4a": "m4a",
     "audio/x-m4a": "m4a",
@@ -445,7 +445,7 @@ class OpenRouterProvider:
                 "type": "input_audio",
                 "input_audio": {
                     "data": base64.b64encode(audio).decode(),
-                    "format": _AUDIO_FORMATS.get(mime_type, "m4a"),
+                    "format": AUDIO_FORMATS.get(mime_type, "m4a"),
                 },
             },
         ]

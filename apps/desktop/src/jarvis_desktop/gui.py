@@ -33,12 +33,12 @@ from jarvis_desktop import __version__
 from jarvis_desktop import window_kit as kit
 from jarvis_desktop.client import AgentClient, open_here
 from jarvis_desktop.config import ConfigError, Settings, make_folder, write_setting
-from jarvis_desktop.controller import Controller, Pairing, qr_matrix
-from jarvis_desktop.key_help import KEY_HELP
+from jarvis_desktop.controller import PAID_MODELS, Controller, Pairing, qr_matrix
+from jarvis_desktop.key_help import KEY_HELP, OTHER_ADDRESSES
 from jarvis_desktop.languages import OWN_NAMES, right_to_left, said, tr
 from jarvis_desktop.logging_setup import configure_logging
 from jarvis_desktop.note import Action, from_here, note_for, pending
-from jarvis_desktop.security.secrets import GEMINI
+from jarvis_desktop.security.secrets import GEMINI, OTHER
 from jarvis_desktop.tools import package
 from jarvis_desktop.water_ball import WaterBall
 from jarvis_desktop.window_kit import (
@@ -786,30 +786,39 @@ class JarvisWindow:
         self.render(force=True)
 
     def render_services(self) -> None:
-        """Which free AI to use. Its instructions open after the choice."""
+        """Which AI to use. Its instructions open after the choice."""
         saved = self.c.saved_services()
         if not self.set_up:  # no menu yet
             self._back(tr("Back"), self.close_ai)
         self._heading(
             tr("Talking and AI"),
             tr(
-                "Pick a free AI, and the next page shows how. It takes about 2 minutes. With two "
-                "keys, one takes over when the other is busy."
+                "Pick one, and the next page shows how. It takes about 2 minutes. With several "
+                "keys, one takes over when another is busy."
             ),
         )
-        rows = Rows(self.body)
+        rows, paid = None, False
         for service, help_ in KEY_HELP.items():
+            if rows is None or help_.paid != paid:
+                paid = help_.paid
+                self._section(tr("Paid, with your own account") if paid else tr("Free"))
+                rows = Rows(self.body)
             known = service in saved
-            side = rows.row(help_.title, tr(help_.summary), tr("Saved") if known else "")
+            summary = tr(help_.summary)
+            if known and paid:
+                summary = self._paid_model(service)
+            side = rows.row(tr(help_.title), summary, tr("Saved") if known else "")
             if known:
                 remove = partial(self.remove_key, service)
                 button(side, tr("Remove"), remove, "Ghost").pack(side="left", padx=(0, px(4)))
             button(
                 side,
-                tr("Change") if known else tr("Get a key"),
+                tr("Change") if known else tr("Add key") if paid else tr("Get a key"),
                 partial(self.choose_service, service),
                 "Primary" if service == GEMINI and not known else "",
             ).pack(side="left")
+        self._section(tr("On this PC"))
+        rows = Rows(self.body)
         own = self.c.settings.local_ai
         side = rows.row(
             tr(OWN_AI),
@@ -929,28 +938,76 @@ class JarvisWindow:
         else:
             self.render(force=True)
 
+    def _paid_model(self, service: str) -> str:
+        """The model that is asked with this key."""
+        if service == OTHER:
+            return (self.c.settings.other_ai or ("", ""))[1]
+        return str(getattr(self.c.settings, PAID_MODELS[service].lower()))
+
+    def _field(self, card: ttk.Frame, label: str, widget: tk.Widget) -> None:
+        ttk.Label(card, text=label, style="Card.Name.TLabel").pack(anchor="w")
+        widget.pack(fill="x", pady=(px(6), px(16)))
+
     def render_key_help(self, service: str) -> None:
         """Step 1b: how to get this key, and where to paste it."""
         help_ = KEY_HELP[service]
+        known = service in self.c.saved_services()
         self._back(tr("Choose another AI"), lambda: self.choose_service(None))
-        self._heading(tr("Get a free {name} key", name=help_.title))
+        if service == OTHER:
+            self._heading(tr(help_.title), tr(help_.summary))
+        elif help_.paid:
+            self._heading(tr("Use your own {name} key", name=help_.title))
+        else:
+            self._heading(tr("Get a free {name} key", name=help_.title))
         card = Panel(self.body, gap=16)
         self._numbered(card, help_.steps)
         links = ttk.Frame(card, style="Card.TFrame")
         links.pack(fill="x", pady=(px(16), px(20)))
         for name, url in help_.links:
             button(links, tr(name), _open(url)).pack(side="left", padx=(0, px(8)))
+        self.model_ids: dict[str, str] = {}
+        if help_.models:
+            now = self._paid_model(service)
+            self.model_ids = {f"{m}  ({tr(what)})": m for m, what in help_.models}
+            if now not in self.model_ids.values():  # from the settings file
+                self.model_ids[now] = now
+            names = list(self.model_ids)
+            self.model_box = ttk.Combobox(card, state="readonly", values=names, font=kit.font())
+            self.model_box.current(list(self.model_ids.values()).index(now))
+            self._field(card, tr("Model"), self.model_box)
+        elif service == OTHER:
+            self.address_box = ttk.Combobox(card, values=OTHER_ADDRESSES, font=kit.font())
+            self.address_box.set((self.c.settings.other_ai or ("", ""))[0])
+            self._field(card, tr("Address"), self.address_box)
         ttk.Label(card, text=tr("Your key"), style="Card.Name.TLabel").pack(anchor="w")
         row = ttk.Frame(card, style="Card.TFrame")
         row.pack(fill="x", pady=(px(6), 0))
-        self.key_btn = button(row, tr("Save key"), self.save_key, "Primary")
+        if service == OTHER:
+            self.key_btn = button(row, tr("Search"), self.search_models)
+        else:
+            text = tr("Save") if help_.paid else tr("Save key")
+            self.key_btn = button(row, text, self.save_key, "Primary")
         self.key_btn.pack(side="right", padx=(px(8), 0), fill="y")
         self.key_entry = ttk.Entry(row, show="•", font=kit.font())
         self.key_entry.pack(side="left", fill="x", expand=True)
-        self.key_entry.bind("<Return>", lambda _e: self.save_key())
+        press = self.search_models if service == OTHER else self.save_key
+        self.key_entry.bind("<Return>", lambda _e: press())
         self.key_entry.focus_set()
+        if service == OTHER:
+            line = ttk.Frame(card, style="Card.TFrame")
+            ttk.Label(card, text=tr("Model"), style="Card.Name.TLabel").pack(
+                anchor="w", pady=(px(16), 0)
+            )
+            line.pack(fill="x", pady=(px(6), 0))
+            self.save_btn = button(line, tr("Save"), self.save_other, "Primary")
+            self.save_btn.pack(side="right", padx=(px(8), 0), fill="y")
+            self.model_box = ttk.Combobox(line, font=kit.font())
+            self.model_box.set(self._paid_model(service))
+            self.model_box.pack(side="left", fill="x", expand=True)
         self.key_msg = Words(card, style="Card.Muted.TLabel")
         self.key_msg.pack(fill="x", pady=(px(8), 0))
+        if known and help_.paid:
+            self.key_msg.config(text=tr("A key is saved. Leave its field empty to keep it."))
         Words(
             self.body,
             tr(help_.note)
@@ -1315,7 +1372,10 @@ class JarvisWindow:
         button(side, tr("Quit"), self.quit, "Danger").pack()
 
     def _ai_names(self) -> str:
-        names = [KEY_HELP[s].title for s in self.c.saved_services() if s in KEY_HELP]
+        names = [
+            self._paid_model(s) if s == OTHER else KEY_HELP[s].title
+            for s in self.c.saved_services()
+        ]
         if self.c.settings.local_ai:
             names.insert(0, self.c.settings.local_ai[1])
         return ", ".join(names) or tr("Off")
@@ -1336,13 +1396,43 @@ class JarvisWindow:
 
     # --- actions -----------------------------------------------------------------
     def save_key(self) -> None:
+        key, page = self.key_entry.get(), self._key_service
+        model = self.model_ids[self.model_box.get()] if self.model_ids else None
+        self._check_key(self.key_btn, lambda: self.c.save_api_key(key, page, model))
+
+    def save_other(self) -> None:
+        url, key, model = self.address_box.get(), self.key_entry.get(), self.model_box.get()
+        self._check_key(self.save_btn, lambda: self.c.save_other_ai(url, key, model))
+
+    def search_models(self) -> None:
+        """Ask the service at this address which models the key can use."""
+        url, key, page = self.address_box.get(), self.key_entry.get(), self._key_service
+        box, btn, message = self.model_box, self.key_btn, self.key_msg
+        btn.state(["disabled"])
+        message.config(text=tr("Checking the key…"), foreground=MUTED)
+
+        def done(r: Any) -> None:
+            if self._key_service != page or not box.winfo_exists():
+                return
+            btn.state(["!disabled"])
+            if isinstance(r, Exception):
+                message.config(text=said(str(r)), foreground=RED_TEXT)
+                return
+            box.config(values=r)
+            if r and box.get() not in r:
+                box.set(r[0])
+            text = tr("{n} found.", n=len(r)) if r else tr("Type the name of the model.")
+            message.config(text=text, foreground=MUTED)
+
+        self.in_background(lambda: self.c.other_models(url, key), done)
+
+    def _check_key(self, pressed: ttk.Button, work: Callable[[], str | None]) -> None:
         if self._key_busy:
             text = tr("Still checking the other key. Try again in a moment.")
             self.key_msg.config(text=text, foreground=MUTED)
             return
-        key = self.key_entry.get()
         self._key_busy = True
-        self.key_btn.state(["disabled"])
+        pressed.state(["disabled"])
         self.key_msg.config(text=tr("Checking the key…"), foreground=MUTED)
         page = self._key_service
 
@@ -1354,15 +1444,15 @@ class JarvisWindow:
                     self.render(force=True)
                 return
             if problem:
-                self.key_btn.state(["!disabled"])
+                pressed.state(["!disabled"])
                 self.key_msg.config(text=said(problem), foreground=RED_TEXT)
                 return
             self.close_ai()
 
-        self.in_background(lambda: self.c.save_api_key(key), done)
+        self.in_background(work, done)
 
     def remove_key(self, service: str) -> None:
-        name = KEY_HELP[service].title
+        name = tr(KEY_HELP[service].title)
         if not self.sure(
             tr("Remove the {name} key?", name=name), tr("It is deleted from this PC."), tr("Remove")
         ):

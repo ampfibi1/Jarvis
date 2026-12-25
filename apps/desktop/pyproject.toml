@@ -13,7 +13,8 @@ dependencies = [
     "uvicorn==0.57.0",
     "pydantic==2.14.4",
     "google-genai==3.9.0",
-    "httpx==0.29.0",  # OpenRouter
+    "anthropic==2.25.0",  # Claude
+    "httpx==0.29.0",  # OpenRouter, OpenAI, Grok and services like them
     "websockets==17.4",
     "cryptography==51.0.1",  # the encrypted connection to the phone
     "segno==1.6.6",  # QR code for phone pairing (pure Python)

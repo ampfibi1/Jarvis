@@ -1,4 +1,4 @@
-"""Provider interface for the model: Gemini, OpenRouter, several at once, or a fake."""
+"""Provider interface for the model: one AI service, several at once, or a fake."""
 
 from __future__ import annotations
 
@@ -12,6 +12,14 @@ class ProviderError(Exception):
         super().__init__(message)
         self.retryable = retryable
         self.unavailable = unavailable
+
+
+def no_credit(status: int, message: str) -> bool:
+    """The key is right, but there is no money on the account."""
+    words = ("credit", "quota", "billing", "balance", "spending limit")
+    return status == 402 or (
+        status in (400, 403, 429) and any(word in message.lower() for word in words)
+    )
 
 
 class AgentProvider(Protocol):

@@ -188,7 +188,7 @@ def test_refused_key_is_not_saved(agent, monkeypatch) -> None:
     key = "sk-or-v1-" + "a" * 64
     assert "rejected" in c.save_api_key(key)
     assert stored == []
-    assert "OpenCode" in c.save_api_key("sk-" + "b" * 60)
+    assert "this kind of key" in c.save_api_key("sk-" + "b" * 60)
     # Being offline says nothing about the key, so it is kept.
     outcome[0] = ProviderError("could not reach OpenRouter", retryable=True)
     assert c.save_api_key(key) is None

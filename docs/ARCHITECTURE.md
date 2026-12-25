@@ -37,6 +37,8 @@ ai/
   gemini.py           google-genai generate_content with response_json_schema; on 429/5xx/timeouts
                       switches to a fallback model, within a time budget
   openrouter.py       the free models on OpenRouter, picked from its live list; never a paid one
+  claude.py           Claude, with Anthropic's SDK; hears nothing
+  compatible.py       OpenAI, Grok and services with the same dialect; leaves out what a model refuses
   multi.py            several services as one: when one fails, the next is asked
   local.py            an AI on this PC (Ollama, LM Studio, ...); online ones then only hear speech
   models.py prompts.py  decision schema; fenced untrusted observations

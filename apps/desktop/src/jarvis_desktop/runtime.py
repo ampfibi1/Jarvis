@@ -66,12 +66,32 @@ def build_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
 
 def online_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
     """The AI for these keys (service -> key). With several, each backs up the others."""
-    from jarvis_desktop.security.secrets import GEMINI, OPENROUTER
+    from jarvis_desktop.security.secrets import CLAUDE, GEMINI, GROK, OPENAI, OPENROUTER, OTHER
 
     providers: list[Any] = []
     for key in keys.values():
         REDACTOR.add_secret(key)
-    if keys.get(GEMINI):  # first: the best at voice and at most languages
+    # Paid ones first: who pays for one wants it used. The free ones are the reserve.
+    if keys.get(CLAUDE):
+        from jarvis_desktop.ai.claude import ClaudeProvider
+
+        providers.append(ClaudeProvider(keys[CLAUDE], settings.claude_model))
+    if keys.get(OPENAI) or keys.get(GROK) or keys.get(OTHER):
+        from jarvis_desktop.ai.compatible import (
+            GROK_API,
+            OPENAI_API,
+            CompatibleProvider,
+            other_service,
+        )
+
+        if keys.get(OPENAI):
+            providers.append(CompatibleProvider(OPENAI_API, keys[OPENAI], settings.openai_model))
+        if keys.get(GROK):
+            providers.append(CompatibleProvider(GROK_API, keys[GROK], settings.grok_model))
+        if keys.get(OTHER) and settings.other_ai is not None:
+            url, model = settings.other_ai
+            providers.append(CompatibleProvider(other_service(url), keys[OTHER], model))
+    if keys.get(GEMINI):  # before OpenRouter: better at voice and at most languages
         from jarvis_desktop.ai.gemini import GeminiProvider
 
         providers.append(
@@ -90,11 +110,12 @@ def online_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
         return providers[0] if providers else None
     from jarvis_desktop.ai.multi import MultiProvider
 
+    listeners = sum(getattr(p, "can_listen", True) for p in providers)
     for p in providers:
         p.alone = False
         # Leave time for the next service. The phone waits 60 s for a transcription.
         p.decide_budget_s = 45.0
-        p.transcribe_budget_s = 26.0
+        p.transcribe_budget_s = 52.0 / max(2, listeners)
     return MultiProvider(providers)
 
 

@@ -82,9 +82,12 @@ let patterns: Array<{ re: RegExp; names: string[]; text: string }> | null = null
 export function said(text: string): string {
   if (!chosen || chosen === 'en') return text;
   if (TABLE[text]) return t(text);
+  const parts = text.split(' / '); // what several AI services said
+  if (parts.length > 1 && parts.every((p) => said(p) !== p)) return parts.map(said).join(' / ');
   patterns ??= Object.keys(SAID)
     .filter((k) => k.includes('{'))
-    .sort((a, b) => b.length - a.length) // the most exact first
+    // The most exact first; what begins with any name fits nearly everything.
+    .sort((a, b) => Number(a.startsWith('{')) - Number(b.startsWith('{')) || b.length - a.length)
     .map((k) => {
       const parts = k.split(/\{(\w+)\}/);
       const re = parts.map((p, i) => (i % 2 ? '([\\s\\S]+)' : p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('');
