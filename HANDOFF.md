@@ -1243,8 +1243,8 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 
 - **Why:** the owner wants "just install, scan the QR code, control". Tailscale meant a second app and account on every device.
 - **How:** `link/` on the PC and `services/link/` in the app speak Noise NK over WebSockets, directly on the same Wi-Fi or through `relay/` (Cloudflare Worker with one Durable Object per PC; the same rules in Python for self-hosting and tests). The API did not change and stays on loopback; phones only pass an allowlist of its routes. Details: `docs/SECURITY.md`, `docs/API_PROTOCOL.md`.
-- **Setup:** two steps on the PC (AI key, QR code). The phone's camera opens the browser version, so nothing has to be installed there.
-- **`DEFAULT_RELAY` in `config.py`** is the relay built into releases. Changing it later cuts off devices paired through the old one until they are paired again.
+- **Setup:** one step on the PC, the QR code (AI is turned on later, see below). The phone's camera opens the browser version, so nothing has to be installed there.
+- **`DEFAULT_RELAY` in `config.py`** is the relay built into releases: a Cloudflare Worker named `jarvis-relay` in the owner's account. It also serves the browser version, so after a change of the phone page: `npm run build:web` in `apps/mobile`, then `npm run site` and `npx wrangler deploy` in `relay/`. Tests set `JARVIS_RELAY_URL=""` so that they never reach it. Changing the address later cuts off devices paired through the old one until they are paired again.
 - **Installing:** one-line install that checks a checksum, `SHA256SUMS.txt` and GitHub's proof of origin in each release, an own Android key when the secrets exist.
 - **Checked:** the same tests against the Python relay and Cloudflare's runtime on this PC; the browser version through it: pair, live screen, STOP, reconnect after the relay went away, removal on the PC.
 - **Not checked:** a real phone, a direct connection on real Wi-Fi with the Windows firewall question, and an outside security review.
@@ -1256,3 +1256,12 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **Everything else is formal** (owner's choice): STOP is a solid red button, the other buttons are plain, and the logo is a flat white ring with two waves (`scripts/make_icon.py`).
 - **Website:** buttons lean towards the mouse on a PC, and a pill glides between the tabs and the examples (`site/main.js`). Neither runs with reduced motion; touch screens have no leaning.
 - Still to do: `docs/media/water-bar.gif`, `docs/media/demo.gif`, `site/demo.gif` and `site/og.png` show the old bar and logo.
+
+## 2026-12-25: easy setup and one OK per app
+
+- **Why:** JARVIS is for the owner and for anyone else, and family members needed help with the setup. Design: `docs/superpowers/specs/2026-12-25-anyone-can-set-up-jarvis-design.md`, steps in `docs/superpowers/plans/`.
+- **The window starts with the QR code.** Seeing and controlling the PC needs no AI. "Talking and AI" in the window turns it on; without it, the talk button on the phone offers the same and opens that page on the PC (`ai.setup`).
+- **One OK per app or website and task** (`security/scope.py`, `JARVIS_AI_CLICK_APPROVAL=app`, the new default). The rules and their limits are in `docs/SECURITY.md`. A phone with an older app only sends "approve", which stays one step.
+- **Checked:** app and website detection with real Edge, Chrome, Calculator and Settings on the owner's PC; the question and the risky step in a real browser with a pretend desktop.
+- **Not checked:** Firefox and other browsers (when the address cannot be read, JARVIS asks for each step), a real task with a real AI under the new rules, a real phone.
+- **Next:** signing in at OpenRouter instead of copying a key (to be tried first), the Microsoft Store.

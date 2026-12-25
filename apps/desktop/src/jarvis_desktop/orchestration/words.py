@@ -17,7 +17,7 @@ _RISKY_WORDS = (
     # English
     r"send|submit|post|publish|reply|tweet|share|pay|payment|buy|purchase|order|checkout|"
     r"delete|remove|erase|discard|confirm|transfer|install|uninstall|accept|agree|sign|"
-    r"allow|permit|grant|authori[sz]e|download|run|withdraw|donate|subscribe|unsubscribe|"
+    r"allow|approve|permit|grant|authori[sz]e|download|run|withdraw|donate|subscribe|unsubscribe|"
     r"reset|overwrite|unlock|invite|call|"
     # The same for what browsers and Windows ask: allow, download
     r"permitir|permite|descargar|baixar|autoriser|télécharger|erlauben|zulassen|herunterladen|"

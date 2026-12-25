@@ -131,7 +131,7 @@ With your own HTTPS proxy in front of the agent, set `JARVIS_PUBLIC_HOSTNAMES=<i
 | `task.pause` | `{"task_id"}` | `task_updated` |
 | `task.resume` | `{"task_id"}` | `task_updated` |
 | `task.answer` | `{"task_id", "answer": str ≤ 500}` (reply to `needs_user_input`) | `task_updated` |
-| `approval.respond` | `{"approval_id", "decision": "approve"|"reject", "step_hash"}` | `approval_resolved` |
+| `approval.respond` | `{"approval_id", "decision": "approve"|"approve_task"|"reject", "step_hash"}` | `approval_resolved` |
 | `routine.save` | `{"task_id", "name": str 2–60}`; only a finished task with `can_save`; the same name replaces the old one | `routines_changed` |
 | `routine.run` | `{"routine_id": int}` | `task_created` |
 | `routine.delete` | `{"routine_id": int}` | `routines_changed` |
@@ -167,8 +167,11 @@ state    = created | planning | executing | awaiting_approval | verifying | paus
            | completed | failed | cancelled | connection_lost
 Step     = {step_id, index, description, tool, args_preview, state, error_code|null, started_at, finished_at}
            state = pending | awaiting_approval | running | succeeded | failed | rejected | skipped
-Approval = {approval_id, task_id, step_id, description, tool, args, step_hash, reason, expires_at}
+Approval = {approval_id, task_id, step_id, description, tool, args, step_hash, reason, expires_at, scope}
+scope    = {kind: "app"|"website", name, opens} | null
 ```
+
+`scope` is what one OK can cover: `approve_task` allows everything harmless there until the task ends, `approve` only this step. With `scope: null`, `approve_task` is refused with `APPROVAL_MISMATCH`. `opens` means that the step opens the app first. `scope` is part of `step_hash`.
 
 `args_preview` redacts typed text to its length; `Approval.args` shows the full arguments to the authenticated user so they can see exactly what will be sent.
 

@@ -20,8 +20,11 @@ from test_tasks import (  # noqa: F401  (fixtures)
     wait_until,
 )
 
+from conftest import PORT
 from jarvis_desktop.config import Settings
+from jarvis_desktop.runtime import Runtime
 from jarvis_desktop.security.catalog import InstalledApp
+from jarvis_desktop.security.scope import own_pages
 from jarvis_desktop.tools.desktop import Program, Rect, UiElement
 
 
@@ -461,3 +464,29 @@ def test_the_record_says_who_allowed_what(ai, provider, adapter, calc, tmp_path)
     assert (given["decision"], given["scope"]) == ("approve_task", "Calc")
     used = [x for x in lines if x["event"] == "tool_call" and x["tool"] == "click_element"]
     assert [x.get("allowed") for x in used] == ["Calc for this task"] * 2
+
+
+@pytest.mark.parametrize(
+    "address",
+    ["https://relay.example/home", f"http://127.0.0.1:{PORT}/", f"http://localhost:{PORT}/home"],
+)
+def test_never_for_the_jarvis_page_itself(ai, ai_state, provider, adapter, address) -> None:  # noqa: F811
+    """There the AI could press OK on its own questions."""
+    ai_state.tasks.own_pages = own_pages("https://relay.example", PORT)
+    open_window(adapter, "chrome.exe", "JARVIS", address)
+    provider.decisions = [press(1)]
+    submit(ai)
+    a = question(ai)
+    assert a["scope"] is None
+    assert reply(ai, a, ok=False)["payload"]["code"] == "APPROVAL_MISMATCH"
+
+
+def test_a_started_jarvis_knows_its_own_pages(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", dict)
+    runtime = Runtime(Settings(data_dir=tmp_path, relay="https://relay.example"), use_fake=True)
+    try:
+        port = runtime.settings.port
+        assert runtime.state.tasks.own_pages == own_pages("https://relay.example", port)
+        assert len(runtime.state.tasks.own_pages) == 3
+    finally:
+        runtime.close()

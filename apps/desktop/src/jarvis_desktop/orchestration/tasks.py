@@ -169,6 +169,7 @@ class TaskManager:
         send_screenshot: bool = True,
         click_approval: str = "app",
         url_allowlist: tuple[str, ...] = (),
+        own_pages: frozenset[str] = frozenset(),
         settle_s: float = 0.4,
         verify_done: bool = True,
         routine_wait_s: float = ROUTINE_WAIT_S,
@@ -185,6 +186,7 @@ class TaskManager:
         executor.ctx.may_read_screen = send_screenshot
         self.routine_wait_s = routine_wait_s
         self.click_approval = click_approval
+        self.own_pages = own_pages
         self.url_allowlist = frozenset(h.lower() for h in url_allowlist)
         self.settle_s = settle_s
         self.tasks: dict[str, Task] = {}
@@ -836,7 +838,8 @@ class TaskManager:
 
     def _scope_in_front(self) -> Scope | None:
         adapter = self.executor.ctx.adapter
-        return scope_of(adapter, adapter.active_window())
+        scope = scope_of(adapter, adapter.active_window())
+        return None if scope is not None and scope.key[-1] in self.own_pages else scope
 
     def _allow(self, task: Task, scope: Scope, device_id: str | None) -> None:
         """Nothing lasts when somebody took control or the phone was lost meanwhile."""

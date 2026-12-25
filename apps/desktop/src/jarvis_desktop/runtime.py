@@ -15,6 +15,7 @@ from typing import Any
 
 from jarvis_desktop.config import ConfigError, Settings
 from jarvis_desktop.logging_setup import REDACTOR
+from jarvis_desktop.security.scope import own_pages
 
 log = logging.getLogger("jarvis_desktop")
 
@@ -151,6 +152,7 @@ class Runtime:
             send_screenshot=settings.planner_send_screenshot,
             click_approval=settings.ai_click_approval,
             ai_url_allowlist=settings.ai_url_allowlist,
+            own_pages=own_pages(settings.relay, settings.port, settings.public_hostnames),
             approval_timeout_s=settings.approval_timeout_s,
         )
         self._log_startup()

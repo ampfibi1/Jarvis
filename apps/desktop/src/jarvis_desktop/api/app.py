@@ -155,6 +155,7 @@ class AgentState:
     max_task_steps: int = 25
     send_screenshot: bool = True
     click_approval: str = "app"
+    own_pages: frozenset[str] = frozenset()
     ai_url_allowlist: tuple[str, ...] = ("www.google.com", "google.com")
     approval_timeout_s: float = 120
     boot_time: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -199,6 +200,7 @@ class AgentState:
             send_screenshot=self.send_screenshot,
             click_approval=self.click_approval,
             url_allowlist=self.ai_url_allowlist,
+            own_pages=self.own_pages,
             settle_s=self.settle_s,
         )
 

@@ -75,7 +75,7 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 
 | | |
 |---|---|
-| **Asks first** | By default every AI click, Enter, unknown website, new app and saved fact needs your OK on the phone. You see the real button name and a picture of the spot. |
+| **Asks first** | JARVIS needs your OK once for each app or website it works in, and it ends with the task. Before it sends, deletes, pays, presses Enter or opens an unknown website it asks again, with the real button name and a picture of the spot. A switch on the PC makes it ask before every click. |
 | **STOP always works** | A red button on the phone, one in the PC window, **Ctrl+Alt+Shift+S**, or just say *"stop"*. |
 | **No command line** | The AI can only use a fixed list of tools. It cannot run commands or scripts. |
 | **Private connection** | Built in, nothing else to install. The QR code gives the phone your PC's key, and everything between them is end-to-end encrypted. Away from home it passes through a relay that [cannot read it](docs/SECURITY.md#the-connection-between-phone-and-pc). No open port, no account. |
