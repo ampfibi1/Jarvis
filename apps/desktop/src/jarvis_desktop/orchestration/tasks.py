@@ -923,6 +923,10 @@ class TaskManager:
                 return f'first time opening "{app.name}" since JARVIS started'
         if tool == "keyboard_press" and args.get("key") in ("enter", "space"):
             return "this key can press the focused button or submit"
+        if tool == "keyboard_press" and args.get("key") == "delete":
+            return "this key can delete what is selected"
+        if tool == "keyboard_type" and len(str(args.get("text", "")).strip()) == 1:
+            return "a single character is a command in some programs, for example to delete"
         if tool == "open_url":
             host = (urlsplit(str(args.get("url", ""))).hostname or "").lower()
             if host not in self.url_allowlist:

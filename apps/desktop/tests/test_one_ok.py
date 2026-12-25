@@ -102,7 +102,7 @@ def test_one_ok_for_all_steps_in_an_app(ai, provider, adapter, calc) -> None:  #
     "step",
     [
         act("keyboard_type", '{"text": "hello"}'),
-        act("keyboard_press", '{"key": "delete"}'),
+        act("keyboard_press", '{"key": "backspace"}'),
         act("keyboard_hotkey", '{"keys": ["ctrl", "v"]}'),
         act("type_into", '{"element": 4, "text": "x"}'),
         act("click_sequence", '{"elements": [1, 5]}'),
@@ -249,11 +249,28 @@ def test_an_ok_that_comes_with_a_pause_does_not_last(
         act("mouse_click", '{"x": 300, "y": 300}'),
         act("keyboard_press", '{"key": "enter"}'),
         act("keyboard_press", '{"key": "space"}'),
+        act("keyboard_press", '{"key": "delete"}'),
+        act("keyboard_type", '{"text": "#"}'),
+        act("keyboard_hotkey", '{"keys": ["ctrl", "enter"]}'),
         act("keyboard_hotkey", '{"keys": ["ctrl", "s"]}'),
         act("open_url", '{"app": "edge", "url": "https://unknown.example"}'),
         act("remember", '{"fact": "The code is 1"}'),
     ],
-    ids=["send", "unnamed", "words", "sequence", "place", "enter", "space", "save", "site", "fact"],
+    ids=[
+        "send",
+        "unnamed",
+        "words",
+        "sequence",
+        "place",
+        "enter",
+        "space",
+        "delete",
+        "letter",
+        "ctrl-enter",
+        "save",
+        "site",
+        "fact",
+    ],
 )
 def test_risky_steps_ask_in_an_allowed_app(ai, ai_state, provider, adapter, calc, step) -> None:  # noqa: F811
     provider.decisions = [press(1), step]

@@ -244,7 +244,7 @@ class JarvisWindow:
         kit.setup(root)
         # In the middle of the display, clear of the water ball above and the taskbar below.
         wide, high = root.winfo_screenwidth(), root.winfo_screenheight()
-        width, height = px(560), min(px(760), high - 2 * px(72))
+        width, height = px(560), min(px(820), high - 2 * px(72))
         x, y = (wide - width) // 2 - px(7), (high - height) // 2 - px(16)  # less the window's frame
         root.geometry(f"{width}x{height}+{x}+{y}")
         root.minsize(px(500), min(px(560), height))
@@ -337,6 +337,9 @@ class JarvisWindow:
             self.c.before_pointer(None)
             self.island.close()
             self.island = None
+
+    def toggle_ask_each(self) -> None:
+        self.c.set_ask_every_click(self.ask_each.get())
 
     def toggle_island(self) -> None:
         on = not self.c.settings.island
@@ -647,6 +650,18 @@ class JarvisWindow:
         on = self.c.has_ai()
         side = settings.row("Talking and AI", self._ai_names())
         button(side, "Change" if on else "Turn on", self.open_ai, "" if on else "Primary").pack()
+        self.ask_each = tk.BooleanVar(value=self.c.settings.ai_click_approval == "always")
+        side = settings.row(
+            "Ask before every click", "Off: asks once per app in a task, and before risky steps"
+        )
+        ttk.Checkbutton(
+            side,
+            text="Ask before every click",
+            style="Switch.TCheckbutton",
+            variable=self.ask_each,
+            command=self.toggle_ask_each,
+            cursor="hand2",
+        ).pack()
         settings.row("Connection", self.connection())
         self.connection_lbl = settings.text
         if self.c.settings.relay:

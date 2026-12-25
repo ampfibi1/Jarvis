@@ -417,7 +417,7 @@ def test_pause_and_resume(ai, provider, adapter) -> None:
     adapter.foreground = adapter.add_window("notepad.exe").hwnd
     provider.decisions = [
         AgentDecision(status="need_user_input", summary="?", question="ok?"),
-        act("keyboard_type", '{"text": "x"}', "Type"),
+        act("keyboard_type", '{"text": "some text"}', "Type"),
         done(),
     ]
     tid = submit(ai)
@@ -435,7 +435,7 @@ def test_connection_lost_pauses_task(ai_state, ai, provider, adapter) -> None:
     adapter.foreground = adapter.add_window("notepad.exe").hwnd
     provider.decisions = [
         AgentDecision(status="need_user_input", summary="?", question="q"),
-        act("keyboard_type", '{"text": "x"}', "Type"),
+        act("keyboard_type", '{"text": "some text"}', "Type"),
         done(),
     ]
     tid = submit(ai)

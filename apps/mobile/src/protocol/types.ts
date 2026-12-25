@@ -139,7 +139,7 @@ export interface CommandPayloads {
   'task.answer': { task_id: string; answer: string };
   'approval.respond': {
     approval_id: string;
-    decision: 'approve' | 'reject';
+    decision: Decision;
     step_hash: string;
   };
   'control.take': Record<string, never>;
@@ -251,6 +251,9 @@ export interface Routine {
 }
 export const MAX_ROUTINE_NAME = 60;
 
+/** `approve_task`: the offered app or website, until the task ends. */
+export type Decision = 'approve' | 'approve_task' | 'reject';
+
 export interface Approval {
   approval_id: string;
   task_id: string;
@@ -260,6 +263,8 @@ export interface Approval {
   args: Record<string, unknown>;
   step_hash: string;
   reason: string;
+  /** What one OK can cover until the task ends. Null or missing: only this one step. */
+  scope?: { kind: 'app' | 'website'; name: string; opens: boolean } | null;
   expires_at: string;
   /** Captured by the PC agent (not the model): the window that will receive the action. */
   target_window?: { hwnd: number; process: string; title: string | null } | null;

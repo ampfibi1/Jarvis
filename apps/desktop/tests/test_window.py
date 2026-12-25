@@ -9,6 +9,7 @@ import time
 import tkinter as tk
 from collections.abc import Iterator
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -158,3 +159,26 @@ def test_dashboard_keeps_every_control(window: gui.JarvisWindow) -> None:
     window.status = {"state": "stopped"}
     window.update_dynamic()
     assert window.resume_btn.winfo_manager()
+
+
+def test_the_switch_to_be_asked_before_every_click(window: gui.JarvisWindow) -> None:
+    """It is saved, and it counts at once, also in a running task."""
+    tasks = SimpleNamespace(click_approval="app")
+    window.c.runtime = SimpleNamespace(link=None, state=SimpleNamespace(tasks=tasks))  # type: ignore[assignment]
+    window.devices = [{"device_id": "a", "name": "Pixel 9"}]
+    try:
+        window.render(force=True)
+        assert "Ask before every click" in words(window.body)
+        assert window.ask_each.get() is False
+        window.ask_each.set(True)
+        window.toggle_ask_each()
+        assert tasks.click_approval == "always"
+        saved = (window.c.settings.data_dir / "settings.env").read_text(encoding="utf-8")
+        assert "JARVIS_AI_CLICK_APPROVAL=always" in saved
+        window.render(force=True)
+        assert window.ask_each.get() is True
+        window.ask_each.set(False)
+        window.toggle_ask_each()
+        assert tasks.click_approval == window.c.settings.ai_click_approval == "app"
+    finally:
+        window.c.runtime = None

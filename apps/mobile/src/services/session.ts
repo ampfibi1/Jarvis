@@ -16,6 +16,7 @@ import { setPairingNotice, setPairingStatus } from '../features/pairing/pairingS
 import { store } from '../state/store';
 import { uuidv4 } from '../util/uuid';
 import type {
+  Decision,
   AgentEvent,
   CommandPayloads,
   CommandType,
@@ -226,7 +227,7 @@ export const answerTask = (taskId: string, answer: string) =>
 export const respondApproval = (
   approvalId: string,
   taskId: string,
-  decision: 'approve' | 'reject',
+  decision: Decision,
   stepHash: string,
 ) => send('approval.respond', { approval_id: approvalId, decision, step_hash: stepHash }, taskId);
 

@@ -180,6 +180,15 @@ class Controller:
         if self.runtime is not None:
             self.runtime.set_direct(on)
 
+    # --- questions ----------------------------------------------------------
+    def set_ask_every_click(self, on: bool) -> None:
+        """Ask before every click, or once per app and before risky steps. Counts at once."""
+        mode = "always" if on else "app"
+        write_setting(self.settings.data_dir, "JARVIS_AI_CLICK_APPROVAL", mode)
+        self.settings = replace(self.settings, ai_click_approval=mode)
+        if self.runtime is not None:
+            self.runtime.state.tasks.click_approval = mode
+
     # --- water ball ---------------------------------------------------------
     def set_island(self, on: bool) -> None:
         write_setting(self.settings.data_dir, "JARVIS_ISLAND", "true" if on else "false")
