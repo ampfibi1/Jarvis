@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 import time
 import tkinter as tk
 from collections.abc import Callable
@@ -37,7 +38,14 @@ from jarvis_desktop.water import door_studio
 
 log = logging.getLogger(__name__)
 
-_dwm = ctypes.WinDLL("dwmapi")
+
+def _library() -> Any:
+    if sys.platform != "win32":
+        raise OSError("Windows only")
+    return ctypes.WinDLL("dwmapi")
+
+
+_dwm = _library()
 _NO_TRANSITIONS, _FRAME, _CLOAK = 3, 9, 13
 _TOPMOST, _NOT_TOPMOST = -1, -2
 LONGEST_FRAME = 0.05  # after a hiccup it goes on where it was instead of jumping
