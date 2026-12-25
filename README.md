@@ -31,7 +31,8 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 - **Simple things are instant.** *"Open Notepad"* or *"volume up"* need no AI call and even work without an AI
   key. Scrolling and opening the calculator or browser work like this in 67 languages; other languages use the AI.
 - **It stays out of your way.** After setup the PC shows only a ball of real-looking water at the top of the
-  screen. It vibrates while you speak, and its water runs while JARVIS works. Click it to open JARVIS.
+  screen. It vibrates while you speak, and its water runs while JARVIS works. Click it and it
+  becomes the JARVIS window; close the window and it is a ball again.
 
   ![The water bar: resting, showing steps in English and Bangla, asking for an OK, done](docs/media/water-bar.gif)
 

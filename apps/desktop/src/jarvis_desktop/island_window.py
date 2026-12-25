@@ -31,6 +31,7 @@ from jarvis_desktop.island import (
     Look,
     Mode,
     Spring,
+    Stir,
     murmur,
 )
 from jarvis_desktop.island_art import Scene, draw
@@ -38,7 +39,7 @@ from jarvis_desktop.water import studio
 
 log = logging.getLogger(__name__)
 
-IDLE_MS, ACTIVE_MS = 90, 36  # about 11 and 25 pictures a second
+IDLE_MS, ACTIVE_MS, STIRRED_MS = 60, 33, 16  # about 16, 30 and 60 pictures a second
 STILL_MS = 250  # when Windows animations are switched off
 STATUS_SECONDS = 0.2
 THROUGH_SECONDS = 0.4
@@ -151,6 +152,7 @@ class _Canvas:
 
     def __init__(self, width: int, height: int) -> None:
         self.width, self.height = width, height
+        self._old: Any = None
         screen = _user32.GetDC(None)
         self.dc = _gdi32.CreateCompatibleDC(screen)
         _user32.ReleaseDC(None, screen)
@@ -162,6 +164,10 @@ class _Canvas:
         if not self._bitmap or not self._bits.value:
             raise OSError("could not create the picture for the island")
         self._old = _gdi32.SelectObject(self.dc, self._bitmap)
+
+    @property
+    def address(self) -> int:
+        return int(self._bits.value or 0)
 
     def write(self, picture: Image.Image) -> None:
         data = picture.tobytes("raw", "BGRa")
@@ -207,14 +213,18 @@ class IslandWindow:
         root: tk.Misc,
         status: Callable[[], dict[str, Any] | None],
         on_open: Callable[[], None],
+        away: Callable[[Mode], bool] = lambda _mode: False,
     ) -> None:
         self._status, self._on_open = status, on_open
+        self._away = away  # it is the JARVIS window now (water_door.py)
+        self._drawn: Callable[[], None] | None = None  # call this after the next picture
         self._island = Island()
         self._mode: Mode = "idle"
         self._look = LOOKS["idle"]
         self._read_at = 0.0
         self._flow, self._clock = 3.0, 5.0
-        self._voice = self._busy = self._touch = 0.0  # touch: the mouse has just stirred it
+        self._voice = self._busy = 0.0
+        self._stir = Stir()
         self._picture: Future[Image.Image] | None = None  # being drawn
         self._last = time.monotonic()
         self._shown = True
@@ -269,6 +279,48 @@ class IslandWindow:
         self.top.destroy()
         self._canvas.close()
 
+    @property
+    def place(self) -> tuple[float, float, float]:
+        """Its middle on the screen and its radius, in pixels."""
+        x, y, radius = self._ball
+        return self.x + x * self.scale, self.y + y * self.scale, radius * self.scale
+
+    @property
+    def home(self) -> tuple[float, float, float]:
+        """The same for the ball at rest, wherever it is now."""
+        return (
+            self._middle() + SIDE / 2 * self.scale,
+            (TOP + SMALL / 2) * self.scale,
+            (SMALL / 2 * self.scale),
+        )
+
+    @property
+    def water(self) -> tuple[Look, float, float]:
+        """Its colours, how far it has flowed and its clock."""
+        return self._look, self._flow, self._clock
+
+    def leave(self) -> None:
+        """Out of sight at once; ``away`` keeps it there."""
+        self._shown = False
+        self.top.withdraw()
+
+    def arrive(self, flow: float, clock: float, drawn: Callable[[], None]) -> None:
+        """Back at rest at the top, with this water. ``drawn`` once it can be seen."""
+        self._flow, self._clock, self._drawn = flow, clock, drawn
+        self._across = Spring(SMALL)
+        self._look = LOOKS["idle"] if self._mode == "idle" else self._look
+        self._picture, self._read_at, self._shown = None, 0.0, False
+        if self._job is not None:
+            self.top.after_cancel(self._job)
+        self.tick()
+        if not self._shown:  # a film fills the screen
+            self._tell()
+
+    def _tell(self) -> None:
+        if self._drawn is not None:
+            told, self._drawn = self._drawn, None
+            told()
+
     # --- mouse -------------------------------------------------------------------
     @property
     def _ball(self) -> tuple[float, float, float]:
@@ -283,8 +335,9 @@ class IslandWindow:
         far = math.hypot((px - self.x) / self.scale - x, (py - self.y) / self.scale - y)
         return far <= radius
 
-    def _motion(self, _e: Any) -> None:
-        self._touch = min(0.6, self._touch + 0.15)
+    def _motion(self, e: Any) -> None:
+        x, y, radius = self._ball
+        self._stir.move((e.x / self.scale - x) / radius, (e.y / self.scale - y) / radius)
         self.top.configure(cursor="hand2")
 
     def _release(self, _e: Any) -> None:
@@ -312,6 +365,7 @@ class IslandWindow:
             self._read_at = now
             self._mode = self._island.mode(self._status(), now)
             shown = self._mode in ("working", "waiting") or not full_screen_app_in_front()
+            shown = shown and not self._away(self._mode)
             if shown != self._shown:
                 self._shown = shown
                 if shown:
@@ -343,20 +397,33 @@ class IslandWindow:
             self._busy += (works - self._busy) * soon
             self._flow += self._look.pace * dt
             self._clock += dt
-            self._touch *= math.exp(-3 * dt)
+            self._stir.step(dt)
         else:
             self._across.jump()
             self._look = LOOKS[mode]
-            self._voice = self._busy = self._touch = 0.0
+            self._voice = self._busy = 0.0
+            self._stir = Stir()
+        if mode == "idle" and self._clock > 6 * 3600:  # large numbers would move in steps
+            self._flow, self._clock = 3.0, 5.0
         x, y, radius = self._ball
-        shakes = max(self._voice, self._touch)
         scene = Scene(
-            self.scale, (x, y), radius, self._look, self._flow, self._clock, shakes, self._busy
+            self.scale,
+            (x, y),
+            radius,
+            self._look,
+            self._flow,
+            self._clock,
+            self._voice,
+            self._busy,
+            self._stir.touch,
+            self._stir.pull,
         )
         self._picture = studio().ask(draw, scene)
         if not moving:
             return STILL_MS
-        calm = mode == "idle" and self._across.settled and self._touch < 0.05
+        if not self._stir.calm:
+            return STIRRED_MS
+        calm = mode == "idle" and self._across.settled
         return IDLE_MS if calm else ACTIVE_MS
 
     def _put(self, picture: Image.Image) -> None:
@@ -373,6 +440,7 @@ class IslandWindow:
             ctypes.byref(blend),
             _ULW_ALPHA,
         )
+        self._tell()
 
 
 def _blend(a: Look, b: Look, by: float) -> Look:

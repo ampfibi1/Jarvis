@@ -24,7 +24,8 @@ export class Ball {
   /** Changes when something else has to be drawn although nothing moves. */
   version = 0;
   now: WaterLook;
-  private touched = 0;
+  /** Where a finger or the mouse stirs it (in radii from its middle), and how much, 0..1. */
+  readonly stir: [number, number, number] = [0, 0, 0];
 
   constructor(
     public target: WaterLook,
@@ -46,9 +47,16 @@ export class Ball {
     this.version++;
   }
 
-  /** A finger or the mouse touches it. */
-  touch(force = 0.8): void {
-    this.touched = Math.min(1, Math.max(this.touched, force));
+  /** A finger or the mouse touches it here; rings run from there. */
+  touch(force = 0.8, x = 0, y = 0): void {
+    this.stir[0] = x;
+    this.stir[1] = y;
+    this.stir[2] = Math.min(1, Math.max(this.stir[2], force));
+  }
+
+  /** The mouse goes over it. */
+  brush(x: number, y: number): void {
+    this.touch(Math.min(0.9, this.stir[2] + 0.15), x, y);
   }
 
   step(dt: number): void {
@@ -67,13 +75,13 @@ export class Ball {
     }
     this.flow += this.now.pace * dt;
     this.clock += dt;
-    this.touched *= Math.exp(-3 * dt);
-    const to = Math.max(this.level, this.touched);
+    this.stir[2] *= Math.exp(-1.8 * dt);
+    const to = this.level;
     this.voice += (to - this.voice) * Math.min(1, dt * (to > this.voice ? 14 : 5));
   }
 
   /** It moves so fast that it needs every picture. */
   get lively(): boolean {
-    return this.voice > 0.04 || this.now.busy > 0.3;
+    return this.voice > 0.04 || this.stir[2] > 0.04 || this.now.busy > 0.3;
   }
 }

@@ -21,8 +21,8 @@ RGB = tuple[int, int, int]
 
 # Across the ball, in 96-dpi pixels.
 SMALL, LARGE = 76.0, 120.0
-TOP = 6  # from the edge of the screen
-SIDE = 146  # of the window: the ball grows a little too far before it settles
+TOP = 10  # from the edge of the screen
+SIDE = 172  # of the window: the ball grows a little too far, and the mouse pulls water out
 
 RESULT_SECONDS = 5.0
 FINISHED = ("completed", "failed", "cancelled")
@@ -128,3 +128,46 @@ def murmur(clock: float) -> float:
     """How strongly the ball vibrates. Made up: the PC does not hear how loud the voice is."""
     wave = 0.45 + 0.35 * math.sin(clock * 2.3) * math.sin(clock * 0.9)
     return wave + 0.25 * abs(math.sin(clock * 5.1))
+
+
+class Stir:
+    """The mouse in the water: rings run from where it is, and water follows it and swings back.
+
+    Places are in radii of the ball, from its middle.
+    """
+
+    def __init__(self) -> None:
+        self._x = self._y = 0.0
+        self._force = 0.0
+        self._out = [0.0, 0.0]  # how far the water is pulled out, and how fast it moves
+        self._speed = [0.0, 0.0]
+
+    def move(self, x: float, y: float) -> None:
+        if self._force > 0.1:  # else: the mouse has only just come
+            for i, by in enumerate((x - self._x, y - self._y)):
+                self._speed[i] = max(-4.0, min(4.0, self._speed[i] + 5.0 * by))
+        self._x, self._y = x, y
+        self._force = min(1.0, self._force + 0.2)
+
+    def step(self, dt: float) -> None:
+        self._force *= math.exp(-1.8 * dt)
+        while dt > 0:  # small steps stay calm after a late picture
+            by = min(dt, 0.01)
+            for i in (0, 1):
+                self._speed[i] -= (130.0 * self._out[i] + 7.0 * self._speed[i]) * by
+                self._out[i] += self._speed[i] * by
+            dt -= by
+
+    @property
+    def calm(self) -> bool:
+        return self._force < 0.04
+
+    @property
+    def touch(self) -> tuple[float, float, float]:
+        return self._x, self._y, self._force
+
+    @property
+    def pull(self) -> tuple[float, float]:
+        """For the drawing, where the water sticks out on the other side of this."""
+        far = max(1.0, math.hypot(*self._out) / 0.35)
+        return -self._out[0] / far, -self._out[1] / far

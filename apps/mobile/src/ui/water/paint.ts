@@ -30,12 +30,12 @@ export function painter(gl: WebGLRenderingContext): Paint {
   gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
   gl.disable(gl.BLEND);
 
-  const names = ['size', 'down', 'unit', 'middle', 'radius', 'clock', 'time', 'voice', 'busy', 'dense', 'asks', 'lit', 'deep'] as const;
+  const names = ['size', 'down', 'unit', 'middle', 'radius', 'clock', 'time', 'voice', 'busy', 'dense', 'asks', 'touch', 'pull', 'lit', 'deep'] as const;
   const at = Object.fromEntries(names.map((n) => [n, gl.getUniformLocation(program, `u_${n}`)])) as Record<
     (typeof names)[number],
     WebGLUniformLocation | null
   >;
-  return ({ now, x, y, radius, clock, flow, voice }, width, height, unit) => {
+  return ({ now, x, y, radius, clock, flow, voice, stir }, width, height, unit) => {
     gl.viewport(0, 0, width, height);
     gl.uniform2f(at.size, width / unit, height / unit);
     gl.uniform1f(at.down, 1);
@@ -48,6 +48,8 @@ export function painter(gl: WebGLRenderingContext): Paint {
     gl.uniform1f(at.busy, now.busy);
     gl.uniform1f(at.dense, now.dense);
     gl.uniform1f(at.asks, 0);
+    gl.uniform3f(at.touch, ...stir);
+    gl.uniform2f(at.pull, 0, 0);
     gl.uniform3f(at.lit, ...now.lit);
     gl.uniform3f(at.deep, ...now.deep);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

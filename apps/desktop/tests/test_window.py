@@ -287,3 +287,56 @@ def test_the_water_ball_rests_while_the_window_is_away(
     finally:
         monkeypatch.undo()
         ball.destroy()
+
+
+class _Door:
+    """Takes the place of the water between the ball and the window."""
+
+    holds_ball = False
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def possible(self) -> bool:
+        return True
+
+    def open(self, _then: Any) -> None:
+        self.asked.append("open")
+
+    def close(self, _then: Any) -> None:
+        self.asked.append("close")
+
+
+def test_the_ball_opens_the_window_and_closing_brings_it_back(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    door = _Door()
+    monkeypatch.setattr(window, "door", door)
+    monkeypatch.setattr(window, "_hidden", True)
+    monkeypatch.setattr(window.root, "state", lambda: "normal")
+    monkeypatch.setattr(window.root, "winfo_viewable", lambda: True)
+    window.show()
+    assert door.asked == ["open"] and window.is_open
+    window.hide()
+    assert door.asked == ["open", "close"] and not window.is_open
+
+
+def test_the_ball_is_at_the_top_whenever_the_window_is_not_it(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, front = "normal", True
+    monkeypatch.setattr(window, "_hidden", False)
+    monkeypatch.setattr(window.root, "state", lambda: state)
+    monkeypatch.setattr(window, "in_front", lambda: front)
+    assert window.ball_away("idle") and window.ball_away("working")
+    front = False  # JARVIS works in another program: that must be seen
+    assert window.ball_away("idle") and not window.ball_away("working")
+    state = "iconic"
+    assert not window.ball_away("idle")
+    state = "normal"
+    monkeypatch.setattr(window, "_hidden", True)
+    assert not window.ball_away("idle")
+    door = _Door()
+    door.holds_ball = True
+    monkeypatch.setattr(window, "door", door)
+    assert window.ball_away("working")

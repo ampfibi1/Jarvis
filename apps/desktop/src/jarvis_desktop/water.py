@@ -14,7 +14,8 @@ log = logging.getLogger(__name__)
 
 
 class Studio:
-    def __init__(self) -> None:
+    def __init__(self, program: Callable[[], str] | None = None) -> None:
+        self._program = program  # what it draws; the ball if nothing else is said
         self._hand = ThreadPoolExecutor(1, thread_name_prefix="water")
         self._painter: Painter | None = None
         self._tried = False
@@ -23,7 +24,7 @@ class Studio:
         if not self._tried:
             self._tried = True
             try:
-                self._painter = Painter()
+                self._painter = Painter(self._program()) if self._program else Painter()
             except (OSError, AttributeError) as e:
                 log.info("the water is drawn without the graphics chip: %s", e)
         return self._painter
@@ -37,3 +38,11 @@ class Studio:
 def studio() -> Studio:
     """The one for the whole program; made when the first water is shown."""
     return Studio()
+
+
+@cache
+def door_studio() -> Studio:
+    """For the water between the ball and the window."""
+    from jarvis_desktop.door import program
+
+    return Studio(program)

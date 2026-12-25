@@ -30,6 +30,8 @@ class Scene:
     clock: float  # seconds
     voice: float = 0.0  # 0 .. 1: how strongly it vibrates
     busy: float = 0.0  # 0 .. 1: JARVIS works
+    touch: tuple[float, float, float] = (0.0, 0.0, 0.0)  # where the mouse stirs it, how much
+    pull: tuple[float, float] = (0.0, 0.0)  # which way it is pulled, up to 1 long
 
 
 def _part(colour: RGB) -> tuple[float, ...]:
@@ -57,6 +59,8 @@ def draw(painter: Painter | None, scene: Scene) -> Image.Image:
             "u_voice": scene.voice,
             "u_busy": scene.busy,
             "u_dense": 0.0,
+            "u_touch": scene.touch,
+            "u_pull": scene.pull,
             "u_asks": scene.look.asks,
             "u_lit": _part(scene.look.lit),
             "u_deep": _part(scene.look.deep),
@@ -67,7 +71,7 @@ def draw(painter: Painter | None, scene: Scene) -> Image.Image:
 
 
 def _simple(scene: Scene, side: int) -> Image.Image:
-    """Without the graphics chip: discs that get lighter from the edge to the upper left."""
+    """Without the graphics chip: discs that get lighter towards the upper left. No shine."""
     from PIL import Image, ImageDraw
 
     s, look = scene.scale * 2, scene.look
@@ -75,13 +79,13 @@ def _simple(scene: Scene, side: int) -> Image.Image:
     pen = ImageDraw.Draw(picture)
     x, y = scene.middle
     whole = scene.radius * (1 + 0.02 * scene.voice * math.sin(scene.clock * 31))
-    rim = AMBER if look.asks else look.lit
+    rim = AMBER if look.asks else look.deep
     for i in range(24):
         by = i / 23
-        r = whole * (0.95 - 0.75 * by) if i else whole
+        r = whole * (0.86 - 0.66 * by) if i else whole
         low, high = (rim, look.deep) if i == 0 else (look.deep, look.lit)
         share = 0.35 if i == 0 else 0.55 * by
         ink = tuple(round(p + (q - p) * share) for p, q in zip(low, high, strict=True))
         cx, cy = x - 0.10 * whole * by, y - 0.14 * whole * by
-        pen.ellipse([c * s for c in (cx - r, cy - r, cx + r, cy + r)], fill=(*ink, 240))
+        pen.ellipse([c * s for c in (cx - r, cy - r, cx + r, cy + r)], fill=(*ink, 215))
     return picture.convert("RGBa").reduce(2).crop((0, 0, side, side))

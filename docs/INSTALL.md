@@ -24,7 +24,7 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
 - While JARVIS waits it is just a small ball of water. **While you speak to your phone** the ball vibrates.
 - Its water runs while JARVIS works. It turns amber when JARVIS has a question and green when it is done; the words are on your phone.
 - **Colours:** blue is ready or working, an amber edge needs you, green is done or controlled from your phone, red is stopped.
-- **Click the water** to open the JARVIS window. Its menu has **Home** (what JARVIS does and the last tasks), **Devices** (add or remove a phone), **Talking and AI** and **Settings**; **STOP** is on every page. Starting JARVIS again from the Start menu does the same.
+- **Click the water** to open the JARVIS window: the ball drops, streams out to all sides and becomes the window. Close the window and it turns back into the ball. Its menu has **Home** (what JARVIS does and the last tasks), **Devices** (add or remove a phone), **Talking and AI** and **Settings**; **STOP** is on every page. Starting JARVIS again from the Start menu does the same.
 - It always stays at the top center of the display. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
 - It keeps still when Windows' animation effects are off. On PCs without OpenGL (some remote and virtual ones) the water is drawn in a simpler way.
 - To turn it off, use the **Water ball** switch in **Settings**. Then closing the window asks whether to keep running in the background.

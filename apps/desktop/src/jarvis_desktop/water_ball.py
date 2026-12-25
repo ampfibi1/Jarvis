@@ -15,7 +15,7 @@ from typing import Any
 from PIL import Image
 
 from jarvis_desktop import window_kit as kit
-from jarvis_desktop.island import LARGE, LOOKS, SIDE, Island, murmur
+from jarvis_desktop.island import LOOKS, SIDE, Island, murmur
 from jarvis_desktop.island_art import Scene, draw
 from jarvis_desktop.water import studio
 
@@ -85,7 +85,7 @@ class WaterBall(ttk.Label):
         scene = Scene(
             self._scale,
             (SIDE / 2, SIDE / 2),
-            LARGE / 2,
+            SIDE * 0.42,
             LOOKS[mode],
             self._flow,
             self._clock,

@@ -43,7 +43,7 @@ class Pool {
   constructor(
     readonly box: HTMLElement,
     look: Look,
-    private readonly spill = 8,
+    private readonly spill = 14,
   ) {
     this.ball = new Ball(full(look), 0, 0, 1);
     this.canvas.setAttribute('aria-hidden', 'true');
@@ -122,7 +122,7 @@ function tick(now: number): void {
 }
 requestAnimationFrame(tick);
 
-/** It trembles where the mouse or a finger goes over it. */
+/** Rings run from where the mouse or a finger goes over it. */
 addEventListener(
   'pointermove',
   (e) => {
@@ -130,7 +130,8 @@ addEventListener(
     for (const p of all) {
       const at = p.canvas.getBoundingClientRect();
       const { x, y, radius } = p.ball;
-      if (Math.hypot(e.clientX - at.left - x, e.clientY - at.top - y) < radius) p.ball.touch(0.3);
+      const [across, down] = [(e.clientX - at.left - x) / radius, (e.clientY - at.top - y) / radius];
+      if (Math.hypot(across, down) < 1) p.ball.brush(across, down);
     }
   },
   { passive: true },

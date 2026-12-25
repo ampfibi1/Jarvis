@@ -68,14 +68,15 @@ function tick(now: number): void {
   }
 }
 
-/** It trembles where the mouse or a finger goes over it. */
+/** Rings run from where the mouse or a finger goes over it. */
 function onPointer(e: PointerEvent): void {
   for (const s of shown) {
     if (s.still) continue;
     const box = s.canvas.getBoundingClientRect();
     if (box.width === 0) continue;
     const { x, y, radius } = s.ball;
-    if (Math.hypot(e.clientX - box.left - x, e.clientY - box.top - y) < radius) s.ball.touch(0.3);
+    const [across, down] = [(e.clientX - box.left - x) / radius, (e.clientY - box.top - y) / radius];
+    if (Math.hypot(across, down) < 1) s.ball.brush(across, down);
   }
 }
 

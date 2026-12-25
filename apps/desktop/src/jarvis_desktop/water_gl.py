@@ -44,7 +44,8 @@ class Painter:
     _size: tuple[int, int]
     _program: int
 
-    def __init__(self, shader: Path = SHADER) -> None:
+    def __init__(self, shader: Path | str = SHADER) -> None:
+        """``shader``: the file with the program, or its text."""
         if sys.platform != "win32":
             raise OSError("Windows only")
         self._user = ctypes.WinDLL("user32", use_last_error=True)
@@ -54,7 +55,9 @@ class Painter:
         self._size = (0, 0)
         try:
             self._open()
-            self._program = self._compile(shader.read_text(encoding="utf-8"))
+            self._program = self._compile(
+                shader if isinstance(shader, str) else shader.read_text(encoding="utf-8")
+            )
         except BaseException:
             self.close()
             raise
@@ -165,10 +168,18 @@ class Painter:
             if self._check(0x8D40) != 0x8CD5:  # GL_FRAMEBUFFER_COMPLETE
                 raise OSError("no picture memory for OpenGL")
 
-    def paint(self, width: int, height: int, values: Mapping[str, Value], fine: int = 1) -> bytes:
+    def paint(
+        self,
+        width: int,
+        height: int,
+        values: Mapping[str, Value],
+        fine: int = 1,
+        into: tuple[int, int] | None = None,
+    ) -> bytes:
         """The picture, top row first: blue, green, red, alpha (colours premultiplied).
 
         ``fine``: 2 draws it twice as large and shrinks it, for smooth lines.
+        ``into``: put it at this address instead, with this many pixels in a row.
         """
         self._gl.wglMakeCurrent(self._dc, self._context)
         wide, high = width * fine, height * fine
@@ -191,6 +202,10 @@ class Painter:
             self._bind["Framebuffer"](0x8CA9, self._sheets[1][0])  # GL_DRAW_FRAMEBUFFER
             self._shrink(0, 0, wide, high, 0, 0, width, height, 0x4000, 0x2601)  # linear
             self._bind["Framebuffer"](0x8D40, self._sheets[1][0])
+        gl.glPixelStorei(0x0D02, into[1] if into else 0)  # GL_PACK_ROW_LENGTH
+        if into:
+            gl.glReadPixels(0, 0, width, height, 0x80E1, 0x1401, ctypes.c_void_p(into[0]))
+            return b""
         pixels = ctypes.create_string_buffer(width * height * 4)
         gl.glReadPixels(0, 0, width, height, 0x80E1, 0x1401, pixels)  # GL_BGRA, bytes
         return pixels.raw

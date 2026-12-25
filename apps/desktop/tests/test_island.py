@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -19,6 +20,7 @@ from jarvis_desktop.island import (
     Island,
     Mode,
     Spring,
+    Stir,
     murmur,
 )
 from jarvis_desktop.island_art import Scene, draw
@@ -107,7 +109,7 @@ def check_picture(painter: Painter | None) -> None:
                 x, y = (round(c * scale) for c in one.middle)
                 near = round(across * 0.44 * scale)
                 row = [picture.getpixel((x + d, y + k)) for d in range(-near, near) for k in (0, 5)]
-                assert min(pixel[3] for pixel in row) > 200
+                assert min(pixel[3] for pixel in row) > 100
 
 
 def test_a_question_lights_the_edge() -> None:
@@ -118,7 +120,7 @@ def test_a_question_lights_the_edge() -> None:
             one = scene(mode)
             x, y = one.middle
             pixel: tuple[int, ...] = draw(painter, one).getpixel(
-                (round(x - 0.95 * one.radius), round(y))
+                (round(x - 0.89 * one.radius), round(y))
             )
             return pixel
 
@@ -127,6 +129,47 @@ def test_a_question_lights_the_edge() -> None:
 
     check(None)
     with_graphics(check)
+
+
+def test_the_background_shows_through_and_the_edge_is_never_still() -> None:
+    pytest.importorskip("PIL.Image")
+
+    def check(painter: Painter) -> None:
+        def shape(clock: float) -> tuple[list[int], float]:
+            one = replace(scene("idle"), clock=clock)
+            alpha = draw(painter, one).convert("RGBA").getchannel("A")
+            x, y = (round(c) for c in one.middle)
+            mean = sum(alpha.getpixel((x + d, y)) for d in range(-40, 40)) / 80
+            rows = [
+                sum(v > 60 for v in alpha.crop((0, k, SIDE, k + 1)).tobytes())
+                for k in (20, 40, 100)
+            ]
+            return rows, mean
+
+        now, later = shape(5.0), shape(6.5)
+        assert now[0] != later[0]
+        assert 120 < now[1] < 240
+
+    with_graphics(check)
+
+
+def test_the_mouse_pulls_water_out_and_it_swings_back() -> None:
+    stir = Stir()
+    assert stir.calm
+    stir.move(-0.5, 0)
+    assert stir.pull == (0, 0)  # it has only just come
+    for i in range(6):
+        stir.move(-0.5 + i * 0.2, 0)
+        stir.step(0.016)
+    assert not stir.calm
+    assert stir.pull[0] < -0.1  # the water sticks out to the right
+    seen = []
+    for _ in range(200):
+        stir.step(0.033)
+        seen.append(stir.pull[0])
+    assert max(seen) > 0.01  # swings to the other side
+    assert stir.calm
+    assert abs(seen[-1]) < 0.001
 
 
 def with_graphics(check: Callable[[Painter], None]) -> None:

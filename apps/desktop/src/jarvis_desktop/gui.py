@@ -278,6 +278,7 @@ class JarvisWindow:
         self._key_busy = False
 
         self.island: Any = None
+        self.door: Any = None  # the water between the ball and this window
         self._hidden = False  # only the water ball is on the screen
 
         root.title("JARVIS")
@@ -389,16 +390,49 @@ class JarvisWindow:
                 self.root,
                 lambda: None if self.server_failed() else self.c.live_status(),
                 self.show,
+                self.ball_away,
             )
         except Exception:  # JARVIS works without it
             log.exception("the water ball could not start")
             return False
-        self.c.before_pointer(self.island.let_through)
+        try:
+            from jarvis_desktop.water_door import WaterDoor
+
+            self.door = WaterDoor(self.root, self.island)
+        except Exception:  # then the window opens like any other
+            log.exception("the water between ball and window could not start")
+        self.c.before_pointer(self.let_through)
         return True
+
+    def let_through(self, x: int, y: int) -> None:
+        """JARVIS is about to use the mouse there. Called from the agent's thread."""
+        for water in (self.island, self.door):
+            if water is not None:
+                water.let_through(x, y)
+
+    @property
+    def is_open(self) -> bool:
+        return not self._hidden and str(self.root.state()) in ("normal", "zoomed")
+
+    def ball_away(self, mode: str) -> bool:
+        """While this window is open it is the ball. JARVIS at work behind another program
+        still shows itself at the top."""
+        if self.door is not None and self.door.holds_ball:
+            return True
+        return self.is_open and (mode == "idle" or self.in_front())
+
+    def in_front(self) -> bool:
+        try:
+            return self.root.focus_displayof() is not None
+        except KeyError:  # a part of Tk that Python has no name for has it
+            return True
 
     def stop_island(self) -> None:
         if self.island is not None:
             self.c.before_pointer(None)
+            if self.door is not None:
+                self.door.destroy()
+                self.door = None
             self.island.close()
             self.island = None
 
@@ -414,14 +448,27 @@ class JarvisWindow:
             self.stop_island()
 
     def hide(self) -> None:
+        """The window becomes the water ball."""
+        moves = self.is_open and self.root.winfo_viewable() and self._water_moves()
         self._hidden = True
-        self.root.withdraw()
+        if moves:
+            self.door.close(lambda: None)
+        elif self.door is None or not self.door.holds_ball:
+            self.root.withdraw()
 
     def show(self) -> None:
+        """The water ball becomes the window."""
+        moves = self._hidden and self._water_moves()
         self._hidden = False
-        self.root.deiconify()
-        self.root.lift()
-        self.root.focus_force()
+        if moves:
+            self.door.open(lambda: None)
+        elif self.door is None or not self.door.holds_ball:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
+
+    def _water_moves(self) -> bool:
+        return self.door is not None and bool(self.door.possible())
 
     def watch_show_requests(self, asked: Callable[[], bool]) -> None:
         """Starting JARVIS a second time opens this window."""

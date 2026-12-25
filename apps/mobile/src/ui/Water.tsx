@@ -18,7 +18,7 @@ export const WATER = {
 } as const;
 
 /** Room around the ball, which is never quite round. */
-const SPILL = 8;
+const SPILL = 14;
 
 /**
  * A ball of water, the same as on the PC. It vibrates with the voice and when it is touched.
