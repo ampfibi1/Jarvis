@@ -110,9 +110,9 @@ def validate_bind_host(host: str) -> str:
 
 
 # The relay that connects phones which are not on the same Wi-Fi. It passes on sealed
-# bytes and cannot read them; its source is in relay/. Empty: no relay runs for this
-# project yet, so phones reach the PC on the same Wi-Fi only.
-DEFAULT_RELAY = ""
+# bytes and cannot read them; its source is in relay/. Paired phones know only this
+# address: a change cuts them off until they are paired again.
+DEFAULT_RELAY = "https://jarvis-relay.abdullahtamjid189.workers.dev"
 
 
 def validate_relay(raw: str) -> str:
