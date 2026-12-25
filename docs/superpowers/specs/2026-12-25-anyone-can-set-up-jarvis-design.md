@@ -1,6 +1,6 @@
 # Anyone can set up JARVIS alone
 
-Date: 2026-12-25. Status: waiting for the owner's approval.
+Date: 2026-12-25. Status: approved by the owner on 2026-12-25, together with putting the relay online.
 
 **(D)** = decided by the owner. **(C)** = a call made while writing this, open to correction.
 
