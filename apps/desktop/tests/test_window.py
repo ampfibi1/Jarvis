@@ -8,16 +8,19 @@ from __future__ import annotations
 import time
 import tkinter as tk
 from collections.abc import Iterator
+from concurrent.futures import Future
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from PIL import Image
 
-from jarvis_desktop import gui
+from jarvis_desktop import gui, water_ball
 from jarvis_desktop import window_kit as kit
 from jarvis_desktop.config import Settings
 from jarvis_desktop.controller import Controller, Pairing
+from jarvis_desktop.water_ball import WaterBall
 
 
 class _Agent:
@@ -68,7 +71,8 @@ def _window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[gui.Jar
 def fresh(window: gui.JarvisWindow) -> None:
     window.saved.clear()  # type: ignore[attr-defined]
     window.devices, window.status = [], {"state": "ready"}
-    window._ai_open, window._key_service, window._known_devices = False, None, None
+    window.tab, window._key_service, window._known_devices = "home", None, None
+    window.tasks = []
 
 
 def words(parent: tk.Misc) -> list[str]:
@@ -88,26 +92,61 @@ def test_the_window_starts_with_the_code_and_nothing_else(window: gui.JarvisWind
     assert not shown & {"Google Gemini", "AI key", "Phone", "Talking and AI"}
 
 
+def paired(window: gui.JarvisWindow, *names: str) -> None:
+    window.devices = [{"device_id": n, "name": n} for n in names or ("Pixel",)]
+    window.render(force=True)
+
+
+@pytest.mark.parametrize("tab", ["home", "devices", "ai", "settings"])
+def test_menu_and_stop_are_on_every_page(window: gui.JarvisWindow, tab: gui.Tab) -> None:
+    paired(window)
+    window.go(tab)
+    assert window.page == tab
+    assert window.side.winfo_manager()
+    assert {"Home", "Devices", "Talking and AI", "Settings", "STOP"} <= set(words(window.side))
+
+
+def test_no_menu_before_the_first_phone(window: gui.JarvisWindow) -> None:
+    window.render(force=True)
+    assert not window.side.winfo_manager()
+
+
+def test_home_shows_the_last_tasks(window: gui.JarvisWindow) -> None:
+    paired(window)
+    assert any("Nothing yet" in w for w in words(window.body))
+    window.tasks = [
+        {"task_id": "1", "instruction": "Open  the\ncalculator", "state": "completed"},
+        {"task_id": "2", "instruction": "Send the report " * 20, "state": "failed"},
+    ]
+    window.update_dynamic()
+    shown = words(window.body)
+    assert {"Open the calculator", "Done", "Not finished"} <= set(shown)
+    assert not any("Nothing yet" in w for w in shown)
+    assert max(len(w) for w in shown) < 120
+
+
 def test_ai_is_turned_on_from_the_dashboard(window: gui.JarvisWindow) -> None:
     window.devices = [{"device_id": "a", "name": "Pixel"}]
     window.render(force=True)
     assert {"Talking and AI", "Off", "Turn on"} <= set(words(window.body))
 
     window.open_ai()
-    assert {"Google Gemini", "OpenRouter", "Set up", "Back"} <= set(words(window.body))
+    assert {"Google Gemini", "OpenRouter", "Set up"} <= set(words(window.body))
     window.choose_service("gemini")
     assert "Save key" in words(window.body)
     window.choose_service(gui.LOCAL)
     assert {"Search", "Use this model"} <= set(words(window.body))
 
     window.close_ai()
-    assert "STOP" in words(window.body)
+    assert window.page == "home"
     window.saved.append("gemini")  # type: ignore[attr-defined]
     window.render(force=True)
     assert {"Google Gemini", "Change"} <= set(words(window.body))
 
 
 def test_the_ai_page_goes_back_to_the_code_without_a_phone(window: gui.JarvisWindow) -> None:
+    window.open_ai()
+    assert "Back" in words(window.body)
     window.open_ai("gemini")
     assert "Save key" in words(window.body)
     window.close_ai()
@@ -122,7 +161,7 @@ def test_a_phone_opens_the_ai_page_although_the_window_is_hidden(
     shown: list[bool] = []
     monkeypatch.setattr(window, "show", lambda: shown.append(True))
     window._answer_ai_request()
-    assert shown == [] and "STOP" in words(window.body)
+    assert shown == [] and window.page == "home"
     window.ai_wanted.set()  # from the agent's thread
     window._answer_ai_request()
     assert shown == [True] and "Google Gemini" in words(window.body)
@@ -147,18 +186,36 @@ def test_only_another_device_is_announced(
     assert asked == ["Device paired"]
 
 
-def test_dashboard_keeps_every_control(window: gui.JarvisWindow) -> None:
+def test_every_control_has_its_place(window: gui.JarvisWindow) -> None:
     window.saved[:] = ["gemini"]  # type: ignore[attr-defined]
-    window.devices = [{"device_id": "a", "name": "Pixel"}]
-    window.render(force=True)
-    shown = set(words(window.body))
-    assert {"STOP", "Add another device", "Pixel", "Remove"} <= shown
-    assert {"Change", "Connection", "Quit"} <= shown
+    paired(window, "Pixel", "Tablet")
+    assert {"Pixel", "Tablet", "Google Gemini"} <= set(words(window.body))
+    window.go("devices")
+    assert {"Pixel", "Tablet", "Remove", "Show the QR code"} <= set(words(window.body))
+    window.go("settings")
+    assert {"Ask before every click", "Connection", "Quit"} <= set(words(window.body))
 
+
+def test_resume_shows_only_while_stopped(window: gui.JarvisWindow) -> None:
+    paired(window)
     assert not window.resume_btn.winfo_manager()
     window.status = {"state": "stopped"}
     window.update_dynamic()
     assert window.resume_btn.winfo_manager()
+    window.status = {"state": "ready"}
+    window.update_dynamic()
+    assert not window.resume_btn.winfo_manager()
+
+
+def test_a_new_device_gets_its_code_on_the_devices_page(window: gui.JarvisWindow) -> None:
+    paired(window)
+    window.go("devices")
+    assert window.qr is None
+    window.show_code()
+    assert window.qr is not None and "New code" in words(window.body)
+    window.go("home")
+    window.go("devices")
+    assert window.qr is None  # not again by itself
 
 
 def test_the_switch_to_be_asked_before_every_click(window: gui.JarvisWindow) -> None:
@@ -167,7 +224,7 @@ def test_the_switch_to_be_asked_before_every_click(window: gui.JarvisWindow) -> 
     window.c.runtime = SimpleNamespace(link=None, state=SimpleNamespace(tasks=tasks))  # type: ignore[assignment]
     window.devices = [{"device_id": "a", "name": "Pixel 9"}]
     try:
-        window.render(force=True)
+        window.go("settings")
         assert "Ask before every click" in words(window.body)
         assert window.ask_each.get() is False
         window.ask_each.set(True)
@@ -182,3 +239,51 @@ def test_the_switch_to_be_asked_before_every_click(window: gui.JarvisWindow) -> 
         assert tasks.click_approval == window.c.settings.ai_click_approval == "app"
     finally:
         window.c.runtime = None
+
+
+def test_the_water_ball_draws_and_ends_with_its_page(window: gui.JarvisWindow) -> None:
+    ball = WaterBall(window.root, 40, lambda: {"state": "ready"})
+    try:
+        empty = ball._photo.get(20, 20)
+        for _ in range(400):  # the first picture opens the graphics chip
+            if ball._photo.get(20, 20) != empty:
+                break
+            ball.after_cancel(ball._job)
+            if ball._picture is None:
+                ball.seen = lambda: True  # type: ignore[method-assign]
+            ball._frame()
+            time.sleep(0.01)
+        assert ball._photo.get(20, 20) != empty
+    finally:
+        ball.destroy()
+    window.root.update()  # nothing is left that draws on it
+
+
+@pytest.mark.parametrize(
+    ("room", "shown"), [(20, "Google Gemini"), (13, "Google Gemini"), (8, "Google…"), (1, "…")]
+)
+def test_a_name_is_cut_with_an_ellipsis(room: int, shown: str) -> None:
+    assert kit.shorten("Google Gemini", room, len) == shown
+
+
+@pytest.mark.parametrize(
+    ("state", "seen"),
+    [("normal", True), ("zoomed", True), ("iconic", False), ("withdrawn", False)],
+)
+def test_the_water_ball_rests_while_the_window_is_away(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch, state: str, seen: bool
+) -> None:
+    ball = WaterBall(window.root, 40, lambda: None)
+    monkeypatch.setattr(water_ball, "_moves", lambda: True)
+    try:
+        monkeypatch.setattr(ball, "winfo_viewable", lambda: True)  # also said when minimised
+        monkeypatch.setattr(ball, "winfo_toplevel", lambda: SimpleNamespace(state=lambda: state))
+        assert ball.seen() is seen
+        ball.after_cancel(ball._job)
+        ball._picture = Future()
+        ball._picture.set_result(Image.new("RGBa", (4, 4)))
+        ball._frame()  # shows the finished one; only a seen ball starts another
+        assert (ball._picture is not None) is seen
+    finally:
+        monkeypatch.undo()
+        ball.destroy()

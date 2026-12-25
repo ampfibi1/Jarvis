@@ -16,11 +16,13 @@ import sys
 import tkinter as tk
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
+from tkinter import font as tkfont
 from tkinter import ttk
 from typing import Any
 
 from PIL import Image, ImageDraw
 
+CHROME = "#070809"  # the frame around the page: title bar and menu
 BG = "#0c0d0f"
 CARD = "#131417"
 CARD_HI = "#1c1d21"
@@ -125,6 +127,27 @@ _LINES: dict[str, tuple[tuple[tuple[float, float], ...], ...]] = {
     "check": (((5, 12.5), (10, 17.5), (19, 7)),),
     "back": (((15, 6), (9, 12), (15, 18)),),
     "down": (((6, 9), (12, 15), (18, 9)),),
+    "home": (((4, 11), (12, 4), (20, 11)), ((6, 9.5), (6, 20), (18, 20), (18, 9.5))),
+    "devices": (
+        ((7, 3), (17, 3), (17, 21), (7, 21), (7, 3)),
+        ((11, 17.5), (13, 17.5)),
+    ),
+    "ai": (
+        (
+            *((9.5, 5), (10.5, 3.4), (13.5, 3.4), (14.5, 5), (14.5, 11)),
+            *((13.5, 12.8), (10.5, 12.8), (9.5, 11), (9.5, 5)),
+        ),
+        ((5.5, 10.5), (6.5, 14), (9, 16.2), (12, 17), (15, 16.2), (17.5, 14), (18.5, 10.5)),
+        ((12, 17), (12, 21)),
+    ),
+    "settings": (
+        ((4, 7), (20, 7)),
+        ((4, 12), (20, 12)),
+        ((4, 17), (20, 17)),
+        ((9, 5), (9, 9)),
+        ((15, 10), (15, 14)),
+        ((8, 15), (8, 19)),
+    ),
 }
 
 
@@ -209,7 +232,7 @@ def setup(root: tk.Tk) -> ttk.Style:
             name,
             "image",
             draw(*normal),
-            *((state, draw(fill, line)) for state, fill, line in states),
+            *((*state, draw(fill, line)) for *state, fill, line in states),
             border=edge,
             width=2 * edge,
             height=2 * edge,
@@ -231,33 +254,42 @@ def setup(root: tk.Tk) -> ttk.Style:
     body("Panel.body", 14, (CARD, BORDER), on=BG, size=440)
     style.layout("Panel.TFrame", layers("Panel.body"))
     style.configure("Panel.TFrame", background=BG)
+    # The page is a sheet that lies on the darker frame, next to the menu.
+    body("Sheet.body", 12, (BG, BORDER), on=CHROME, size=440)
+    style.layout("Sheet.TFrame", layers("Sheet.body"))
+    style.configure("Sheet.TFrame", background=CHROME)
+    style.configure("Side.TFrame", background=CHROME)
     body("Tile.body", 12, ("#ffffff", None), size=240)
     style.layout("Tile.TFrame", layers("Tile.body"))
     style.configure("Tile.TFrame", background=CARD)
     style.configure("Card.TFrame", background=CARD)
     style.configure("Line.TFrame", background=BORDER)
 
-    for name, back in (("", BG), ("Card.", CARD)):
+    for name, back in (("", BG), ("Card.", CARD), ("Side.", CHROME)):
         style.configure(f"{name}TLabel", background=back, foreground=TEXT, font=font())
         style.configure(f"{name}Muted.TLabel", background=back, foreground=MUTED, font=font(9))
         style.configure(f"{name}Text.TLabel", background=back, foreground=SECONDARY, font=font())
         style.configure(f"{name}Name.TLabel", background=back, foreground=TEXT, font=font(10, True))
         style.configure(f"{name}Head.TLabel", background=back, foreground=TEXT, font=font(14, True))
+        style.configure(
+            f"{name}Title.TLabel", background=back, foreground=TEXT, font=font(19, True)
+        )
         style.configure(f"{name}Mono.TLabel", background=back, foreground=SECONDARY, font=mono(9))
-    body("Key.body", 5, (CARD_HI, BORDER_HI), on=BG)
+    body("Key.body", 5, (CARD_HI, BORDER_HI), on=CHROME)
     style.layout("Key.TLabel", layers("Key.body", "Label.padding", "Label.label"))
     style.configure(
-        "Key.TLabel", background=BG, foreground=SECONDARY, font=font(8), padding=(px(6), px(2))
+        "Key.TLabel", background=CHROME, foreground=SECONDARY, font=font(8), padding=(px(6), px(2))
     )
 
     # Buttons. The name says what for, the page they lie on is a card.
-    for name, fill, line, hover, ink in (
+    for name, fill, line, hover, ink in (  # STOP lies on the frame, the others on cards
         ("", CARD_HI, BORDER, HOVER, TEXT),
         ("Primary.", PRIMARY, None, PRIMARY_HOVER, ON_PRIMARY),
         ("Stop.", RED, None, RED_HOVER, "#ffffff"),
         ("Danger.", CARD_HI, BORDER, RED_SOFT, RED_TEXT),
         ("Ghost.", CARD, None, CARD_HI, SECONDARY),
     ):
+        ground = CHROME if name == "Stop." else CARD
         body(
             f"{name}Button.body",
             9,
@@ -266,14 +298,14 @@ def setup(root: tk.Tk) -> ttk.Style:
             ("pressed", fill, line),
             ("focus", hover, ACCENT),
             ("active", hover, line),
-            on=CARD,
+            on=ground,
         )
         style.layout(
             f"{name}TButton", layers(f"{name}Button.body", "Button.padding", "Button.label")
         )
         style.configure(
             f"{name}TButton",
-            background=CARD,
+            background=ground,
             foreground=ink,
             font=font(10, True),
             padding=(px(14), px(8)),
@@ -282,7 +314,7 @@ def setup(root: tk.Tk) -> ttk.Style:
         style.map(
             f"{name}TButton",
             foreground=[("disabled", MUTED), ("active", TEXT if name == "Ghost." else ink)],
-            background=[("active", CARD)],
+            background=[("active", ground)],
         )
     style.configure("Ghost.TButton", width=0)  # as wide as its words
     # On the page itself, not on a card.
@@ -304,6 +336,32 @@ def setup(root: tk.Tk) -> ttk.Style:
         width=0,
     )
     style.map("Page.TButton", foreground=[("active", TEXT)], background=[("active", BG)])
+
+    # The menu: one line is chosen.
+    body(
+        "Nav.body",
+        8,
+        (CHROME, None),
+        ("selected", "focus", CARD_HI, ACCENT),
+        ("selected", CARD_HI, None),
+        ("focus", CHROME, ACCENT),
+        ("active", CARD, None),
+        on=CHROME,
+    )
+    style.layout("Nav.TRadiobutton", layers("Nav.body", "Nav.padding", "Radiobutton.label"))
+    style.configure(
+        "Nav.TRadiobutton",
+        background=CHROME,
+        foreground=SECONDARY,
+        font=font(10, True),
+        padding=(px(12), px(8)),
+        space=px(12),
+    )
+    style.map(
+        "Nav.TRadiobutton",
+        foreground=[("selected", TEXT), ("active", TEXT)],
+        background=[("active", CHROME)],
+    )
 
     # Fields.
     body("Field.body", 9, (BG, BORDER_HI), ("focus", BG, ACCENT))
@@ -389,12 +447,26 @@ class Words(ttk.Label):
             self.config(wraplength=event.width)
 
 
+def shorten(text: str, room: int, measure: Callable[[str], int]) -> str:
+    """As much of the text as fits, with an ellipsis where it was cut."""
+    if measure(text) <= room:
+        return text
+    low, high = 0, len(text)
+    while low < high:
+        middle = (low + high + 1) // 2
+        if measure(f"{text[:middle].rstrip()}…") <= room:
+            low = middle
+        else:
+            high = middle - 1
+    return f"{text[:low].rstrip()}…"
+
+
 class Panel(ttk.Frame):
     """A card across the page. Things go into ``self``."""
 
     def __init__(self, parent: tk.Misc, *, padding: int = 20, gap: int = 24) -> None:
         self.outer = ttk.Frame(parent, style="Panel.TFrame", padding=px(1))
-        self.outer.pack(fill="x", padx=px(24), pady=(0, px(gap)))
+        self.outer.pack(fill="x", pady=(0, px(gap)))
         super().__init__(self.outer, style="Card.TFrame")
         self.pack(fill="both", expand=True, padx=px(padding), pady=px(padding))
 
@@ -421,7 +493,15 @@ class Rows(Panel):
         words.pack(side="left", fill="x", expand=True)
         head = ttk.Frame(words, style="Card.TFrame")
         head.pack(fill="x")
-        ttk.Label(head, text=title, style="Card.Name.TLabel").pack(side="left")
+        name = ttk.Label(head, text=title, style="Card.Name.TLabel")
+        name.pack(side="left")
+        letters = tkfont.Font(self, ttk.Style(self).lookup("Card.Name.TLabel", "font"))
+
+        def fit(event: Any) -> None:
+            others = sum(w.winfo_reqwidth() + px(12) for w in head.winfo_children()[1:])
+            name.config(text=shorten(title, event.width - others, letters.measure))
+
+        head.bind("<Configure>", fit)
         if mark:
             ttk.Label(head, image=photo(self, icon, "check", GREEN, 14), style="Card.TLabel").pack(
                 side="left", padx=(px(8), px(4))
@@ -459,7 +539,9 @@ def button(
 class Scroller(ttk.Frame):
     """A page that scrolls with the wheel when it is higher than the window."""
 
-    def __init__(self, parent: tk.Misc) -> None:
+    def __init__(self, parent: tk.Misc, widest: int = 840) -> None:
+        self.widest = widest  # longer lines are hard to read
+        self.centred = False  # a page of its own stands in the middle
         self._view = tk.Canvas(parent, bg=BG, highlightthickness=0, bd=0)
         self._view.pack(fill="both", expand=True)
         super().__init__(self._view)
@@ -476,9 +558,10 @@ class Scroller(ttk.Frame):
 
     def _fit(self) -> None:
         room, height = self._view.winfo_width(), self.winfo_reqheight()
-        width = min(room, px(720))  # longer lines are hard to read
-        self._view.itemconfigure(self._item, width=width)
-        self._view.coords(self._item, (room - width) // 2, 0)
+        width = min(room - 2 * px(32), px(self.widest))
+        self._view.itemconfigure(self._item, width=max(1, width))
+        free = self._view.winfo_height() - height
+        self._view.coords(self._item, (room - width) // 2, max(0, free // 2) * self.centred)
         self._view.configure(scrollregion=(0, 0, room, height))
         if height > self._view.winfo_height() > 1:
             self._bar.place(in_=self._view, relx=1, x=-px(4), rely=0, relheight=1, anchor="ne")
@@ -515,14 +598,14 @@ class Scroller(ttk.Frame):
             self._view.itemconfigure(self._item, state="normal")
 
 
-def dark_frame(window: tk.Misc) -> None:
+def dark_frame(window: tk.Misc, colour: str = BG) -> None:
     """Square corners and a title bar in the colour of the page (Windows 11), or dark (10)."""
     if sys.platform != "win32":
         return
     import ctypes
 
     window.update_idletasks()
-    r, g, b = (int(BG[i : i + 2], 16) for i in (1, 3, 5))
+    r, g, b = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
     paint = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
     top = ctypes.c_void_p(int(window.winfo_toplevel().wm_frame(), 16))
     # Dark mode, square corners, colour of the title bar.

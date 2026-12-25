@@ -15,21 +15,20 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
    - **With a file.** Download **JARVIS-Setup.exe** from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest) and double-click it. If Windows says *"Windows protected your PC"*: see [About the warnings](#about-the-warnings).
 
    It installs for your user only (no administrator needed) and opens when done. JARVIS also starts by itself when you sign in to Windows.
-2. The JARVIS window has two steps:
-   - **AI key**: choose **Google Gemini** (best for voice, in any language) or **OpenRouter** (free models from many companies). The next page shows how to get that key, with buttons for the right websites. Paste it and press **Save key**; JARVIS checks it first. You can add the other one later under **AI keys**, and then one takes over when the other is busy.
-   - **Phone**: a QR code appears. It works once and for 2 minutes; **New code** makes another.
+2. The JARVIS window shows a QR code. Scan it with your phone's camera. It works once and for 2 minutes; **New code** makes another. Seeing and controlling the PC needs nothing else.
 3. After pairing, the window closes and only the **water ball** stays at the top of the screen.
+4. To talk to JARVIS or let it do tasks, turn on AI: on the phone press **Turn on**, or in the JARVIS window open **Talking and AI**. Choose **Google Gemini** (best for voice, in any language) or **OpenRouter** (free models from many companies). The next page shows how to get that key, with buttons for the right websites. Paste it and press **Save key**; JARVIS checks it first. With both keys, one takes over when the other is busy.
 
 ### The water ball
 
 - While JARVIS waits it is just a small ball of water. **While you speak to your phone** the ball vibrates.
 - Its water runs while JARVIS works. It turns amber when JARVIS has a question and green when it is done; the words are on your phone.
 - **Colours:** blue is ready or working, an amber edge needs you, green is done or controlled from your phone, red is stopped.
-- **Click the water** to open the JARVIS window: status, **STOP / Resume**, your phones (**Remove**, **Add another device**) and settings. Starting JARVIS again from the Start menu does the same.
+- **Click the water** to open the JARVIS window. Its menu has **Home** (what JARVIS does and the last tasks), **Devices** (add or remove a phone), **Talking and AI** and **Settings**; **STOP** is on every page. Starting JARVIS again from the Start menu does the same.
 - It always stays at the top center of the display. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
 - It keeps still when Windows' animation effects are off. On PCs without OpenGL (some remote and virtual ones) the water is drawn in a simpler way.
-- To turn it off, use the **Water ball** switch in the window. Then closing the window asks whether to keep running in the background.
-- **Quit** in the window ends it. It starts by itself when you sign in to Windows.
+- To turn it off, use the **Water ball** switch in **Settings**. Then closing the window asks whether to keep running in the background.
+- **Quit** in **Settings** ends it. It starts by itself when you sign in to Windows.
 
 ## On the phone
 
@@ -80,7 +79,7 @@ With Ollama, LM Studio, llama.cpp or Jan, pictures of your screen never leave th
 
 1. Install [Ollama](https://ollama.com) or [LM Studio](https://lmstudio.ai) and download a model that can see pictures, for example `gemma3:12b` or `qwen2.5vl:7b`.
 2. Set its context length to 16384 or more. With less it forgets half of the question.
-3. Start it. In the JARVIS window choose **AI keys → An AI on this PC → Set up**, press **Search**, pick the model and press **Use this model**.
+3. Start it. In the JARVIS window choose **Talking and AI → An AI on this PC → Set up**, press **Search**, pick the model and press **Use this model**.
 
 Your own AI cannot listen. To talk to JARVIS, add a Gemini key too: it then gets your voice and nothing else.
 
@@ -95,7 +94,7 @@ Your own AI cannot listen. To talk to JARVIS, add a Gemini key too: it then gets
 | Commands fail with a clock message | Turn on automatic date & time on the phone and the PC. |
 | Voice says *Could not upload the recording to the PC (…)* | The text in brackets says why. Check the phone shows **Connected**, then try again; if it keeps happening, send that text to whoever set JARVIS up. |
 | *Gemini is overloaded* or *rate limit* | Google's free models are busy. JARVIS already tried its backup models; wait a minute and try again. |
-| *Gemini rejected the API key* or *OpenRouter rejected the API key* | In the JARVIS window press **AI keys → Change**, copy the whole key again and press **Save key**. |
+| *Gemini rejected the API key* or *OpenRouter rejected the API key* | In the JARVIS window open **Talking and AI**, press **Change**, copy the whole key again and press **Save key**. |
 | *Your OpenRouter privacy settings block its free models* | Allow free models at https://openrouter.ai/settings/privacy. |
 | *Today's free OpenRouter requests are used up* | OpenRouter allows 50 free requests a day (1,000 once you have bought 10 credits). They start again at midnight UTC. Adding a free Gemini key as well gives you more. |
 | *I can't see the PC's screen* | The PC is locked or asleep. Unlock it and try again. |
@@ -103,7 +102,7 @@ Your own AI cannot listen. To talk to JARVIS, add a Gemini key too: it then gets
 | JARVIS remembers something wrong | Say *"forget my …"*, or run `.\jarvis-desktop.exe memories` and `.\jarvis-desktop.exe memories forget <number>`. |
 | A routine does the wrong thing | Delete it in the phone's **Settings**, do the task once more and save it again. |
 | *Your own AI* does not answer or forgets things | Is Ollama or LM Studio running? Is its context length at least 16384? A small model may be too weak: try a bigger one, or use Gemini. |
-| Lost or old phone | In the JARVIS window, press **Remove** next to it. |
+| Lost or old phone | In the JARVIS window open **Devices** and press **Remove** next to it. |
 | Uninstall | Windows Settings → Apps → JARVIS → Uninstall. |
 
 Privacy: while an AI task runs, screenshots and the text of the window in front are sent to the AI services you added a key for: Google Gemini, or OpenRouter and the company that runs the chosen model. Free OpenRouter models may be run by companies that store and train on what they receive. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task. With an AI on your own PC, the screen goes only to that AI.

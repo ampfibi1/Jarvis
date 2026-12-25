@@ -2,18 +2,70 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
 gui = pytest.importorskip("jarvis_desktop.gui", exc_type=ImportError)
 
 
 @pytest.mark.parametrize(
-    ("phone", "ai_open", "shown"),
-    [(False, False, "pair"), (True, False, "dash"), (False, True, "ai"), (True, True, "ai")],
+    ("phone", "tab", "shown"),
+    [
+        (False, "home", "pair"),
+        (False, "devices", "pair"),
+        (False, "settings", "pair"),
+        (False, "ai", "ai"),
+        (True, "home", "home"),
+        (True, "devices", "devices"),
+        (True, "ai", "ai"),
+        (True, "settings", "settings"),
+    ],
 )
-def test_page(phone: bool, ai_open: bool, shown: str) -> None:
+def test_page(phone: bool, tab: str, shown: str) -> None:
     """The AI key never stands between the installation and the QR code."""
-    assert gui.page(phone, ai_open) == shown
+    assert gui.page(phone, tab) == shown
+
+
+@pytest.mark.parametrize(
+    ("screen", "size"),
+    [
+        ((1920, 1080, 1.0), (1080, 680)),
+        ((1366, 768, 1.0), (1080, 624)),
+        ((1920, 1080, 1.5), (1620, 864)),
+        ((1280, 720, 1.25), (1180, 540)),
+    ],
+)
+def test_the_window_is_wide_on_every_screen(
+    screen: tuple[int, int, float], size: tuple[int, int]
+) -> None:
+    width, height = gui.window_size(*screen)
+    assert (width, height) == size
+    assert width > height * 1.4
+
+
+def test_when_text() -> None:
+    now = datetime(2026, 12, 25, 15, 0)
+    assert gui.when_text("2026-12-25T14:05:00", now) == "14:05"
+    assert gui.when_text("2026-12-24T23:59:00", now) == "Yesterday"
+    assert gui.when_text("2026-12-09T10:00:00", now) == "9 Dec"
+    assert gui.when_text("not a date", now) == ""
+
+
+@pytest.mark.parametrize(
+    ("state", "words"),
+    [
+        ("completed", "Done"),
+        ("failed", "Not finished"),
+        ("cancelled", "Cancelled"),
+        ("awaiting_approval", "Waiting for you"),
+        ("needs_user_input", "Waiting for you"),
+        ("paused", "Paused"),
+        ("executing", "Working"),
+    ],
+)
+def test_how_a_task_went(state: str, words: str) -> None:
+    assert gui.task_view(state)[0] == words
 
 
 def test_connection_text() -> None:

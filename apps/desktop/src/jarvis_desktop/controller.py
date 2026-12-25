@@ -250,6 +250,11 @@ class Controller:
             return []
         return [d for d in body.get("devices", []) if not d.get("revoked_at")]
 
+    def tasks(self, limit: int = 6) -> list[dict[str, Any]]:
+        """The last tasks, the newest first."""
+        code, body = self.client.request("GET", f"/v1/tasks?limit={limit}")
+        return list(body.get("tasks", [])) if code == 200 else []
+
     def revoke(self, device_id: str) -> bool:
         code, _ = self.client.request("POST", f"/v1/devices/{quote(device_id, safe='')}/revoke")
         return code == 200

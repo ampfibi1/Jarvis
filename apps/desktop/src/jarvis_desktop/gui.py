@@ -1,13 +1,8 @@
 """The JARVIS window (JARVIS.exe): everything a non-technical user needs.
 
-First run is a two-step setup:
-
-1. Choose a free AI and add its key.
-2. Scan the QR code with a phone.
-
-After that only the water ball stays on the screen (island.py). Clicking it, or
-starting JARVIS again, opens this window as a small dashboard: status, STOP /
-Resume, paired phones (add or remove) and settings.
+The first run is one page: scan the QR code with a phone. After that only the water ball
+stays on the screen (island.py). Clicking it, or starting JARVIS again, opens this window:
+a menu with STOP on the left, and on the right the page that was chosen there.
 
 The agent runs in a background thread of this process; the window talks to it
 through the loopback API (see controller.py). The GUI-free logic lives in
@@ -25,6 +20,7 @@ import time
 import tkinter as tk
 import webbrowser
 from collections.abc import Callable, Sequence
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 from tkinter import messagebox, ttk
@@ -37,10 +33,12 @@ from jarvis_desktop.controller import Controller, Pairing, qr_matrix
 from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.logging_setup import configure_logging
 from jarvis_desktop.security.secrets import GEMINI
+from jarvis_desktop.water_ball import WaterBall
 from jarvis_desktop.window_kit import (
     ACCENT,
+    AMBER,
     BG,
-    CARD,
+    CHROME,
     GREEN,
     MUTED,
     RED_TEXT,
@@ -59,7 +57,14 @@ LOCAL = "local"  # the page for the user's own AI, next to the key services
 OWN_AI = "An AI on this PC"
 RELEASES_URL = "https://github.com/ampfibi1/Jarvis/releases/latest"
 
-Page = Literal["pair", "ai", "dash"]
+Tab = Literal["home", "devices", "ai", "settings"]
+Page = Literal["pair", "home", "devices", "ai", "settings"]
+MENU: tuple[tuple[Tab, str], ...] = (
+    ("home", "Home"),
+    ("devices", "Devices"),
+    ("ai", "Talking and AI"),
+    ("settings", "Settings"),
+)
 
 
 def _redirect_stdio(data_dir: Path) -> None:
@@ -72,12 +77,45 @@ def _redirect_stdio(data_dir: Path) -> None:
         sys.stderr = sys.stderr or stream
 
 
-def page(has_phone: bool, ai_open: bool) -> Page:
+def page(has_phone: bool, tab: Tab) -> Page:
     """What the window shows. Seeing and controlling the PC needs no AI, so a missing
     key never stands between the installation and the QR code."""
-    if ai_open:
-        return "ai"
-    return "dash" if has_phone else "pair"
+    return tab if has_phone or tab == "ai" else "pair"
+
+
+def window_size(wide: int, high: int, scale: float) -> tuple[int, int]:
+    """Wide like other PC programs. Leaves room for the water ball above and the taskbar."""
+    return (
+        min(round(1080 * scale), wide - 2 * round(40 * scale)),
+        min(round(680 * scale), high - 2 * round(72 * scale)),
+    )
+
+
+def when_text(stamp: str, now: datetime) -> str:
+    """When a task was given, as short as it can be said."""
+    try:
+        then = datetime.fromisoformat(stamp)
+    except ValueError:
+        return ""
+    if then.tzinfo is not None:
+        then = then.astimezone().replace(tzinfo=None)
+    days = (now.date() - then.date()).days
+    if days <= 0:
+        return then.strftime("%H:%M")
+    return "Yesterday" if days == 1 else f"{then.day} {then.strftime('%b')}"
+
+
+def task_view(state: str) -> tuple[str, str]:
+    """(words, colour) for how a task went."""
+    return {
+        "completed": ("Done", GREEN),
+        "failed": ("Not finished", RED_TEXT),
+        "cancelled": ("Cancelled", MUTED),
+        "awaiting_approval": ("Waiting for you", AMBER),
+        "needs_user_input": ("Waiting for you", AMBER),
+        "paused": ("Paused", AMBER),
+        "connection_lost": ("Paused", AMBER),
+    }.get(state, ("Working", ACCENT))
 
 
 def connection_text(relay: bool, relay_online: bool, direct_online: bool) -> str:
@@ -99,7 +137,9 @@ def status_view(status: dict[str, Any] | None) -> tuple[str, str, str]:
     # The agent keeps reporting the last task after it ends.
     task = status.get("active_task")
     if task and task.get("state") not in ("completed", "failed", "cancelled"):
-        return "Working", ACCENT, "Doing a task from your phone. Press STOP to cancel it."
+        if task.get("state") in ("awaiting_approval", "needs_user_input"):
+            return "Waiting for you", AMBER, "JARVIS has a question. Answer it on your phone."
+        return "Working", ACCENT, "Doing a task. Press STOP to end it."
     if status.get("planner") == "not_configured":
         return "Ready", GREEN, "Your phone can see and control this PC."
     return "Ready", GREEN, "Your phone can give instructions."
@@ -120,7 +160,7 @@ def _open(url: str) -> Callable[..., None]:
 class QrPanel:
     """How to pair, the QR code, the one-time code and a countdown.
 
-    Used by the setup and by 'Add another device'.
+    Used by the setup and by the page with the devices.
     """
 
     SIZE = 232
@@ -226,10 +266,11 @@ class JarvisWindow:
         self.devices_loaded = False
         self.view: tuple[Any, ...] = ()
         self.qr: QrPanel | None = None
-        self.pair_window: tk.Toplevel | None = None
-        self.pair_qr: QrPanel | None = None
+        self.tasks: list[dict[str, Any]] = []
+        self.live: list[Callable[[], None]] = []  # what changes on this page while it is open
         self._known_devices: set[str] | None = None
-        self._ai_open = False  # the AI page is in front of the others
+        self.tab: Tab = "home"
+        self._adding = False  # the code for another device is open
         self.server_failed: Callable[[], bool] = lambda: False
         self._failure_shown = False
         self.ai_wanted = threading.Event()  # a phone asked for the AI page
@@ -240,41 +281,64 @@ class JarvisWindow:
         self._hidden = False  # only the water ball is on the screen
 
         root.title("JARVIS")
-        root.configure(bg=BG)
+        root.configure(bg=CHROME)
         kit.setup(root)
         # In the middle of the display, clear of the water ball above and the taskbar below.
         wide, high = root.winfo_screenwidth(), root.winfo_screenheight()
-        width, height = px(560), min(px(820), high - 2 * px(72))
+        width, height = window_size(wide, high, px(100) / 100)
         x, y = (wide - width) // 2 - px(7), (high - height) // 2 - px(16)  # less the window's frame
         root.geometry(f"{width}x{height}+{x}+{y}")
-        root.minsize(px(500), min(px(560), height))
+        root.minsize(min(px(860), width), min(px(520), height))
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self._set_icon()
-        kit.dark_frame(root)
+        kit.dark_frame(root, CHROME)
 
-        header = ttk.Frame(root)
-        header.pack(fill="x", padx=px(24), pady=(px(16), px(20)))
-        ttk.Label(header, image=kit.photo(root, kit.mark, 22)).pack(side="left")
-        ttk.Label(header, text="JARVIS", style="Name.TLabel", font=kit.font(12, True)).pack(
-            side="left", padx=(px(10), px(8))
-        )
-        ttk.Label(header, text=__version__, style="Muted.TLabel").pack(side="left", pady=(px(3), 0))
-        self.state_lbl = ttk.Label(header, text="Starting", style="Text.TLabel")
-        self.state_lbl.pack(side="right")
-        self.state_dot = ttk.Label(header)
-        self.state_dot.pack(side="right", padx=(0, px(8)))
-
-        footer = ttk.Frame(root)
-        footer.pack(side="bottom", pady=(px(8), px(14)))
-        ttk.Label(footer, text="Emergency stop on the keyboard", style="Muted.TLabel").pack(
-            side="left", padx=(0, px(8))
-        )
-        for key in ("Ctrl", "Alt", "Shift", "S"):
-            ttk.Label(footer, text=key, style="Key.TLabel").pack(side="left", padx=px(2))
-        self.body = Scroller(root)
+        self.side = self._menu(root)
+        self.sheet = ttk.Frame(root, style="Sheet.TFrame", padding=px(5))
+        self.sheet.pack(side="right", fill="both", expand=True, padx=px(8), pady=(0, px(8)))
+        self.body = Scroller(self.sheet)
 
         self.render()
         self.root.after(300, self.poll)
+
+    def _menu(self, root: tk.Tk) -> ttk.Frame:
+        """Where to go, how JARVIS is, and STOP: the same on every page."""
+        side = ttk.Frame(root, style="Side.TFrame", width=px(232))
+        side.pack_propagate(False)
+        name = ttk.Frame(side, style="Side.TFrame")
+        name.pack(fill="x", padx=px(24), pady=(px(12), px(24)))
+        ttk.Label(name, image=kit.photo(root, kit.mark, 24), style="Side.TLabel").pack(side="left")
+        ttk.Label(name, text="JARVIS", style="Side.Name.TLabel", font=kit.font(12, True)).pack(
+            side="left", padx=(px(10), 0)
+        )
+        self.chosen = tk.StringVar(value=self.tab)
+        for tab, title in MENU:
+            quiet, bright = (kit.photo(root, kit.icon, tab, c, 18) for c in (MUTED, kit.TEXT))
+            icons: Any = (str(quiet), "selected", str(bright))
+            ttk.Radiobutton(
+                side,
+                text=title,
+                value=tab,
+                variable=self.chosen,
+                command=partial(self.go, tab),
+                style="Nav.TRadiobutton",
+                image=icons,
+                compound="left",
+                cursor="hand2",
+            ).pack(fill="x", padx=px(12), pady=px(1))
+
+        keys = ttk.Frame(side, style="Side.TFrame")
+        keys.pack(side="bottom", pady=(px(10), px(20)))
+        for key in ("Ctrl", "Alt", "Shift", "S"):
+            ttk.Label(keys, text=key, style="Key.TLabel").pack(side="left", padx=px(2))
+        button(side, "STOP", self.stop, "Stop").pack(side="bottom", fill="x", padx=px(12))
+        state = ttk.Frame(side, style="Side.TFrame")
+        state.pack(side="bottom", fill="x", padx=px(20), pady=(0, px(12)))
+        self.state_dot = ttk.Label(state, style="Side.TLabel")
+        self.state_dot.pack(side="left", padx=(0, px(8)))
+        self.state_lbl = ttk.Label(state, text="Starting", style="Side.Text.TLabel")
+        self.state_lbl.pack(side="left")
+        return side
 
     # --- helpers -----------------------------------------------------------------
     def _set_icon(self) -> None:
@@ -299,12 +363,12 @@ class JarvisWindow:
 
     @property
     def page(self) -> Page:
-        return page(bool(self.devices), self._ai_open)
+        return page(bool(self.devices), self.tab)
 
     # --- the water ball --------------------------------------------------------------
     @property
     def set_up(self) -> bool:
-        return self.page == "dash"
+        return bool(self.devices)
 
     def settle(self) -> None:
         """Show the bar once setup is finished, and the window while it is not."""
@@ -373,7 +437,7 @@ class JarvisWindow:
         if not self.ai_wanted.is_set():
             return
         self.ai_wanted.clear()
-        if not self._ai_open:
+        if self.page != "ai":
             self.open_ai()
         self.show()
 
@@ -383,8 +447,8 @@ class JarvisWindow:
         view: tuple[Any, ...]
         if not self.devices_loaded:
             view = ("loading",)
-        elif self.page == "dash":
-            view = ("dash", tuple(d["device_id"] for d in self.devices))
+        elif self.page in ("home", "devices"):
+            view = (self.page, tuple(d["device_id"] for d in self.devices))
         else:
             view = (self.page,)
         if view == self.view and not force:
@@ -392,18 +456,34 @@ class JarvisWindow:
             return
         self.view = view
         self.qr = None
+        self.live = []
+        self.chosen.set(self.tab)
+        if self.devices:
+            self.side.pack(side="left", fill="y", before=self.sheet)
+            self.sheet.pack_configure(padx=(0, px(8)))
+        else:  # the first page is about one thing
+            self.side.pack_forget()
+            self.sheet.pack_configure(padx=px(8))
+        draw = {
+            "loading": self.render_loading,
+            "pair": self.render_pairing,
+            "home": self.render_home,
+            "devices": self.render_devices,
+            "ai": self.render_ai,
+            "settings": self.render_settings,
+        }[view[0]]
+        self.body.centred = view[0] in ("loading", "pair")
         with self.body.new_page():
-            if view[0] == "loading":
-                ttk.Label(self.body, text="Starting JARVIS…", style="Muted.TLabel").pack(
-                    pady=px(160)
-                )
-            elif view[0] == "ai":
-                self.render_ai()
-            elif view[0] == "pair":
-                self.render_pairing()
-            else:
-                self.render_dashboard()
+            ttk.Frame(self.body, height=px(28)).pack()
+            draw()
             self.update_dynamic()
+
+    def go(self, tab: Tab) -> None:
+        self.tab, self._key_service, self._adding = tab, None, False
+        self.render(force=True)
+
+    def render_loading(self) -> None:
+        ttk.Label(self.body, text="Starting JARVIS…", style="Muted.TLabel").pack()
 
     def render_ai(self) -> None:
         if self._key_service == LOCAL:
@@ -414,11 +494,11 @@ class JarvisWindow:
             self.render_services()
 
     def _heading(self, title: str, text: str = "") -> None:
-        """What this page is for, above its card."""
-        ttk.Label(self.body, text=title, style="Head.TLabel").pack(anchor="w", padx=px(24))
+        """What this page is for, above its cards."""
+        ttk.Label(self.body, text=title, style="Title.TLabel").pack(anchor="w")
         if text:
-            Words(self.body, text, "Text.TLabel").pack(fill="x", padx=px(24), pady=(px(4), 0))
-        ttk.Frame(self.body, height=px(16)).pack()
+            Words(self.body, text, "Text.TLabel").pack(fill="x", pady=(px(4), 0))
+        ttk.Frame(self.body, height=px(20)).pack()
 
     def _back(self, text: str, command: Callable[[], object]) -> None:
         """The way to the page before this one, at the top left."""
@@ -430,16 +510,25 @@ class JarvisWindow:
             image=kit.photo(self.body, kit.icon, "back", MUTED, 14),
             compound="left",
         )
-        b.pack(anchor="w", padx=px(16), pady=(0, px(12)))
+        b.pack(anchor="w", pady=(0, px(8)))
+
+    def _columns(self, left: int, right: int) -> tuple[ttk.Frame, ttk.Frame]:
+        """Two parts of the page side by side, this wide compared with each other."""
+        both = ttk.Frame(self.body)
+        both.pack(fill="x")
+        parts = ttk.Frame(both), ttk.Frame(both)
+        for n, (part, share) in enumerate(zip(parts, (left, right), strict=True)):
+            both.columnconfigure(n, weight=share, uniform="part")
+            part.grid(row=0, column=n, sticky="nsew", padx=(0, px(20)) if n == 0 else 0)
+        return parts
 
     def open_ai(self, service: str | None = None) -> None:
         """Turn on talking and AI, or change it."""
-        self._ai_open, self._key_service = True, service
+        self.tab, self._key_service = "ai", service
         self.render(force=True)
 
     def close_ai(self) -> None:
-        self._ai_open, self._key_service = False, None
-        self.render(force=True)
+        self.go("home")
 
     def choose_service(self, service: str | None) -> None:
         self._key_service = service
@@ -448,9 +537,10 @@ class JarvisWindow:
     def render_services(self) -> None:
         """Which free AI to use. Its instructions open after the choice."""
         saved = self.c.saved_services()
-        self._back("Done" if self.c.has_ai() else "Back", self.close_ai)
+        if not self.devices:  # no menu yet
+            self._back("Back", self.close_ai)
         self._heading(
-            "Turn on talking and AI",
+            "Talking and AI",
             "Pick a free AI, and the next page shows how. It takes about 2 minutes. With two "
             "keys, one takes over when the other is busy.",
         )
@@ -484,7 +574,7 @@ class JarvisWindow:
             side="left"
         )
         self.key_msg = Words(self.body, style="Muted.TLabel")
-        self.key_msg.pack(fill="x", padx=px(24))
+        self.key_msg.pack(fill="x")
 
     def _numbered(self, parent: tk.Misc, steps: Sequence[str]) -> None:
         table = ttk.Frame(parent, style="Card.TFrame")
@@ -531,7 +621,7 @@ class JarvisWindow:
             "Your own AI cannot listen. To talk to JARVIS, add a Gemini key as well: it then "
             "hears your voice and gets nothing else.",
             "Muted.TLabel",
-        ).pack(fill="x", padx=px(24), pady=(0, px(24)))
+        ).pack(fill="x", pady=(0, px(24)))
         self.search_own_ai()
 
     def search_own_ai(self) -> None:
@@ -596,101 +686,213 @@ class JarvisWindow:
             self.body,
             f"{help_.note} The key itself stays in Windows Credential Manager on this PC.",
             "Muted.TLabel",
-        ).pack(fill="x", padx=px(24), pady=(0, px(24)))
+        ).pack(fill="x", pady=(0, px(24)))
 
     def render_pairing(self) -> None:
         """All there is after the installation: scan, and the phone shows the PC."""
         camera = bool(self.c.settings.relay)  # a web address, so no app is needed
-        self._heading(
-            "Scan this with your phone's camera" if camera else "Connect your phone",
+        words, code = self._columns(11, 9)
+        name = ttk.Frame(words)
+        name.pack(anchor="w", pady=(px(4), px(20)))
+        ttk.Label(name, image=kit.photo(self.root, kit.mark, 24)).pack(side="left")
+        ttk.Label(name, text="JARVIS", style="Name.TLabel", font=kit.font(12, True)).pack(
+            side="left", padx=px(10)
+        )
+        WaterBall(words, 132, self.c.live_status, on=BG).pack(anchor="w", pady=(0, px(16)))
+        title = "Scan this with your phone's camera" if camera else "Connect your phone"
+        Words(words, title, "Title.TLabel").pack(fill="x")
+        Words(
+            words,
             "Then you see and control this PC from your phone. Only a phone that scanned the "
             "code can do that, and nobody in between can read what they say.",
-        )
-        card = Panel(self.body)
-        self.qr = QrPanel(card, explain=not camera)
-        self.qr.frame.pack(fill="x")
-        button(card, "New code", self.pair).pack(pady=(px(12), 0))
+            "Text.TLabel",
+        ).pack(fill="x", pady=(px(10), px(24)))
         if camera:
-            row = ttk.Frame(self.body)
-            row.pack(padx=px(24), pady=(0, px(24)))
+            row = ttk.Frame(words)
+            row.pack(anchor="w")
             ttk.Label(row, text="The Android app can scan it too", style="Muted.TLabel").pack(
                 side="left"
             )
             button(row, "Get the app", _open(RELEASES_URL), "Page").pack(side="left")
+        card = Panel(code, padding=28)
+        self.qr = QrPanel(card, explain=not camera)
+        self.qr.frame.pack(fill="x", pady=(px(8), 0))
+        button(card, "New code", self.pair).pack(pady=(px(16), px(4)))
         self.pair()
 
-    def _section(self, title: str) -> ttk.Frame:
-        head = ttk.Frame(self.body)
-        head.pack(fill="x", padx=px(24), pady=(0, px(8)))
+    def _section(self, title: str, parent: tk.Misc | None = None) -> ttk.Frame:
+        head = ttk.Frame(parent or self.body, height=px(32))  # the same with and without a button
+        head.pack_propagate(False)
+        head.pack(fill="x", pady=(0, px(4)))
         ttk.Label(head, text=title, style="Name.TLabel").pack(side="left")
         return head
 
-    def render_dashboard(self) -> None:
-        status = Panel(self.body)
-        self.dash_title = ttk.Label(status, text="", style="Card.Head.TLabel")
-        self.dash_title.pack(anchor="w")
-        self.dash_text = Words(status)
-        self.dash_text.pack(fill="x", pady=(px(2), px(16)))
-        self.dash_actions = ttk.Frame(status, style="Card.TFrame")
-        self.dash_actions.pack(fill="x")
-        self.stop_btn = button(self.dash_actions, "STOP", self.stop, "Stop")
-        self.stop_btn.pack(side="left", fill="x", expand=True)
-        self.resume_btn = button(self.dash_actions, "Resume", self.resume, "Primary")
+    # --- home ------------------------------------------------------------------------
+    def render_home(self) -> None:
+        now = Panel(self.body)
+        WaterBall(now, 146, self.c.live_status).pack(side="left", padx=(0, px(24)))
+        words = ttk.Frame(now, style="Card.TFrame")
+        words.pack(side="left", fill="x", expand=True)
+        title = ttk.Label(words, style="Card.Title.TLabel")
+        title.pack(anchor="w")
+        sentence = Words(words)
+        sentence.pack(fill="x", pady=(px(4), 0))
+        reach = Words(words, style="Card.Muted.TLabel")
+        reach.pack(fill="x", pady=(px(12), 0))
+        self.resume_btn = button(now, "Resume", self.resume, "Primary")
 
-        head = self._section("Devices that can control this PC")
-        button(head, "Add another device", self.open_pair_window, "Page").pack(side="right")
-        phones = Rows(self.body)
+        def refresh() -> None:
+            label, _colour, text = self._state()
+            title.config(text=label)
+            sentence.config(text=text)
+            reach.config(text=self.connection())
+            stopped = self.status is not None and self.status.get("state") == "stopped"
+            if stopped and not self.resume_btn.winfo_manager():
+                self.resume_btn.pack(side="right", padx=(px(16), 0), before=words)
+            elif not stopped and self.resume_btn.winfo_manager():
+                self.resume_btn.pack_forget()
+
+        self.live.append(refresh)
+
+        left, right = self._columns(13, 8)
+        self._section("Recent tasks", left)
+        self._recent(left)
+
+        head = self._section("Devices", right)
+        button(head, "Add", self.show_code, "Page").pack(side="right")
+        devices = Rows(right)
+        for d in self.devices[:4]:
+            devices.row(str(d.get("name") or "Phone"))
+        head = self._section("Talking and AI", right)
+        on = self.c.has_ai()
+        side = Rows(right).row(self._ai_names())
+        if on:
+            button(head, "Change", self.open_ai, "Page").pack(side="right")
+        else:
+            button(side, "Turn on", self.open_ai, "Primary").pack()
+
+    def _recent(self, parent: tk.Misc) -> None:
+        """The last tasks. Only this part changes when one is added or ends."""
+        place = ttk.Frame(parent)
+        place.pack(fill="x")
+        shown: list[Any] = [None]
+
+        def refresh() -> None:
+            tasks = [
+                (
+                    " ".join(str(t.get("instruction", "")).split())[:100],
+                    str(t.get("state")),
+                    when_text(str(t.get("created_at", "")), datetime.now()),
+                )
+                for t in self.tasks[:5]
+            ]
+            if tasks == shown[0]:
+                return
+            shown[0] = tasks
+            for old in place.winfo_children():
+                old.destroy()
+            if not tasks:
+                example = "Say or type one on your phone, for example: open the calculator."
+                if not self.c.has_ai():
+                    example = "Turn on talking and AI, then give JARVIS a task on your phone."
+                Words(Panel(place), f"Nothing yet. {example}").pack(fill="x")
+                return
+            rows = Rows(place)
+            for text, state, when in tasks:
+                words, colour = task_view(state)
+                side = rows.row(text, when)
+                ttk.Label(side, text=words, style="Card.Muted.TLabel", foreground=colour).pack()
+
+        self.live.append(refresh)
+
+    # --- devices ---------------------------------------------------------------------
+    def render_devices(self) -> None:
+        self._heading("Devices", "These can see and control this PC. Remove one that you lost.")
+        devices = Rows(self.body)
         for d in self.devices:
             device_id, name = str(d["device_id"]), str(d.get("name") or "Phone")
-            side = phones.row(name)
-            button(side, "Remove", partial(self.revoke, device_id, name)).pack()
+            button(devices.row(name), "Remove", partial(self.revoke, device_id, name)).pack()
+        card = Panel(self.body)
+        if self._adding:
+            self.qr = QrPanel(card, explain=False)
+            self.qr.frame.pack(side="right", padx=(px(24), px(12)))
+        words = ttk.Frame(card, style="Card.TFrame")
+        words.pack(side="left", fill="x", expand=True, anchor="n")
+        ttk.Label(words, text="Add another device", style="Card.Head.TLabel").pack(anchor="w")
+        Words(
+            words,
+            "Scan the QR code with the camera of a phone, a tablet or another computer. Whoever "
+            "scans it can control this PC, so show it only to people you trust.",
+        ).pack(fill="x", pady=(px(6), px(16)))
+        row = ttk.Frame(words, style="Card.TFrame")
+        row.pack(anchor="w")
+        if self._adding:
+            button(row, "New code", self.pair).pack(side="left")
+            button(row, "Close", partial(self.go, "devices"), "Ghost").pack(side="left", padx=px(8))
+            self.pair()
+        else:
+            button(row, "Show the QR code", self.show_code, "Primary").pack(side="left")
 
-        self._section("Settings")
-        settings = Rows(self.body)
-        on = self.c.has_ai()
-        side = settings.row("Talking and AI", self._ai_names())
-        button(side, "Change" if on else "Turn on", self.open_ai, "" if on else "Primary").pack()
-        self.ask_each = tk.BooleanVar(value=self.c.settings.ai_click_approval == "always")
-        side = settings.row(
-            "Ask before every click", "Off: asks once per app in a task, and before risky steps"
-        )
+    def show_code(self) -> None:
+        """The page with the devices, with a code for one more."""
+        self.tab, self._adding = "devices", True
+        self.render(force=True)
+
+    # --- settings --------------------------------------------------------------------
+    def _switch(
+        self, rows: Rows, title: str, text: str, on: bool, command: Callable[[], object]
+    ) -> tk.BooleanVar:
+        value = tk.BooleanVar(value=on)
         ttk.Checkbutton(
-            side,
-            text="Ask before every click",
+            rows.row(title, text),
+            text=title,
             style="Switch.TCheckbutton",
-            variable=self.ask_each,
-            command=self.toggle_ask_each,
+            variable=value,
+            command=command,
             cursor="hand2",
         ).pack()
-        settings.row("Connection", self.connection())
-        self.connection_lbl = settings.text
+        return value
+
+    def render_settings(self) -> None:
+        self._heading("Settings")
+        self._section("Safety")
+        self.ask_each = self._switch(
+            Rows(self.body),
+            "Ask before every click",
+            "Off: JARVIS asks once for each app in a task, and before every risky step",
+            self.c.settings.ai_click_approval == "always",
+            self.toggle_ask_each,
+        )
+        self._section("From your phone")
+        rows = Rows(self.body)
+        rows.row("Connection", self.connection())
+        reach = rows.text
+        assert reach is not None
+
+        def refresh() -> None:
+            reach.config(text=self.connection())
+
+        self.live.append(refresh)
         if self.c.settings.relay:
-            self.direct_on = tk.BooleanVar(value=self.c.settings.direct)
-            side = settings.row(
-                "Direct on the same Wi-Fi", "Works without internet. Windows asks once to allow it"
+            self.direct_on = self._switch(
+                rows,
+                "Direct on the same Wi-Fi",
+                "Works without internet. Windows asks once to allow it",
+                self.c.settings.direct,
+                self.toggle_direct,
             )
-            ttk.Checkbutton(
-                side,
-                text="Direct on the same Wi-Fi",
-                style="Switch.TCheckbutton",
-                variable=self.direct_on,
-                command=self.toggle_direct,
-                cursor="hand2",
-            ).pack()
+        self._section("JARVIS on this PC")
+        rows = Rows(self.body)
         if sys.platform == "win32":
-            self.island_on = tk.BooleanVar(value=self.c.settings.island)
-            side = settings.row(
-                "Water ball", "Shows at the top of the screen when JARVIS listens or works"
+            self.island_on = self._switch(
+                rows,
+                "Water ball",
+                "Shows at the top of the screen when JARVIS listens or works",
+                self.c.settings.island,
+                self.toggle_island,
             )
-            ttk.Checkbutton(
-                side,
-                text="Water ball",
-                style="Switch.TCheckbutton",
-                variable=self.island_on,
-                command=self.toggle_island,
-                cursor="hand2",
-            ).pack()
-        side = settings.row("Quit JARVIS", "Your phone cannot use this PC until you start it again")
+        rows.row("Version", __version__)
+        side = rows.row("Quit JARVIS", "Your phone cannot use this PC until you start it again")
         button(side, "Quit", self.quit, "Danger").pack()
 
     def _ai_names(self) -> str:
@@ -699,32 +901,19 @@ class JarvisWindow:
             names.insert(0, self.c.settings.local_ai[1])
         return ", ".join(names) or "Off"
 
-    def update_dynamic(self) -> None:
-        label, colour, sentence = status_view(self.status)
+    def _state(self) -> tuple[str, str, str]:
         if not self.status_loaded:
-            label, colour = "Starting", MUTED
+            return "Starting", MUTED, "One moment…"
+        return status_view(self.status)
+
+    def update_dynamic(self) -> None:
+        label, colour, _sentence = self._state()
         self.state_lbl.config(text=label)
         self.state_dot.config(image=kit.photo(self.root, kit.dot, colour))
-        if self.view and self.view[0] == "dash":
-            self.dash_title.config(text={"Ready": "Ready", "Working": "Working…"}.get(label, label))
-            self.dash_text.config(text=sentence)
-            if self.connection_lbl is not None:
-                self.connection_lbl.config(text=self.connection())
-            stopped = self.status is not None and self.status.get("state") == "stopped"
-            if stopped and not self.resume_btn.winfo_manager():
-                self.resume_btn.pack(
-                    side="left",
-                    fill="both",
-                    expand=True,
-                    padx=(px(8), 0),
-                    after=self.stop_btn,
-                )
-            elif not stopped and self.resume_btn.winfo_manager():
-                self.resume_btn.pack_forget()
+        for refresh in self.live:
+            refresh()
         if self.qr is not None:
             self.qr.tick()
-        if self.pair_window is not None and self.pair_qr is not None:
-            self.pair_qr.tick()
 
     # --- actions -----------------------------------------------------------------
     def save_key(self) -> None:
@@ -769,13 +958,13 @@ class JarvisWindow:
         on = not self.c.settings.direct
         self.in_background(lambda: self.c.set_direct(on), lambda _r: self.update_dynamic())
 
-    def pair(self, panel: QrPanel | None = None) -> None:
-        target = panel or self.qr
+    def pair(self) -> None:
+        target = self.qr
         if target is None:
             return
         if self.c.link is not None and not self.c.link.online:
             target.clear("Connecting…")
-            self.root.after(1000, lambda: self.pair(target) if target.waiting() else None)
+            self.root.after(1000, lambda: self.pair() if target.waiting() else None)
             return
 
         def done(result: Any) -> None:
@@ -787,40 +976,6 @@ class JarvisWindow:
                 target.show(result)
 
         self.in_background(self.c.start_pairing, done)
-
-    def open_pair_window(self) -> None:
-        if self.pair_window is not None:
-            self.pair_window.lift()
-            return
-        win = tk.Toplevel(self.root)
-        win.withdraw()
-        win.title("Add a device")
-        win.configure(bg=CARD)
-        win.resizable(False, False)
-        frame = ttk.Frame(win, style="Card.TFrame", padding=px(24))
-        frame.pack(fill="both", expand=True)
-        ttk.Label(frame, text="Add a device", style="Card.Head.TLabel").pack(
-            anchor="w", pady=(0, px(16))
-        )
-        self.pair_qr = QrPanel(frame)
-        self.pair_qr.frame.pack(fill="x")
-
-        def close() -> None:
-            self.pair_window = None
-            self.pair_qr = None
-            win.destroy()
-
-        win.protocol("WM_DELETE_WINDOW", close)
-        win.bind("<Escape>", lambda _e: close())
-        row = ttk.Frame(frame, style="Card.TFrame")
-        row.pack(fill="x", pady=(px(20), 0))
-        button(row, "Close", close).pack(side="right")
-        button(row, "New code", lambda: self.pair(self.pair_qr), "Ghost").pack(side="left")
-        self.pair_window = win
-        kit.place_over(win, self.root)
-        kit.dark_frame(win)
-        win.deiconify()
-        self.pair(self.pair_qr)
 
     def sure(self, title: str, text: str, action: str) -> bool:
         """Asks before something is removed or ended."""
@@ -842,8 +997,8 @@ class JarvisWindow:
 
     # --- periodic refresh ------------------------------------------------------------
     def poll_once(self, then: Callable[[], object] | None = None) -> None:
-        def work() -> tuple[Any, Any]:
-            return self.c.status(), self.c.devices()
+        def work() -> tuple[Any, Any, Any]:
+            return self.c.status(), self.c.devices(), self.c.tasks()
 
         def done(result: Any) -> None:
             if self.server_failed() and not self._failure_shown:
@@ -859,7 +1014,7 @@ class JarvisWindow:
                 self.status, self.status_loaded = None, True
                 self.devices_loaded = True  # show setup/offline rather than "Starting" forever
             else:
-                self.status, devices = result
+                self.status, devices, self.tasks = result
                 self.status_loaded = True
                 self.on_devices(devices)
             self.render()
@@ -878,10 +1033,7 @@ class JarvisWindow:
             # which says more than a message here.
             another = bool(self._known_devices)
             self._known_devices = None
-            if self.pair_window is not None:
-                self.pair_window.destroy()
-                self.pair_window = None
-                self.pair_qr = None
+            self._adding = False
             if another:
                 kit.ask(self.root, "Device paired", "You can now use JARVIS from it.")
         self.devices = devices
