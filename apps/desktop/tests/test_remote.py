@@ -296,6 +296,32 @@ def test_ws_session_commands_and_broadcast(local, rstate, provider, adapter) -> 
         assert recv_until(ws, "stopped")["payload"]["state"] == "stopped"
 
 
+def test_a_phone_asks_for_the_ai_page_and_hears_when_ai_is_on(local, rstate) -> None:
+    ai: list[ScriptedProvider] = []
+    rstate.provider_factory = lambda: ai[0] if ai else None
+    asked: list[bool] = []
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": None, "boot_id": None})
+        hello = ws.receive_json()["payload"]
+        assert (hello["planner"], hello["can_listen"]) == ("not_configured", False)
+
+        # Without a window on the PC nobody could open the page: say so.
+        ws.send_json(envelope("ai.setup"))
+        assert recv_until(ws, "error")["payload"]["code"] == "PLANNER_UNAVAILABLE"
+
+        rstate.open_ai_setup = lambda: asked.append(True)
+        ws.send_json(envelope("ai.setup"))
+        assert recv_until(ws, "status")["payload"]["planner"] == "not_configured"
+        assert asked == [True]
+
+        ai.append(ScriptedProvider())
+        rstate.tell_status()  # from the window's thread, after a key was saved
+        told = recv_until(ws, "status")["payload"]
+        assert (told["planner"], told["can_listen"]) == ("configured", True)
+
+
 def test_ws_task_events_stream(local, rstate, provider, adapter) -> None:
     from jarvis_desktop.ai.models import AgentDecision, ProposedAction
 

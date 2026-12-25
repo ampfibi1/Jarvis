@@ -8,11 +8,12 @@ gui = pytest.importorskip("jarvis_desktop.gui", exc_type=ImportError)
 
 
 @pytest.mark.parametrize(
-    ("key", "phone", "step"),
-    [(False, False, 0), (False, True, 0), (True, False, 1), (True, True, gui.DONE)],
+    ("phone", "ai_open", "shown"),
+    [(False, False, "pair"), (True, False, "dash"), (False, True, "ai"), (True, True, "ai")],
 )
-def test_current_step(key: bool, phone: bool, step: int) -> None:
-    assert gui.current_step(key, phone) == step
+def test_page(phone: bool, ai_open: bool, shown: str) -> None:
+    """The AI key never stands between the installation and the QR code."""
+    assert gui.page(phone, ai_open) == shown
 
 
 def test_connection_text() -> None:

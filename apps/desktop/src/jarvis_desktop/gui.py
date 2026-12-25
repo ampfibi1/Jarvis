@@ -28,7 +28,7 @@ from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
 from tkinter import messagebox, ttk
-from typing import Any
+from typing import Any, Literal
 
 from jarvis_desktop import __version__
 from jarvis_desktop import window_kit as kit
@@ -40,12 +40,10 @@ from jarvis_desktop.security.secrets import GEMINI
 from jarvis_desktop.window_kit import (
     ACCENT,
     BG,
-    BORDER_HI,
     CARD,
     GREEN,
     MUTED,
     RED_TEXT,
-    TEXT,
     Panel,
     Rows,
     Scroller,
@@ -61,8 +59,7 @@ LOCAL = "local"  # the page for the user's own AI, next to the key services
 OWN_AI = "An AI on this PC"
 RELEASES_URL = "https://github.com/ampfibi1/Jarvis/releases/latest"
 
-STEP_TITLES = ("AI key", "Phone")
-DONE = len(STEP_TITLES)
+Page = Literal["pair", "ai", "dash"]
 
 
 def _redirect_stdio(data_dir: Path) -> None:
@@ -75,11 +72,12 @@ def _redirect_stdio(data_dir: Path) -> None:
         sys.stderr = sys.stderr or stream
 
 
-def current_step(has_key: bool, has_phone: bool) -> int:
-    """0 or 1 for the setup step to show; DONE when setup is complete."""
-    if not has_key:
-        return 0
-    return DONE if has_phone else 1
+def page(has_phone: bool, ai_open: bool) -> Page:
+    """What the window shows. Seeing and controlling the PC needs no AI, so a missing
+    key never stands between the installation and the QR code."""
+    if ai_open:
+        return "ai"
+    return "dash" if has_phone else "pair"
 
 
 def connection_text(relay: bool, relay_online: bool, direct_online: bool) -> str:
@@ -125,8 +123,9 @@ class QrPanel:
 
     SIZE = 232
 
-    def __init__(self, parent: tk.Misc) -> None:
+    def __init__(self, parent: tk.Misc, explain: bool = True) -> None:
         self.pairing: Pairing | None = None
+        self.explain = explain
         self.frame = ttk.Frame(parent, style="Card.TFrame")
         self.steps = ttk.Frame(self.frame, style="Card.TFrame")
         self.steps.pack(fill="x")
@@ -143,6 +142,8 @@ class QrPanel:
 
     def step_lines(self) -> tuple[tuple[str, str | None, str | None], ...]:
         """(text, link text, link) for each step."""
+        if not self.explain:
+            return ()
         if self.pairing is not None and self.pairing.browser:
             return (
                 ("Scan this with your phone's camera. JARVIS opens.", None, None),
@@ -226,9 +227,10 @@ class JarvisWindow:
         self.pair_window: tk.Toplevel | None = None
         self.pair_qr: QrPanel | None = None
         self._known_devices: set[str] | None = None
-        self._editing_step: int | None = None  # user went back to change a done step
+        self._ai_open = False  # the AI page is in front of the others
         self.server_failed: Callable[[], bool] = lambda: False
         self._failure_shown = False
+        self.ai_wanted = threading.Event()  # a phone asked for the AI page
         self._key_service: str | None = None  # whose instructions are open
         self._key_busy = False
 
@@ -294,16 +296,13 @@ class JarvisWindow:
         threading.Thread(target=runner, daemon=True).start()
 
     @property
-    def step(self) -> int:
-        actual = current_step(self.c.has_ai(), bool(self.devices))
-        if self._editing_step is not None and self._editing_step <= actual:
-            return self._editing_step
-        return actual
+    def page(self) -> Page:
+        return page(bool(self.devices), self._ai_open)
 
     # --- the water ball --------------------------------------------------------------
     @property
     def set_up(self) -> bool:
-        return self.step == DONE
+        return self.page == "dash"
 
     def settle(self) -> None:
         """Show the bar once setup is finished, and the window while it is not."""
@@ -361,17 +360,28 @@ class JarvisWindow:
             self.show()
         self.root.after(400, lambda: self.watch_show_requests(asked))
 
+    def watch_ai_requests(self) -> None:
+        self._answer_ai_request()
+        self.root.after(400, self.watch_ai_requests)
+
+    def _answer_ai_request(self) -> None:
+        if not self.ai_wanted.is_set():
+            return
+        self.ai_wanted.clear()
+        if not self._ai_open:
+            self.open_ai()
+        self.show()
+
     # --- rendering -----------------------------------------------------------------
     def render(self, force: bool = False) -> None:
         self.settle()
-        step = self.step
         view: tuple[Any, ...]
         if not self.devices_loaded:
             view = ("loading",)
-        elif step < DONE:
-            view = ("setup", step)
-        else:
+        elif self.page == "dash":
             view = ("dash", tuple(d["device_id"] for d in self.devices))
+        else:
+            view = (self.page,)
         if view == self.view and not force:
             self.update_dynamic()
             return
@@ -382,50 +392,21 @@ class JarvisWindow:
                 ttk.Label(self.body, text="Starting JARVIS…", style="Muted.TLabel").pack(
                     pady=px(160)
                 )
-            elif step < DONE:
-                self.render_setup(step)
+            elif view[0] == "ai":
+                self.render_ai()
+            elif view[0] == "pair":
+                self.render_pairing()
             else:
                 self.render_dashboard()
             self.update_dynamic()
 
-    def render_stepper(self, step: int) -> None:
-        bar = ttk.Frame(self.body)
-        bar.pack(fill="x", padx=px(24), pady=(0, px(20)))
-        for i, title in enumerate(STEP_TITLES):
-            if i:
-                line = tk.Frame(bar, bg=BORDER_HI, height=max(1, px(1)))
-                line.pack(side="left", fill="x", expand=True, padx=px(12))
-            size = px(24)
-            badge = tk.Canvas(bar, width=size, height=size, bg=BG, highlightthickness=0)
-            fill, edge = (TEXT, None) if i == step else (None, BORDER_HI)
-            badge.create_image(
-                0, 0, anchor="nw", image=kit.photo(badge, kit.rounded, size, size / 2, fill, edge)
-            )
-            if i < step:
-                tick = kit.photo(badge, kit.icon, "check", GREEN, 14)
-                badge.create_image(size // 2, size // 2, image=tick)
-            else:
-                badge.create_text(
-                    size // 2,
-                    size // 2,
-                    text=str(i + 1),
-                    fill=BG if i == step else MUTED,
-                    font=kit.font(9, True),
-                )
-            badge.pack(side="left")
-            ttk.Label(
-                bar, text=title, style="Name.TLabel", foreground=TEXT if i == step else MUTED
-            ).pack(side="left", padx=(px(8), 0))
-
-    def render_setup(self, step: int) -> None:
-        if step == 0 and self._key_service == LOCAL:
+    def render_ai(self) -> None:
+        if self._key_service == LOCAL:
             self.render_own_ai()
-            return
-        if step == 0 and self._key_service is not None:
-            self.render_key_help(self._key_service)  # needs the whole window
-            return
-        self.render_stepper(step)
-        (self.render_key_step, self.render_phone_step)[step]()
+        elif self._key_service is not None:
+            self.render_key_help(self._key_service)
+        else:
+            self.render_services()
 
     def _heading(self, title: str, text: str = "") -> None:
         """What this page is for, above its card."""
@@ -446,24 +427,27 @@ class JarvisWindow:
         )
         b.pack(anchor="w", padx=px(16), pady=(0, px(12)))
 
-    def go_to_step(self, step: int | None) -> None:
-        self._editing_step = step
-        self._key_service = None
+    def open_ai(self, service: str | None = None) -> None:
+        """Turn on talking and AI, or change it."""
+        self._ai_open, self._key_service = True, service
+        self.render(force=True)
+
+    def close_ai(self) -> None:
+        self._ai_open, self._key_service = False, None
         self.render(force=True)
 
     def choose_service(self, service: str | None) -> None:
         self._key_service = service
         self.render(force=True)
 
-    def render_key_step(self) -> None:
-        """Step 1a: which free AI to use. Its instructions open after the choice."""
+    def render_services(self) -> None:
+        """Which free AI to use. Its instructions open after the choice."""
         saved = self.c.saved_services()
-        if self.c.has_ai():
-            self._back("Done", lambda: self.go_to_step(None))
+        self._back("Done" if self.c.has_ai() else "Back", self.close_ai)
         self._heading(
-            "Choose your free AI",
-            "Pick one, and the next page shows how. With two keys, one takes over when the "
-            "other is busy.",
+            "Turn on talking and AI",
+            "Pick a free AI, and the next page shows how. It takes about 2 minutes. With two "
+            "keys, one takes over when the other is busy.",
         )
         rows = Rows(self.body)
         for service, help_ in KEY_HELP.items():
@@ -577,7 +561,7 @@ class JarvisWindow:
         if problem:
             self.key_msg.config(text=problem, foreground=RED_TEXT)
         elif choice:
-            self.go_to_step(None)
+            self.close_ai()
         else:
             self.render(force=True)
 
@@ -609,17 +593,25 @@ class JarvisWindow:
             "Muted.TLabel",
         ).pack(fill="x", padx=px(24), pady=(0, px(24)))
 
-    def render_phone_step(self) -> None:
-        self._back("AI key", lambda: self.go_to_step(0))
+    def render_pairing(self) -> None:
+        """All there is after the installation: scan, and the phone shows the PC."""
+        camera = bool(self.c.settings.relay)  # a web address, so no app is needed
         self._heading(
-            "Connect your phone",
-            "The code holds this PC's own key. Only a phone that scanned it can talk to this "
-            "PC, and nobody in between can read what they say.",
+            "Scan this with your phone's camera" if camera else "Connect your phone",
+            "Then you see and control this PC from your phone. Only a phone that scanned the "
+            "code can do that, and nobody in between can read what they say.",
         )
         card = Panel(self.body)
-        self.qr = QrPanel(card)
+        self.qr = QrPanel(card, explain=not camera)
         self.qr.frame.pack(fill="x")
         button(card, "New code", self.pair).pack(pady=(px(12), 0))
+        if camera:
+            row = ttk.Frame(self.body)
+            row.pack(padx=px(24), pady=(0, px(24)))
+            ttk.Label(row, text="The Android app can scan it too", style="Muted.TLabel").pack(
+                side="left"
+            )
+            button(row, "Get the app", _open(RELEASES_URL), "Page").pack(side="left")
         self.pair()
 
     def _section(self, title: str) -> ttk.Frame:
@@ -650,8 +642,9 @@ class JarvisWindow:
 
         self._section("Settings")
         settings = Rows(self.body)
-        side = settings.row("AI", self._ai_names())
-        button(side, "AI keys", lambda: self.go_to_step(0)).pack()
+        on = self.c.has_ai()
+        side = settings.row("Talking and AI", self._ai_names())
+        button(side, "Change" if on else "Turn on", self.open_ai, "" if on else "Primary").pack()
         settings.row("Connection", self.connection())
         self.connection_lbl = settings.text
         if self.c.settings.relay:
@@ -687,7 +680,7 @@ class JarvisWindow:
         names = [KEY_HELP[s].title for s in self.c.saved_services() if s in KEY_HELP]
         if self.c.settings.local_ai:
             names.insert(0, self.c.settings.local_ai[1])
-        return ", ".join(names) or "No key yet"
+        return ", ".join(names) or "Off"
 
     def update_dynamic(self) -> None:
         label, colour, sentence = status_view(self.status)
@@ -736,7 +729,7 @@ class JarvisWindow:
                 self.key_btn.state(["!disabled"])
                 self.key_msg.config(text=problem, foreground=RED_TEXT)
                 return
-            self.go_to_step(None)
+            self.close_ai()
 
         self.in_background(lambda: self.c.save_api_key(key), done)
 
@@ -864,13 +857,15 @@ class JarvisWindow:
     def on_devices(self, devices: list[dict[str, Any]]) -> None:
         ids = {str(d["device_id"]) for d in devices}
         if self._known_devices is not None and ids - self._known_devices:
-            # A phone paired while a QR code was showing.
+            # A phone paired while a QR code was showing. The first one shows the PC now,
+            # which says more than a message here.
+            another = bool(self._known_devices)
             self._known_devices = None
             if self.pair_window is not None:
                 self.pair_window.destroy()
                 self.pair_window = None
                 self.pair_qr = None
-            if self._editing_step is None:
+            if another:
                 kit.ask(self.root, "Device paired", "You can now use JARVIS from it.")
         self.devices = devices
         self.devices_loaded = True
@@ -1004,10 +999,12 @@ def main(argv: list[str] | None = None) -> int:
     controller = Controller(settings, runtime)
     window = JarvisWindow(root, controller, runtime)
     window.server_failed = lambda: bool(failures) or not server.is_alive()
+    runtime.state.open_ai_setup = window.ai_wanted.set
+    window.watch_ai_requests()
     if sys.platform == "win32":
         window.watch_show_requests(ShowRequest(settings.port).asked)
-        if settings.island and controller.has_ai():
-            window.hide()  # probably set up: settle() shows the window if it is not
+        if settings.island and runtime.has_phones():
+            window.hide()  # set up: only the water ball shows
     if ns.minimized and not window._hidden:
         root.iconify()
     root.mainloop()

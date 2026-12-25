@@ -129,7 +129,10 @@ def test_save_api_key_validates_and_reloads(agent, monkeypatch) -> None:
     assert stored == []
     key = "AI" + "z" * 37
     monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", lambda: {"gemini": key})
+    told: list[bool] = []
+    monkeypatch.setattr(runtime.state, "tell_status", lambda: told.append(True))
     assert c.save_api_key(f"  {key}\n") is None
+    assert told == [True]  # the phone's card closes by itself
     assert stored == [key]
     assert runtime.provider is not None
     assert c.status()["planner"] == "configured"

@@ -37,6 +37,7 @@ from jarvis_desktop.protocol.envelopes import (
     PROTOCOL_VERSION,
     ApprovalRespondPayload,
     CommandEnvelope,
+    EmptyPayload,
     ErrorCode,
     EventEnvelope,
     EventType,
@@ -176,6 +177,8 @@ class AgentState:
     # Event loop serving the API; set at startup so OS threads (the global stop
     # hotkey) can hand work to it safely.
     loop: asyncio.AbstractEventLoop | None = field(default=None, init=False)
+    # Opens the AI page of the JARVIS window, if there is one. Called from the event loop.
+    open_ai_setup: Callable[[], None] | None = field(default=None, init=False)
     # Phones that listen or think right now, and until when that is believed.
     voices: dict[str, tuple[str, float]] = field(default_factory=dict, init=False)
 
@@ -220,6 +223,14 @@ class AgentState:
         loop = self.loop
         if loop is not None and not loop.is_closed():
             loop.call_soon_threadsafe(do_stop, self, source, None)
+
+    def tell_status(self) -> None:
+        """Send the status to every phone, from any thread (e.g. after an AI key changed)."""
+        loop = self.loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(
+                lambda: self.hub.broadcast(self.event("status", status_payload(self)))
+            )
 
     # --- hosts / origins ------------------------------------------------------
     def allowed_hosts(self) -> set[str]:
@@ -479,6 +490,13 @@ async def _run_command(
         state.set_voice(principal.device_id or principal.name, said.state)
         return state.event("status", status_payload(state), rid, tid)
 
+    if t == "ai.setup":
+        EmptyPayload.model_validate(cmd.payload)
+        if state.open_ai_setup is None:
+            raise ToolError(ErrorCode.PLANNER_UNAVAILABLE, "the JARVIS window is not open")
+        state.open_ai_setup()
+        return state.event("status", status_payload(state), rid, tid)
+
     if t == "routine.run":
         chosen = RoutineRefPayload.model_validate(cmd.payload)
         if ex.control.owner == "human":
@@ -540,6 +558,7 @@ def status_payload(state: AgentState) -> dict[str, Any]:
     ex = state.executor
     kill = ex.kill
     active = state.tasks.active
+    ai = state.provider_factory()
     return {
         "version": __version__,
         "platform": sys.platform,
@@ -553,7 +572,8 @@ def status_payload(state: AgentState) -> dict[str, Any]:
         "control_owner": ex.control.owner,
         "control_by": ex.control.by,
         "voice": state.voice,
-        "planner": "configured" if state.provider_factory() is not None else "not_configured",
+        "planner": "configured" if ai is not None else "not_configured",
+        "can_listen": ai is not None and getattr(ai, "can_listen", True),
         "active_task": active.to_dict() if active is not None else None,
         "pending_approvals": state.approvals.pending(),
     }

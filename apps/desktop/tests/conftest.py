@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import uuid
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime, timedelta
@@ -16,6 +17,9 @@ from jarvis_desktop.security.apps import DEFAULT_APPS, AppResolver
 from jarvis_desktop.storage.audit import AuditLog
 from jarvis_desktop.tools.fake import FakeDesktopAdapter
 from jarvis_desktop.tools.registry import ToolContext
+
+# The tests never talk to the relay that is built into JARVIS.
+os.environ["JARVIS_RELAY_URL"] = ""
 
 TOKEN = "test-token-" + "x" * 32
 PORT = 8765

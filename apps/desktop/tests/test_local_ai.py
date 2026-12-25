@@ -173,7 +173,9 @@ def test_the_screen_never_goes_online_when_the_own_ai_fails() -> None:
         decide(p, b"screen")
     assert online.prompts == []
     assert asyncio.run(p.transcribe(b"audio", "audio/mp4")).text == "hello"
+    assert p.can_listen
     alone = OwnAiFirst(Server(answer(DONE)).provider(), None)
+    assert not alone.can_listen
     with pytest.raises(ProviderError, match="cannot listen"):
         asyncio.run(alone.transcribe(b"audio", "audio/mp4"))
 

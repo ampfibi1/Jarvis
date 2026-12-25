@@ -43,7 +43,8 @@
         "routine.save",
         "routine.run",
         "routine.delete",
-        "voice.state"
+        "voice.state",
+        "ai.setup"
       ],
       "title": "Type",
       "type": "string"

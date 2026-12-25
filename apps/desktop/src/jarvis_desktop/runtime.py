@@ -220,7 +220,11 @@ class Runtime:
         from jarvis_desktop.security.secrets import get_api_keys
 
         self.provider = build_provider(self.settings, get_api_keys())
+        self.state.tell_status()
         return self.provider is not None
+
+    def has_phones(self) -> bool:
+        return any(not d["revoked_at"] for d in self.state.devices.list_devices())
 
     def set_direct(self, on: bool) -> None:
         """Listen for phones on the same Wi-Fi, or stop doing it. Phones reconnect."""

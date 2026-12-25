@@ -52,7 +52,7 @@ def _window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[gui.Jar
     )
     for name in ("poll", "settle"):
         monkeypatch.setattr(gui.JarvisWindow, name, lambda *_a, **_k: None)
-    c = Controller(Settings(data_dir=tmp_path))
+    c = Controller(Settings(data_dir=tmp_path, relay="https://relay.example"))
     c._client = _Agent()  # type: ignore[assignment]
     w = gui.JarvisWindow(root, c, None)
     w.devices_loaded, w.status_loaded = True, True
@@ -61,6 +61,13 @@ def _window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[gui.Jar
     yield w
     kit._pictures.clear()
     root.destroy()
+
+
+@pytest.fixture(autouse=True)
+def fresh(window: gui.JarvisWindow) -> None:
+    window.saved.clear()  # type: ignore[attr-defined]
+    window.devices, window.status = [], {"state": "ready"}
+    window._ai_open, window._key_service, window._known_devices = False, None, None
 
 
 def words(parent: tk.Misc) -> list[str]:
@@ -73,18 +80,70 @@ def words(parent: tk.Misc) -> list[str]:
     return found
 
 
-def test_setup_pages(window: gui.JarvisWindow) -> None:
+def test_the_window_starts_with_the_code_and_nothing_else(window: gui.JarvisWindow) -> None:
     window.render(force=True)
-    assert {"Google Gemini", "OpenRouter", "Set up"} <= set(words(window.body))
+    shown = set(words(window.body))
+    assert {"Scan this with your phone's camera", "New code"} <= shown
+    assert not shown & {"Google Gemini", "AI key", "Phone", "Talking and AI"}
+
+
+def test_ai_is_turned_on_from_the_dashboard(window: gui.JarvisWindow) -> None:
+    window.devices = [{"device_id": "a", "name": "Pixel"}]
+    window.render(force=True)
+    assert {"Talking and AI", "Off", "Turn on"} <= set(words(window.body))
+
+    window.open_ai()
+    assert {"Google Gemini", "OpenRouter", "Set up", "Back"} <= set(words(window.body))
     window.choose_service("gemini")
     assert "Save key" in words(window.body)
     window.choose_service(gui.LOCAL)
     assert {"Search", "Use this model"} <= set(words(window.body))
 
-    window._key_service = None
+    window.close_ai()
+    assert "STOP" in words(window.body)
     window.saved.append("gemini")  # type: ignore[attr-defined]
     window.render(force=True)
+    assert {"Google Gemini", "Change"} <= set(words(window.body))
+
+
+def test_the_ai_page_goes_back_to_the_code_without_a_phone(window: gui.JarvisWindow) -> None:
+    window.open_ai("gemini")
+    assert "Save key" in words(window.body)
+    window.close_ai()
     assert "New code" in words(window.body)
+
+
+def test_a_phone_opens_the_ai_page_although_the_window_is_hidden(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.devices = [{"device_id": "a", "name": "Pixel"}]
+    window.render(force=True)
+    shown: list[bool] = []
+    monkeypatch.setattr(window, "show", lambda: shown.append(True))
+    window._answer_ai_request()
+    assert shown == [] and "STOP" in words(window.body)
+    window.ai_wanted.set()  # from the agent's thread
+    window._answer_ai_request()
+    assert shown == [True] and "Google Gemini" in words(window.body)
+    # Somebody who is in the middle of it is not sent back to the start.
+    window.choose_service("gemini")
+    window.ai_wanted.set()
+    window._answer_ai_request()
+    assert "Save key" in words(window.body)
+
+
+def test_only_another_device_is_announced(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str] = []
+    monkeypatch.setattr(kit, "ask", lambda _r, title, *_a, **_k: asked.append(title))
+    first, second = {"device_id": "a", "name": "Pixel"}, {"device_id": "b", "name": "Tablet"}
+    window._known_devices = set()
+    window.on_devices([first])  # the setup: the live screen on the phone says it all
+    assert asked == []
+    window._known_devices = {"a"}
+    window.on_devices([first, second])
+    assert asked == ["Device paired"]
 
 
 def test_dashboard_keeps_every_control(window: gui.JarvisWindow) -> None:
@@ -93,7 +152,7 @@ def test_dashboard_keeps_every_control(window: gui.JarvisWindow) -> None:
     window.render(force=True)
     shown = set(words(window.body))
     assert {"STOP", "Add another device", "Pixel", "Remove"} <= shown
-    assert {"AI keys", "Connection", "Quit"} <= shown
+    assert {"Change", "Connection", "Quit"} <= shown
 
     assert not window.resume_btn.winfo_manager()
     window.status = {"state": "stopped"}

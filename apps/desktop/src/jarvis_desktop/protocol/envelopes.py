@@ -123,6 +123,7 @@ CommandType = Literal[
     "routine.run",
     "routine.delete",
     "voice.state",
+    "ai.setup",
 ]
 
 

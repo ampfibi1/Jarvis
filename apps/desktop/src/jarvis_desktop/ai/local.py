@@ -197,6 +197,7 @@ class OwnAiFirst:
         self.own = own
         self.online = online
         self.name = own.name + (f"+{online.name} (voice)" if online else "")
+        self.can_listen = online is not None
         self.decide: Callable[..., Any] = own.decide
         self.transcribe: Callable[..., Any] = (online or own).transcribe
 
