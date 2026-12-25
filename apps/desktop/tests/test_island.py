@@ -305,3 +305,15 @@ def test_a_stop_a_question_or_a_running_step_matters_more_than_a_voice() -> None
     assert Island().mode(status("needs_user_input", voice="listening"), 0) == "waiting"
     assert Island().mode(status("executing", voice="listening"), 0) == "working"
     assert all(0 < murmur(t / 7) < 1.1 for t in range(500))
+
+
+def test_a_white_ball_is_not_taken_for_water() -> None:
+    from PIL import Image, ImageDraw
+
+    from jarvis_desktop.island_art import mostly_white
+
+    white = Image.new("RGBA", (100, 100))
+    ImageDraw.Draw(white).ellipse((20, 20, 80, 80), fill="white")
+    assert mostly_white(white.convert("RGBa"))
+    for mode in LOOKS:
+        assert not mostly_white(draw(None, Scene(1.5, (44, 44), 30, LOOKS[mode], 3.0, 5.0)))

@@ -80,7 +80,10 @@ def draw(painter: Painter | None, scene: Scene) -> Image.Image:
     middle = round(scene.middle[1] * scene.scale) * side + round(scene.middle[0] * scene.scale)
     if not corners_clear(data, side, side) or not data[middle * 4 + 3]:
         raise OSError("the graphics driver draws the water wrong")
-    return Image.frombuffer("RGBa", (side, side), data, "raw", "BGRa", 0, 1)
+    picture = Image.frombuffer("RGBa", (side, side), data, "raw", "BGRa", 0, 1)
+    if mostly_white(picture):
+        raise OSError("the graphics driver draws the water white")
+    return picture
 
 
 def corners_clear(data: bytes, width: int, height: int) -> bool:
@@ -88,6 +91,16 @@ def corners_clear(data: bytes, width: int, height: int) -> bool:
     and report no error; that would be a white box on the user's screen."""
     last = (height - 1) * width
     return not any(any(data[i * 4 : i * 4 + 4]) for i in (0, width - 1, last, last + width - 1))
+
+
+def mostly_white(picture: Image.Image) -> bool:
+    """Water has a few white shines; a driver that miscalculates makes all of it white."""
+    from PIL import ImageChops
+
+    red, green, blue, alpha = picture.split()
+    darkest = ImageChops.darker(ImageChops.darker(red, green), blue)
+    seen = sum(alpha.histogram()[128:])
+    return sum(darkest.histogram()[245:]) > seen / 2
 
 
 @cache

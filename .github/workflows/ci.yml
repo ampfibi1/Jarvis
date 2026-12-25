@@ -40,6 +40,19 @@ jobs:
         env:
           JARVIS_REAL_DESKTOP_TESTS: "1"
         run: python -m pytest -q -rs tests/test_real_desktop.py
+      - name: The water ball on a PC without a graphics card (photographs it)
+        if: runner.os == 'Windows'
+        env:
+          JARVIS_REAL_DESKTOP_TESTS: "1"
+          JARVIS_PICTURES: ${{ runner.temp }}/ball
+        run: python -m pytest -q -rs tests/test_island_screen.py
+      - uses: actions/upload-artifact@v4
+        if: always() && runner.os == 'Windows'
+        with:
+          name: ball
+          path: ${{ runner.temp }}/ball
+          if-no-files-found: ignore
+          retention-days: 14
 
   mobile:
     runs-on: ubuntu-latest
