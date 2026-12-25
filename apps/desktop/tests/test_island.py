@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 
+from jarvis_desktop import water
 from jarvis_desktop.config import Settings, read_settings_file
 from jarvis_desktop.island import (
     LARGE,
@@ -189,6 +190,39 @@ def test_draws_the_ball_without_a_graphics_chip() -> None:
 
 def test_draws_the_ball_with_the_graphics_chip() -> None:
     with_graphics(check_picture)
+
+
+class _Chip:
+    """A graphics chip whose driver goes away after ``good`` pictures."""
+
+    def __init__(self, good: int) -> None:
+        self.good, self.closed = good, False
+
+    def paint(self, width: int, height: int, *_a: Any) -> bytes:
+        self.good -= 1
+        if self.good < 0:
+            raise OSError("no picture memory for OpenGL")
+        return bytes(width * height * 4)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_the_ball_stays_when_the_graphics_driver_goes_away(monkeypatch: Any) -> None:
+    pytest.importorskip("PIL.Image")
+    chips = [_Chip(1), _Chip(1), _Chip(0)]
+    left = list(chips)
+    monkeypatch.setattr(water, "Painter", lambda: left.pop(0))
+    studio, one = water.Studio(), scene("idle", 1.0, SMALL)
+
+    def seen() -> bool:
+        return bool(studio.ask(draw, one).result(10).getpixel((SIDE // 2, TOP + 38))[3])
+
+    assert not seen()  # the first chip: its pictures are empty here
+    assert not seen()  # it went away; a new start helps
+    assert seen()  # that did not help either: the simple ball, for good
+    assert seen()
+    assert not left and all(chip.closed for chip in chips)
 
 
 def test_the_app_draws_the_same_water() -> None:

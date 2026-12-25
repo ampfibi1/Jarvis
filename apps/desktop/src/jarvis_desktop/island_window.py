@@ -164,6 +164,7 @@ class _Canvas:
             self.dc, ctypes.byref(header), 0, ctypes.byref(self._bits), None, 0
         )
         if not self._bitmap or not self._bits.value:
+            _gdi32.DeleteDC(self.dc)
             raise OSError("could not create the picture for the island")
         self._old = _gdi32.SelectObject(self.dc, self._bitmap)
 

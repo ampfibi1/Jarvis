@@ -3,6 +3,7 @@ transcription and remote-hostname handling (fake desktop, scripted model)."""
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -406,6 +407,32 @@ def test_revoke_closes_even_a_backlogged_socket(local, rstate) -> None:
         with pytest.raises(WebSocketDisconnect):
             for _ in range(700):
                 ws.receive_json()
+
+
+def test_a_phone_removed_before_its_hello_hears_nothing(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        local.post(f"/v1/devices/{device_id}/revoke")
+        ws.send_json({"type": "hello"})
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+    assert not rstate.hub.connections
+
+
+def test_sockets_that_wait_with_their_hello_count_too(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    h = ws_headers(device_id, secret)
+    with contextlib.ExitStack() as stack:
+        socks = [stack.enter_context(c.websocket_connect(WS_URL, headers=h)) for _ in range(4)]
+        for ws in socks[:3]:
+            ws.send_json({"type": "hello"})
+            ws.receive_json()
+        socks[3].send_json({"type": "hello"})
+        with pytest.raises(WebSocketDisconnect):
+            socks[3].receive_json()
+        assert len(rstate.hub.connections) == 3
 
 
 def test_connection_limit_per_device(local) -> None:

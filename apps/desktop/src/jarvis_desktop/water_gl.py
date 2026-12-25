@@ -181,7 +181,8 @@ class Painter:
         ``fine``: 2 draws it twice as large and shrinks it, for smooth lines.
         ``into``: put it at this address instead, with this many pixels in a row.
         """
-        self._gl.wglMakeCurrent(self._dc, self._context)
+        if not self._gl.wglMakeCurrent(self._dc, self._context):
+            raise OSError("the graphics driver went away")
         wide, high = width * fine, height * fine
         if wide > self._size[0] or high > self._size[1]:
             self._resize(wide, high)

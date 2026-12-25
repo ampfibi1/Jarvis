@@ -263,6 +263,23 @@ def test_the_water_ball_draws_and_ends_with_its_page(window: gui.JarvisWindow) -
     window.root.update()  # nothing is left that draws on it
 
 
+def test_the_water_ball_goes_on_after_a_picture_that_failed(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ball = WaterBall(window.root, 40, lambda: None)
+    try:
+        ball.after_cancel(ball._job)
+        ball._picture = Future()
+        ball._picture.set_exception(OSError("the graphics driver went away"))
+        later: list[int] = []
+        monkeypatch.setattr(ball, "after", lambda ms, _f: later.append(ms) or "after#0")
+        ball._tick()
+        assert later and later[0] >= 1000
+    finally:
+        monkeypatch.undo()
+        ball.destroy()
+
+
 @pytest.mark.parametrize(
     ("room", "shown"), [(20, "Google Gemini"), (13, "Google Gemini"), (8, "Google…"), (1, "…")]
 )

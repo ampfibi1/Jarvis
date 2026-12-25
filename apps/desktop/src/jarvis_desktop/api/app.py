@@ -856,6 +856,11 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
             with contextlib.suppress(Exception):
                 await ws.close(code=1002)
             return
+        # The hello may take seconds: the phone may be removed by now, or have more sockets.
+        gone = principal.kind == "device" and not _still_valid(state, principal)
+        if gone or state.hub.count_for(principal) >= MAX_CONNECTIONS_PER_PRINCIPAL:
+            await ws.close(code=1008)
+            return
         # Nothing is awaited here, so no event falls between the greeting and the rest.
         conn.offer(state.event("hello_ok", status_payload(state), record=False))
         _replay(state, conn, hello)

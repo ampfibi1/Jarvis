@@ -10,6 +10,7 @@ import logging
 import socket
 import sys
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
@@ -19,6 +20,10 @@ from jarvis_desktop.logging_setup import REDACTOR
 from jarvis_desktop.security.scope import own_pages
 
 log = logging.getLogger("jarvis_desktop")
+
+
+# At sign-in, when JARVIS starts, Windows may be too busy to list the Start menu.
+APPS_AGAIN_S = (20, 60, 300)
 
 
 class AdminRefusedError(ConfigError):
@@ -209,12 +214,16 @@ class Runtime:
         """List the Start menu in the background; it takes a few seconds."""
         from jarvis_desktop.security.catalog import build_catalog
 
-        try:
-            self.ctx.catalog = build_catalog(self.adapter.installed_apps())
-        except Exception as e:  # JARVIS still works with the built-in apps
-            log.warning("app list unavailable", extra={"fields": {"error": type(e).__name__}})
+        for wait in (*APPS_AGAIN_S, None):
+            try:
+                self.ctx.catalog = build_catalog(self.adapter.installed_apps())
+            except Exception as e:  # JARVIS still works with the built-in apps
+                log.warning("app list unavailable", extra={"fields": {"error": type(e).__name__}})
+                if wait is not None:
+                    time.sleep(wait)
+                continue
+            log.info("installed apps found", extra={"fields": {"count": len(self.ctx.catalog)}})
             return
-        log.info("installed apps found", extra={"fields": {"count": len(self.ctx.catalog)}})
 
     def _log_startup(self) -> None:
         s = self.settings

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import threading
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,6 +21,7 @@ from test_tasks import (  # noqa: F401  (fixtures)
     wait_until,
 )
 
+from jarvis_desktop import runtime
 from jarvis_desktop.ai.models import AgentDecision
 from jarvis_desktop.security.catalog import build_catalog
 from jarvis_desktop.storage.database import Database
@@ -470,3 +472,29 @@ _SETTINGS = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immer
 )
 def test_the_id_of_an_app_in_another_script(name: str, launch_id: str, app_id: str | None) -> None:
     assert list(build_catalog([(name, launch_id, "")])) == ([app_id] if app_id else [])
+
+
+def test_the_app_list_is_read_again_when_windows_was_too_busy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """JARVIS starts when the user signs in, which is when Windows is slowest."""
+    answers: list[Any] = [TimeoutError(), OSError("busy"), [("Spotify", "Spotify.App!x", "")]]
+
+    def installed_apps() -> Any:
+        now = answers.pop(0)
+        if isinstance(now, Exception):
+            raise now
+        return now
+
+    waits: list[float] = []
+    monkeypatch.setattr(runtime.time, "sleep", waits.append)
+    ctx = SimpleNamespace(catalog={})
+    adapter = SimpleNamespace(installed_apps=installed_apps)
+    me: Any = SimpleNamespace(ctx=ctx, adapter=adapter)
+    runtime.Runtime._find_apps(me)
+    assert list(ctx.catalog) == ["spotify"]
+    assert len(waits) == 2
+
+    ctx.catalog, answers[:] = {}, [OSError("never")] * 50
+    runtime.Runtime._find_apps(me)  # gives up some time
+    assert ctx.catalog == {} and answers
