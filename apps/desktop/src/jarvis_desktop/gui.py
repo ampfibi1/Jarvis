@@ -221,12 +221,20 @@ class QrPanel:
         self.steps = ttk.Frame(self.frame, style="Card.TFrame")
         self.steps.pack(fill="x")
         self.size = px(self.SIZE)
-        tile = ttk.Frame(self.frame, style="Tile.TFrame", padding=px(12))
-        tile.pack(pady=(px(16), px(12)))
+        self.tile = ttk.Frame(self.frame, style="Card.TFrame", padding=px(12))
+        self.tile.pack(pady=(px(16), px(12)))
         self.canvas = tk.Canvas(
-            tile, width=self.size, height=self.size, bg="white", highlightthickness=0
+            self.tile, width=self.size, height=self.size, bg=kit.CARD, highlightthickness=0
         )
         self.canvas.pack()
+        # In the place of the code while there is none: an empty white box looks broken.
+        self.why_lbl = ttk.Label(
+            self.tile,
+            style="Card.Muted.TLabel",
+            wraplength=self.size,
+            justify="center",
+            anchor="center",
+        )
         self.info_lbl = ttk.Label(self.frame, text="", style="Card.Muted.TLabel")
         self.info_lbl.pack(pady=(px(2), 0))
         self.way_out = ttk.Frame(self.frame, style="Card.TFrame")  # when no code comes
@@ -272,6 +280,9 @@ class QrPanel:
         self.canvas.delete("all")
         if not text:
             return
+        self.why_lbl.place_forget()
+        self.tile.config(style="Tile.TFrame")
+        self.canvas.config(bg="white")
         m = qr_matrix(text, border=2)  # the white tile adds the rest
         cell = max(1, self.size // len(m))
         off = (self.size - cell * len(m)) // 2
@@ -315,7 +326,11 @@ class QrPanel:
     def clear(self, message: str = "") -> None:
         self.pairing = None
         self.canvas.delete("all")
-        self.info_lbl.config(text=message)
+        self.tile.config(style="Card.TFrame")
+        self.canvas.config(bg=kit.CARD)
+        self.info_lbl.config(text="")
+        self.why_lbl.config(text=message)
+        self.why_lbl.place(relx=0.5, rely=0.5, anchor="center")
 
 
 class JarvisWindow:

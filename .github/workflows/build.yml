@@ -75,26 +75,6 @@ jobs:
           # screen capture, UI Automation and the app list must work when frozen
           & $exe doctor
           if ($LASTEXITCODE -ne 0) { throw "a Windows feature is missing from the packaged app" }
-      - name: Pack it for the Microsoft Store
-        working-directory: .
-        env:
-          # From the app's page in Partner Center; public. Without them: a name for tests.
-          STORE_IDENTITY: ${{ vars.STORE_IDENTITY }}
-          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
-          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
-          STORE_NAME: ${{ vars.STORE_NAME }}
-        run: |
-          python packaging\windows\store\make_msix.py
-          if ($LASTEXITCODE -ne 0) { throw "packing failed" }
-      - name: Install the Store package, open it and remove it
-        shell: powershell # Windows PowerShell: its commands for app packages are complete
-        working-directory: .
-        run: packaging\windows\store\try_msix.ps1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: JARVIS-Microsoft-Store
-          path: apps/desktop/dist/JARVIS.msix
-          retention-days: 30
       - name: Build installer (Inno Setup)
         shell: pwsh
         working-directory: .
@@ -132,6 +112,26 @@ jobs:
         with:
           name: JARVIS-Setup
           path: apps/desktop/dist/JARVIS-Setup.exe
+          retention-days: 30
+      - name: Pack it for the Microsoft Store
+        working-directory: .
+        env:
+          # From the app's page in Partner Center; public. Without them: a name for tests.
+          STORE_IDENTITY: ${{ vars.STORE_IDENTITY }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
+          STORE_NAME: ${{ vars.STORE_NAME }}
+        run: |
+          python packaging\windows\store\make_msix.py
+          if ($LASTEXITCODE -ne 0) { throw "packing failed" }
+      - name: Install the Store package, open it and remove it
+        shell: powershell # Windows PowerShell: its commands for app packages are complete
+        working-directory: .
+        run: packaging\windows\store\try_msix.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Microsoft-Store
+          path: apps/desktop/dist/JARVIS.msix
           retention-days: 30
 
   android:

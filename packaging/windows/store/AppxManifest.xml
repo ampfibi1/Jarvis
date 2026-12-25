@@ -26,7 +26,10 @@
     <Resource Language="hi" />
   </Resources>
   <Applications>
-    <Application Id="JARVIS" Executable="JARVIS.exe" EntryPoint="Windows.FullTrustApplication">
+    <!-- "Multiple instances" is what the command line needs; a second JARVIS.exe only shows
+         the window of the first. -->
+    <Application Id="JARVIS" Executable="JARVIS.exe" EntryPoint="Windows.FullTrustApplication"
+      desktop4:SupportsMultipleInstances="true">
       <uap:VisualElements
         DisplayName="$name"
         Description="Control your PC by voice and from your phone"

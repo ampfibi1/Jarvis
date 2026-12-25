@@ -109,6 +109,8 @@ Your own AI cannot listen. To talk to JARVIS, add a Gemini key too: it then gets
 | Problem | Fix |
 |---|---|
 | Phone says *Can't reach your PC* | Is the PC on and awake, and is JARVIS running there? The window's **Settings** say how phones reach it. Both need internet, or the same Wi-Fi. |
+| The PC shows no QR code, only *No connection to the service* | The PC has no internet, or a VPN, a firewall or the network of an office blocks it. Another network (a phone's hotspot) is the quickest test. Or press **Use the same Wi-Fi instead** and use the Android app. |
+| Setup says it *was opened as administrator* | Close it and double-click the file normally, or open PowerShell without *Run as administrator*. If this comes again, your Windows account runs everything as administrator: use a normal account. |
 | *This code comes from an older JARVIS* | Install the newest version on the PC, then scan again. |
 | QR code expired | Press **New code** (codes last 2 minutes). |
 | Phone went back to the pairing screen | It was removed on the PC, or JARVIS was reinstalled. Pair again. |
