@@ -96,7 +96,7 @@ CI (`.github/workflows/ci.yml`) runs the desktop checks on `ubuntu-latest` and `
 
 ## The Microsoft Store
 
-`packaging/windows/store` packs the built program for the Store; `docs/STORES.md` says how it gets there. In the Store version Windows gives JARVIS its own copy of AppData, so every program it opens has to be started with `tools/package.py`, never with `subprocess`.
+`packaging/windows/store` packs the built program for the Store; `docs/STORES.md` says how it gets there. In the Store version Windows gives JARVIS its own copy of AppData. Programs it starts through `tools/package.py` are outside of that and use the person's own folders; every build checks it (`try_msix.ps1`).
 
 ## Signing the Android app
 
