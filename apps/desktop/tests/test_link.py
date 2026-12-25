@@ -514,3 +514,9 @@ def test_relay_limits_phones(relay: str, tmp_path: Path) -> None:
                     await p.close()
 
     asyncio.run(go())
+
+
+def test_online_page_can_heal_after_an_update() -> None:
+    """A file that is missing for a moment comes as the start page; it must not be kept."""
+    source = (Path(__file__).parents[3] / "relay" / "site.mjs").read_text(encoding="utf-8")
+    assert "Content-Security-Policy" in source and "immutable" not in source

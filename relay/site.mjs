@@ -23,6 +23,8 @@ const policy = [
   "form-action 'none'",
   "frame-ancestors 'none'",
 ].join('; ');
+// No long Cache-Control: while an update spreads, a new file can be missing for a moment
+// and the start page comes instead of it. Browsers must ask again the next time.
 writeFileSync(
   new URL('_headers', to),
   `/*
@@ -32,9 +34,5 @@ writeFileSync(
   Referrer-Policy: no-referrer
   Permissions-Policy: microphone=(self), camera=(), geolocation=()
   Strict-Transport-Security: max-age=31536000
-/_expo/*
-  Cache-Control: public, max-age=31536000, immutable
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
 `,
 );
