@@ -26,6 +26,7 @@ from jarvis_desktop.config import (
 )
 from jarvis_desktop.link.identity import b64
 from jarvis_desktop.link.service import LinkService
+from jarvis_desktop.voice.talk import Talk, TalkError
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +64,59 @@ class Pairing:
     expires_at: float
     link: str  # what the QR code holds
     browser: bool = False  # it also opens JARVIS in a browser
+
+
+def _reason(body: Any) -> str:
+    """The agent's own words for what went wrong."""
+    payload = body.get("payload") if isinstance(body, dict) else None
+    text = str((payload or {}).get("message") or "that did not work")
+    return f"{text[0].upper()}{text[1:]}".rstrip(".") + "."
+
+
+class _TalkAgent:
+    """What a conversation at this PC needs of the agent, through the same commands and
+    checks as from a phone."""
+
+    WAIT_S = 60  # as long as the phone waits for a transcription
+
+    def __init__(self, controller: Controller) -> None:
+        self._c = controller
+        self._slow: AgentClient | None = None
+
+    def status(self) -> dict[str, Any] | None:
+        return self._c.live_status()
+
+    def transcribe(self, sound: bytes) -> tuple[str, str | None]:
+        if self._slow is None:
+            self._slow = AgentClient(self._c.settings, timeout_s=self.WAIT_S)
+        try:
+            code, body = self._slow.transcribe(sound)
+        except OSError:
+            raise TalkError("The AI did not answer. Check the internet connection.") from None
+        if code != 200:
+            raise TalkError(_reason(body))
+        return str(body["text"]), body.get("language")
+
+    def submit(self, text: str, language: str | None) -> str:
+        payload = {"instruction": text, "source": "voice", "language": language}
+        body = self._command("task.submit", payload)
+        return str(body["payload"]["task"]["task_id"])
+
+    def answer(self, task_id: str, text: str) -> None:
+        self._command("task.answer", {"task_id": task_id, "answer": text})
+
+    def stop(self) -> None:
+        self._c.stop()
+
+    def voice(self, state: str) -> None:
+        if self._c.runtime is not None:
+            self._c.runtime.state.set_voice("this PC", state)
+
+    def _command(self, type_: str, payload: dict[str, Any]) -> Any:
+        code, body = self._c.client.command(type_, payload)
+        if code != 200:
+            raise TalkError(_reason(body))
+        return body
 
 
 class Controller:
@@ -188,6 +242,34 @@ class Controller:
         self.settings = replace(self.settings, ai_click_approval=mode)
         if self.runtime is not None:
             self.runtime.state.tasks.click_approval = mode
+
+    # --- talking at this PC -------------------------------------------------
+    def talk(self) -> Talk:
+        """A conversation through the microphone of this PC. Off until it is started."""
+        from jarvis_desktop.voice import speaker
+        from jarvis_desktop.voice.microphone import Microphone
+
+        return Talk(_TalkAgent(self), Microphone, speaker.say, lambda: self.settings.speak)
+
+    def set_pc_voice(self, on: bool) -> None:
+        write_setting(self.settings.data_dir, "JARVIS_PC_VOICE", "true" if on else "false")
+        self.settings = replace(self.settings, pc_voice=on)
+
+    def set_speak(self, on: bool) -> None:
+        write_setting(self.settings.data_dir, "JARVIS_SPEAK", "true" if on else "false")
+        self.settings = replace(self.settings, speak=on)
+
+    def answer_approval(self, approval: dict[str, Any], decision: str) -> str | None:
+        """The user's click on the PC. Returns an error message, or None on success."""
+        code, body = self.client.command(
+            "approval.respond",
+            {
+                "approval_id": approval["approval_id"],
+                "decision": decision,
+                "step_hash": approval["step_hash"],
+            },
+        )
+        return None if code == 200 else _reason(body)
 
     # --- water ball ---------------------------------------------------------
     def set_island(self, on: bool) -> None:

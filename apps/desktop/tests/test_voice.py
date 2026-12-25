@@ -1,0 +1,474 @@
+"""Talking on the PC, with made-up sound, a made-up microphone and a made-up agent."""
+
+from __future__ import annotations
+
+import importlib.util
+import io
+import json
+import math
+import random
+import struct
+import threading
+import time
+import wave
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from jarvis_desktop.voice import phrases
+from jarvis_desktop.voice.hearing import BYTES, FRAME_MS, RATE, Ear, level, wav
+from jarvis_desktop.voice.microphone import MicrophoneError
+from jarvis_desktop.voice.talk import Talk, TalkError
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def sound(db: float, ms: int = FRAME_MS, seed: int = 0) -> list[bytes]:
+    """Noise this loud, in frames."""
+    r = random.Random(seed)  # noqa: S311 - not a secret
+    peak = 10 ** (db / 20) * 32768 * math.sqrt(3)
+    n = RATE * FRAME_MS // 1000
+    return [
+        struct.pack(
+            f"<{n}h", *(max(-32768, min(32767, int(r.uniform(-peak, peak)))) for _ in range(n))
+        )
+        for _ in range(ms // FRAME_MS)
+    ]
+
+
+# --- hearing ------------------------------------------------------------------------
+
+
+def feed(ear: Ear, *parts: tuple[float, int]) -> list[str]:
+    """(level, milliseconds) after each other; every state the ear went through."""
+    states: list[str] = []
+    for db, ms in parts:
+        for _ in range(ms // FRAME_MS):
+            state = ear.feed(db)
+            if not states or states[-1] != state:
+                states.append(state)
+    return states
+
+
+def test_level_and_wav() -> None:
+    assert level(bytes(BYTES)) == -100
+    assert level(sound(-20)[0]) == pytest.approx(-20, abs=1)
+    with wave.open(io.BytesIO(wav(sound(-20, 500)))) as w:
+        assert (w.getframerate(), w.getnchannels(), w.getsampwidth()) == (RATE, 1, 2)
+        assert w.getnframes() == RATE // 2
+
+
+def test_a_sentence_ends_with_a_pause() -> None:
+    ear = Ear()
+    assert feed(ear, (-65, 1000), (-30, 1500), (-65, 1000)) == ["waiting", "speaking"]
+    assert feed(ear, (-65, 300)) == ["speaking", "done"]
+
+
+def test_a_breath_between_words_does_not_end_it() -> None:
+    parts = [(-30, 600), (-62, 700)] * 4
+    assert feed(Ear(), *parts) == ["waiting", "speaking"]
+
+
+def test_a_quiet_microphone_is_heard_too() -> None:
+    assert feed(Ear(), (-72, 1000), (-46, 1000), (-72, 1300))[-1] == "done"
+
+
+def test_a_click_or_a_cough_is_not_speech() -> None:
+    assert feed(Ear(), (-65, 500), (-15, 100), (-65, 2000)) == ["waiting"]
+
+
+def test_a_loud_fan_is_not_speech() -> None:
+    ear = Ear()
+    states = feed(ear, (-36, 14_900))
+    assert "done" not in states
+    assert feed(ear, (-36, 3000))[-1] == "nothing"
+
+
+def test_speech_over_a_loud_fan_is_heard() -> None:
+    ear = Ear(background=-36)
+    assert feed(ear, (-36, 1000), (-15, 1500), (-36, 1300))[-1] == "done"
+    assert ear.background == pytest.approx(-36, abs=1)  # known the next time
+
+
+def test_a_microphone_that_starts_silent_does_not_make_the_room_loud() -> None:
+    """Measured on a real one: it takes a moment to come up from nothing."""
+    ear = Ear()
+    feed(ear, (-97, 100), (-88, 50), (-70, 100), (-48, 1250))
+    assert ear.background == pytest.approx(-48, abs=1)  # learned within 1.5 seconds
+    assert "done" not in feed(ear, (-48, 5000)) and ear.state == "waiting"
+
+
+def test_nobody_speaks() -> None:
+    assert feed(Ear(), (-65, 15_100)) == ["waiting", "nothing"]
+
+
+def test_somebody_never_stops() -> None:
+    assert feed(Ear(), *[(-30, 800), (-62, 200)] * 32)[-1] == "done"
+
+
+# --- words --------------------------------------------------------------------------
+
+
+def test_the_words_are_those_of_the_phone() -> None:
+    spec = importlib.util.spec_from_file_location("sync", ROOT / "scripts/sync_words.py")
+    assert spec and spec.loader
+    sync = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(sync)
+    here = json.loads(sync.COPY.read_text(encoding="utf-8"))
+    assert here == sync.words(), "run: python scripts/sync_words.py"
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "stop",
+        "Stop!",
+        "থামো।",
+        "thamo",
+        "বন্ধ করো",
+        "cancel please",
+        "jarvis stop",
+        "arrête",
+        "停止",
+        "hör auf",
+    ],
+)
+def test_stop(said: str) -> None:
+    assert phrases.is_stop(said)
+
+
+@pytest.mark.parametrize("said", ["", "stop the music in Spotify", "cancel my meeting", "thamo na"])
+def test_not_stop(said: str) -> None:
+    assert not phrases.is_stop(said)
+
+
+def test_sentences_in_the_language_of_the_user() -> None:
+    assert phrases.say("done", "fr") == "C'est fait."
+    assert phrases.say("done", "banglish") == "Hoyeche."
+    assert phrases.say("done", "pt-PT") == "Pronto."
+    assert phrases.say("done", "ta-Latn") == phrases.say("done", None) == "Done."
+
+
+@pytest.mark.parametrize(
+    ("text", "language", "voice"),
+    [
+        ("The result is 408", "en", "en-US"),
+        ("ফলাফল ৪০৮", "bn", "bn-BD"),
+        ("The file is not in that folder", "bn", "en-US"),  # written in English
+        ("परिणाम 408 है", "mr", "mr-IN"),
+        ("Le résultat est 408", "fr", "fr-FR"),
+        ("Resultado", "pt-PT", "pt-PT"),
+        ("結果は408です", "ja", "ja-JP"),
+    ],
+)
+def test_the_voice_fits_what_is_written(text: str, language: str, voice: str) -> None:
+    assert phrases.voice_for(text, language) == voice
+
+
+# --- the conversation ---------------------------------------------------------------
+
+
+class Agent:
+    """What the conversation asks of the agent. Nothing is on another machine."""
+
+    def __init__(self) -> None:
+        self.said: list[tuple[str, str | None]] = []  # what the next recordings are
+        self.now: dict[str, Any] = {"state": "ready", "can_listen": True, "pending_approvals": []}
+        self.calls: list[tuple[Any, ...]] = []
+        self.on_submit: Callable[[], None] = lambda: None
+        self.problem: TalkError | None = None
+
+    def status(self) -> dict[str, Any] | None:
+        return self.now
+
+    def transcribe(self, sound: bytes) -> tuple[str, str | None]:
+        assert sound[:4] == b"RIFF"
+        self.calls.append(("transcribe",))
+        if self.problem:
+            raise self.problem
+        return self.said.pop(0)
+
+    def submit(self, text: str, language: str | None) -> str:
+        self.calls.append(("submit", text, language))
+        self.task("executing")
+        self.on_submit()
+        return "t1"
+
+    def answer(self, task_id: str, text: str) -> None:
+        self.calls.append(("answer", task_id, text))
+        self.task("completed", message="Saved it.")
+
+    def stop(self) -> None:
+        self.calls.append(("stop",))
+
+    def voice(self, state: str) -> None:
+        self.calls.append(("voice", state))
+
+    def task(self, state: str, **more: Any) -> None:
+        self.now = {**self.now, "active_task": {"task_id": "t1", "state": state, **more}}
+
+    def did(self, *names: str) -> list[tuple[Any, ...]]:
+        return [c for c in self.calls if c[0] in names]
+
+
+class Microphone:
+    """Plays each script once, then silence."""
+
+    def __init__(self, *scripts: list[bytes]) -> None:
+        self.scripts = list(scripts)
+        self.open = 0
+        self.used = 0
+
+    def __call__(self) -> Microphone:
+        self.frames = self.scripts.pop(0) if self.scripts else sound(-65, 15_500)
+        return self
+
+    def __enter__(self) -> Microphone:
+        self.open += 1
+        self.used += 1
+        return self
+
+    def __exit__(self, *_e: object) -> None:
+        self.open -= 1
+
+    def read(self) -> bytes:
+        if self.frames:
+            return self.frames.pop(0)
+        time.sleep(0.005)
+        return sound(-65)[0]
+
+
+class Voice:
+    def __init__(self, microphone: Microphone) -> None:
+        self.said: list[str] = []
+        self.microphone = microphone
+
+    def say(self, text: str, language: str | None, ended: threading.Event) -> None:
+        assert self.microphone.open == 0, "it would hear itself"
+        self.said.append(text)
+
+
+SENTENCE = [*sound(-65, 300), *sound(-25, 800), *sound(-65, 1400)]
+
+
+@pytest.fixture
+def agent() -> Agent:
+    return Agent()
+
+
+def talk(agent: Agent, *scripts: list[bytes]) -> tuple[Talk, Voice]:
+    microphone = Microphone(*(list(s) for s in scripts))
+    voice = Voice(microphone)
+    t = Talk(agent, microphone, voice.say, lambda: True)
+    t.poll_s = 0.002
+    return t, voice
+
+
+@pytest.fixture(autouse=True)
+def no_threads_left() -> Iterator[None]:
+    yield
+    end = time.monotonic() + 3
+    while any(t.name == "jarvis-talk" for t in threading.enumerate()):
+        assert time.monotonic() < end, "a conversation is still running"
+        time.sleep(0.01)
+
+
+def ended(t: Talk, seconds: float = 5) -> None:
+    end = time.monotonic() + seconds
+    while t.view.phase != "off":
+        assert time.monotonic() < end, t.view
+        time.sleep(0.002)
+
+
+def until(check: Callable[[], bool], seconds: float = 5) -> None:
+    end = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < end
+        time.sleep(0.002)
+
+
+def test_say_something_and_it_is_done(agent: Agent) -> None:
+    agent.said = [("Open the calculator", "en")]
+    agent.on_submit = lambda: agent.task("completed", message="The calculator is open.")
+    t, voice = talk(agent, SENTENCE)
+    t.start()
+    ended(t)  # nobody says anything more
+    assert agent.did("submit") == [("submit", "Open the calculator", "en")]
+    assert voice.said == ["The calculator is open."]
+    assert t.view.heard == "Open the calculator"
+    assert t.view.reply == "The calculator is open."
+    told = [c[1] for c in agent.did("voice")]
+    assert told[:2] == ["listening", "thinking"] and told[-1] == "off"
+
+
+def test_silence_is_never_sent(agent: Agent) -> None:
+    t, voice = talk(agent)
+    t.start()
+    ended(t)
+    assert not agent.did("transcribe", "submit") and not voice.said
+
+
+def test_stop_by_voice(agent: Agent) -> None:
+    agent.said = [("থামো", "bn")]
+    t, voice = talk(agent, SENTENCE, SENTENCE)
+    t.start()
+    ended(t)
+    assert agent.did("stop", "submit") == [("stop",)]
+    assert voice.said == [phrases.say("stopped", "bn")]
+
+
+def test_a_question_is_answered_by_voice(agent: Agent) -> None:
+    agent.said = [("Save it", "en"), ("On the desktop", "en")]
+    agent.on_submit = lambda: agent.task("needs_user_input", question="Where should I save it?")
+    t, voice = talk(agent, SENTENCE, SENTENCE)
+    t.start()
+    ended(t)
+    assert agent.did("submit", "answer") == [
+        ("submit", "Save it", "en"),
+        ("answer", "t1", "On the desktop"),
+    ]
+    assert voice.said == ["Where should I save it?", "Saved it."]
+
+
+def test_it_says_once_that_it_needs_an_ok_and_never_takes_one_by_voice(agent: Agent) -> None:
+    agent.said = [("Send it", "en")]
+    asks = {"approval_id": "a1", "task_id": "t1", "description": "Click Send."}
+
+    def ask() -> None:
+        agent.task("awaiting_approval")
+        agent.now["pending_approvals"] = [asks]
+
+    agent.on_submit = ask
+    t, voice = talk(agent, SENTENCE)
+    t.start()
+    until(lambda: t.view.phase == "approval")
+    time.sleep(0.05)
+    assert voice.said == ["I need your OK on this device: Click Send."]
+    microphone = voice.microphone
+    assert microphone.open == 0 and microphone.used == 1  # it does not listen meanwhile
+    agent.now["pending_approvals"] = []
+    agent.task("completed", message="Sent.")
+    ended(t)
+    assert voice.said[1:] == ["Sent."]
+
+
+def test_a_question_that_was_just_answered_is_not_asked_again(agent: Agent) -> None:
+    agent.said = [("Save it", "en"), ("On the desktop", "en")]
+    agent.on_submit = lambda: agent.task("needs_user_input", question="Where?")
+
+    def answer(task_id: str, text: str) -> None:
+        agent.task("needs_user_input", question=None)  # the task has not read it yet
+        threading.Timer(0.05, lambda: agent.task("completed", message="Saved.")).start()
+
+    agent.answer = answer  # type: ignore[method-assign]
+    t, voice = talk(agent, SENTENCE, SENTENCE)
+    t.start()
+    ended(t)
+    assert voice.said == ["Where?", "Saved."]
+
+
+def test_the_stop_button_ends_it(agent: Agent) -> None:
+    agent.said = [("Do something long", "en")]
+    t, voice = talk(agent, SENTENCE)
+    t.start()
+    until(lambda: t.view.phase == "working")
+    agent.task("cancelled")
+    agent.now["state"] = "stopped"
+    ended(t)
+    assert voice.said == ["Stopped."] and voice.microphone.used == 1
+
+
+def test_ending_it_leaves_the_task_running(agent: Agent) -> None:
+    agent.said = [("Do something long", "en")]
+    t, _voice = talk(agent, SENTENCE)
+    t.start()
+    until(lambda: t.view.phase == "working")
+    t.toggle()
+    ended(t)
+    assert not agent.did("stop")
+    assert agent.did("voice")[-1] == ("voice", "off")
+
+
+def test_ending_it_while_the_words_are_on_their_way_starts_nothing(agent: Agent) -> None:
+    t, _voice = talk(agent, SENTENCE)
+
+    def slow(_sound: bytes) -> tuple[str, str | None]:
+        t.end()
+        return "Delete everything", "en"
+
+    agent.transcribe = slow  # type: ignore[method-assign]
+    t.start()
+    ended(t)
+    until(lambda: not t.running)
+    assert not agent.did("submit")
+
+
+def test_noise_that_is_not_words_is_ignored(agent: Agent) -> None:
+    agent.said = [("  ", None)]
+    t, voice = talk(agent, SENTENCE)
+    t.start()
+    ended(t)
+    assert not agent.did("submit") and not voice.said
+
+
+@pytest.mark.parametrize(
+    ("status", "help_"),
+    [
+        ({"state": "ready", "can_listen": False}, "ai"),
+        ({"state": "stopped", "can_listen": True}, "resume"),
+        (None, None),
+    ],
+)
+def test_it_says_why_it_cannot_listen(agent: Agent, status: Any, help_: str | None) -> None:
+    agent.now = status
+    t, voice = talk(agent, SENTENCE)
+    t.start()
+    ended(t)
+    assert t.view.problem and t.view.help == help_
+    assert voice.microphone.used == 0
+
+
+def test_no_microphone(agent: Agent) -> None:
+    def none() -> Any:
+        raise MicrophoneError("No microphone was found.", "microphone")
+
+    t = Talk(agent, none, lambda *_a: None, lambda: True)
+    t.start()
+    ended(t)
+    assert (t.view.problem, t.view.help) == ("No microphone was found.", "microphone")
+
+
+def test_a_microphone_that_gives_nothing_at_all_is_muted(agent: Agent) -> None:
+    t, _voice = talk(agent, [bytes(BYTES)] * 400)
+    t.start()
+    ended(t)
+    assert t.view.help == "microphone" and "no sound" in (t.view.problem or "")
+
+
+def test_a_problem_is_said_and_it_listens_again(agent: Agent) -> None:
+    agent.problem = TalkError("The AI is busy.")
+    t, voice = talk(agent, SENTENCE)
+    t.start()
+    ended(t)
+    assert voice.said == ["The AI is busy."]
+    assert voice.microphone.used == 2
+
+
+def test_quiet_answers(agent: Agent) -> None:
+    agent.said = [("Open the calculator", "en")]
+    agent.on_submit = lambda: agent.task("completed", message="It is open.")
+    t, voice = talk(agent, SENTENCE)
+    t.aloud = lambda: False
+    t.start()
+    ended(t)
+    assert voice.said == [] and t.view.reply == "It is open."
+
+
+def test_starting_twice_is_one_conversation(agent: Agent) -> None:
+    t, voice = talk(agent)
+    t.start()
+    t.start()
+    ended(t)
+    assert voice.microphone.used == 1

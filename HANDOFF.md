@@ -1267,3 +1267,15 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **Checked:** app and website detection with real Edge, Chrome, Calculator and Settings on the owner's PC; the question and the risky step in a real browser with a pretend desktop.
 - **Not checked:** Firefox and other browsers (when the address cannot be read, JARVIS asks for each step), a real task with a real AI under the new rules, a real phone.
 - **Next:** signing in at OpenRouter instead of copying a key (to be tried first), the Microsoft Store.
+
+## Talking at the PC, without a phone (branch `claude/pc-voice`)
+
+- **Why:** the owner wants to install only the PC version and talk to it; connecting a phone stays possible and works as before.
+- **How:** `voice/` in the desktop package. `microphone.py` records through winmm (no new dependency), `hearing.py` finds where a sentence begins and ends by comparing with the room, `talk.py` is the conversation and follows `useConversation.ts`, `speaker.py` reads answers aloud with the voices of Windows. Everything goes through the agent's normal commands, so rules, OKs, STOP and the log are the same.
+- **What shows:** Talk on the Home page, Ctrl+Alt+J in any program, and a note under the ball (`note.py` decides, `note_window.py` shows). Tasks given at the PC are answered there; those from a phone only on the phone. Both can listen and both see the last tasks.
+- **Without a phone** the window counts as set up once there is an AI key (`JarvisWindow.set_up`); "Use this PC" on the first page leads to the key.
+- **Shared words:** "stop" and JARVIS's own sentences come from the app. After a change in `stopWords.ts` or `spoken.ts` run `python scripts/sync_words.py`; a test compares them.
+- **Settings:** `JARVIS_PC_VOICE` (button and keys) and `JARVIS_SPEAK` (read aloud), both on.
+- **Checked:** the whole program with a made-up voice and a pretend desktop, Gemini with a computer-made voice, the owner's microphone (loudness only), and that the program in front stays in front.
+- **Not checked:** a person really talking to it, other microphones, noisy rooms, OpenRouter for speech.
+- **Not there:** a wake word. It would need a microphone that is always on.

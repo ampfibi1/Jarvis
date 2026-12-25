@@ -110,6 +110,8 @@ def _libraries() -> tuple[Any, Any]:
     user32.SetWindowDisplayAffinity.argtypes = (wintypes.HWND, wintypes.DWORD)
     user32.GetDpiForWindow.argtypes = (wintypes.HWND,)
     user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.SetForegroundWindow.argtypes = (wintypes.HWND,)
+    user32.ShowWindow.argtypes = (wintypes.HWND, integer)
     user32.GetWindowRect.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.RECT))
     user32.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, integer)
     user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
@@ -214,9 +216,11 @@ class IslandWindow:
         status: Callable[[], dict[str, Any] | None],
         on_open: Callable[[], None],
         away: Callable[[Mode], bool] = lambda _mode: False,
+        loudness: Callable[[], float | None] = lambda: None,
     ) -> None:
         self._status, self._on_open = status, on_open
         self._away = away  # it is the JARVIS window now (water_door.py)
+        self._loudness = loudness  # of the voice, when this PC itself listens
         self._drawn: Callable[[], None] | None = None  # call this after the next picture
         self._island = Island()
         self._mode: Mode = "idle"
@@ -387,7 +391,8 @@ class IslandWindow:
 
         mode, moving = self._mode, animations_on()
         self._across.target = SMALL if mode == "idle" else LARGE
-        speak = murmur(self._clock) if mode == "listening" else 0.0
+        heard = self._loudness() if mode == "listening" else 0.0
+        speak = murmur(self._clock) if heard is None else heard
         works = 1.0 if mode in ("working", "thinking") else 0.0
         if moving:
             self._across.step(dt)

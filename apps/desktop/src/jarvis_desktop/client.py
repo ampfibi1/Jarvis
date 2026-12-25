@@ -27,14 +27,19 @@ class AgentClient:
         return self._request(method, path, body)
 
     def _request(
-        self, method: str, path: str, body: dict[str, Any] | None = None
+        self,
+        method: str,
+        path: str,
+        body: dict[str, Any] | None = None,
+        sound: bytes | None = None,
     ) -> tuple[int, Any]:
-        data = json.dumps(body).encode() if body is not None else None
+        data = json.dumps(body).encode() if body is not None else sound
+        kind = "audio/wav" if sound is not None else "application/json"
         req = urllib.request.Request(  # noqa: S310 - fixed http://<loopback> base URL
             self.base + path,
             data=data,
             method=method,
-            headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
+            headers={"Authorization": f"Bearer {self.token}", "Content-Type": kind},
         )
         try:
             with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:  # noqa: S310
@@ -55,6 +60,10 @@ class AgentClient:
             "payload": payload or {},
         }
         return self._request("POST", "/v1/commands", env)
+
+    def transcribe(self, sound: bytes) -> tuple[int, Any]:
+        """The words in a WAV recording."""
+        return self._request("POST", "/v1/transcribe", sound=sound)
 
     def invoke(self, tool: str, args: dict[str, Any] | None = None) -> tuple[int, Any]:
         return self.command("tool.invoke", {"tool": tool, "args": args or {}})

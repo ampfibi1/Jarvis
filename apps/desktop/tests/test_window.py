@@ -5,6 +5,7 @@ The window is never shown: it stays withdrawn, and nothing outside it is touched
 
 from __future__ import annotations
 
+import sys
 import time
 import tkinter as tk
 from collections.abc import Iterator
@@ -340,3 +341,87 @@ def test_the_ball_is_at_the_top_whenever_the_window_is_not_it(
     door.holds_ball = True
     monkeypatch.setattr(window, "door", door)
     assert window.ball_away("working")
+
+
+# --- talking at this PC ------------------------------------------------------------------
+
+windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+
+
+@windows
+def test_without_a_phone_the_pc_itself_is_enough(window: gui.JarvisWindow) -> None:
+    window.render(force=True)
+    assert window.page == "pair" and "Use this PC" in words(window.body)
+    window.use_without_phone()
+    assert window.page == "ai"
+    window.saved.append("gemini")  # type: ignore[attr-defined]
+    window.close_ai()
+    assert window.page == "home"
+    assert {" Talk", "No phone yet", "Connect"} <= set(words(window.body))
+    assert window.side.winfo_manager()
+    window.show_code()
+    assert window.page == "devices" and window.qr is not None
+
+
+@windows
+def test_talk_needs_an_ai_first(window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch) -> None:
+    paired(window)
+    started: list[str] = []
+    monkeypatch.setattr(window.talk, "start", lambda: started.append("talk"))
+    window.press_talk()
+    assert window.page == "ai" and not started
+    window.saved.append("gemini")  # type: ignore[attr-defined]
+    window.go("home")
+    window.press_talk()
+    assert started == ["talk"]
+
+
+@windows
+def test_talking_can_be_switched_off(window: gui.JarvisWindow) -> None:
+    try:
+        paired(window)
+        assert " Talk" in words(window.body)
+        window.go("settings")
+        assert "Say the answers aloud" in words(window.body)
+        window.set_keys = lambda: None  # type: ignore[method-assign]
+        window.toggle_pc_voice()
+        assert not window.c.settings.pc_voice
+        window.go("home")
+        assert " Talk" not in words(window.body)
+        window.toggle_speak()
+        assert not window.c.settings.speak
+    finally:
+        window.c.set_pc_voice(True)
+        window.c.set_speak(True)
+
+
+@windows
+def test_the_window_makes_room_when_talking_starts(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    did: list[str] = []
+    monkeypatch.setattr(window.talk, "start", lambda: did.append("talk"))
+    monkeypatch.setattr(window, "hide", lambda: did.append("hide"))
+    monkeypatch.setattr(gui.JarvisWindow, "is_open", True)
+    monkeypatch.setattr(window, "island", object())
+    monkeypatch.setattr(window, "note", object())
+    window.toggle_talk()
+    assert did == ["talk", "hide"]
+
+
+def test_the_buttons_of_the_note(window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch) -> None:
+    asks = {"approval_id": "a1", "task_id": "t1", "step_hash": "h"}
+    status = {
+        "active_task": {"task_id": "t1", "origin_device": "this PC"},
+        "pending_approvals": [asks],
+    }
+    given: list[Any] = []
+    monkeypatch.setattr(window.c, "live_status", lambda: status)
+    monkeypatch.setattr(window.c, "answer_approval", lambda a, d: given.append((a, d)))
+    monkeypatch.setattr(window, "in_background", lambda work, done: done(work()))
+    window.answer_note("approve", "a0")  # that one is over
+    assert given == []
+    window.answer_note("approve_task", "a1")
+    assert given == [(asks, "approve_task")]
+    window.answer_note("ai", None)
+    assert window.page == "ai"

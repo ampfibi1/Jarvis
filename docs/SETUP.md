@@ -94,6 +94,8 @@ Nothing to set up: the QR code connects phone and PC, end-to-end encrypted (see 
 |---|---|
 | `JARVIS_RELAY_URL` | Your own relay ([how](../relay/README.md)), or `off` for the same Wi-Fi only |
 | `JARVIS_DIRECT` | `true`: phones on the same Wi-Fi connect directly. Windows asks once whether to allow it. Also a switch in the window's settings |
+| `JARVIS_PC_VOICE` | `false` removes the Talk button and Ctrl+Alt+J on the PC. Also a switch in the window's settings |
+| `JARVIS_SPEAK` | `false`: answers given at the PC are only shown, not read aloud. Also a switch in the window's settings |
 
 ## 3. Phone app (Android)
 
