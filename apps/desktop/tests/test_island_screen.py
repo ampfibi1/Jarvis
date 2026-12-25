@@ -31,6 +31,7 @@ def photograph(monkeypatch, name: str) -> None:
 
     win32.set_dpi_awareness()
     monkeypatch.setattr(island_window, "_EXCLUDE_FROM_CAPTURE", 0)  # else it is not in pictures
+    monkeypatch.setattr(island_window, "animations_on", lambda: True)  # off on Windows servers
     root = tk.Tk()
     try:
         root.overrideredirect(True)

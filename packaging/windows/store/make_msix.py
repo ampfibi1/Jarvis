@@ -79,7 +79,12 @@ def sdk(tool: str) -> str:
 
 
 def run(*command: str | Path, cwd: Path) -> None:
-    subprocess.run([str(c) for c in command], cwd=cwd, check=True, stdout=subprocess.DEVNULL)  # noqa: S603
+    done = subprocess.run(  # noqa: S603
+        [str(c) for c in command], cwd=cwd, capture_output=True, text=True, errors="replace"
+    )
+    if done.returncode:  # it lists every file before it says what is wrong
+        said = (done.stdout + done.stderr).splitlines()
+        raise SystemExit("\n".join([*said[-25:], f"{Path(command[0]).name} failed"]))
 
 
 def main() -> None:
