@@ -176,3 +176,11 @@ def test_half_an_emoji_still_gets_an_answer() -> None:
     out = io.BytesIO()
     McpServer(lambda: None).serve(io.BytesIO(asked), out)
     assert json.loads(out.getvalue())["error"]["code"] == -32601
+
+
+def test_a_message_nested_too_deep_does_not_end_the_server() -> None:
+    asked = b"[" * 60_000 + b'\n{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n'
+    out = io.BytesIO()
+    McpServer(lambda: None).serve(io.BytesIO(asked), out)
+    first, second = (json.loads(line) for line in out.getvalue().splitlines())
+    assert first["error"]["code"] == -32700 and second == {"jsonrpc": "2.0", "id": 1, "result": {}}

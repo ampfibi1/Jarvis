@@ -1316,7 +1316,7 @@ class JarvisWindow:
 
 def _already_running(settings: Settings) -> bool:
     try:
-        with open_here(f"http://127.0.0.1:{settings.port}/v1/healthz", 2) as resp:
+        with open_here(f"http://{settings.address}/v1/healthz", 2) as resp:
             return bool(resp.status == 200)
     except (OSError, http.client.HTTPException):  # nothing, or another program
         return False

@@ -81,9 +81,12 @@ def scope_of(adapter: DesktopAdapter, win: WindowInfo | None) -> Scope | None:
     return Scope("website", (*who, page[0]), page[1])
 
 
-def own_pages(relay: str | None, port: int, hostnames: tuple[str, ...] = ()) -> frozenset[str]:
+def own_pages(
+    relay: str | None, port: int, hostnames: tuple[str, ...] = (), address: str = ""
+) -> frozenset[str]:
     """Where JARVIS's own page is. There the AI could say OK to its own questions."""
-    local = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost")]
+    local = [f"http://{host}:{port}" for host in ("127.0.0.1", "localhost", "[::1]")]
+    local.append(f"http://{address}")
     found = [_site(a) for a in (*local, relay or "", *(f"https://{h}" for h in hostnames))]
     return frozenset(site[0] for site in found if site)
 

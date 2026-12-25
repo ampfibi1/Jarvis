@@ -23,9 +23,7 @@ def open_here(request: str | urllib.request.Request, timeout_s: float) -> Any:
 
 class AgentClient:
     def __init__(self, settings: Settings, token: str | None = None, timeout_s: float = 60) -> None:
-        host = settings.bind_host
-        host = f"[{host}]" if ":" in host else host
-        self.base = f"http://{host}:{settings.port}"
+        self.base = f"http://{settings.address}"
         self.token = token if token is not None else read_token_file(settings.data_dir)
         self.timeout_s = timeout_s
 

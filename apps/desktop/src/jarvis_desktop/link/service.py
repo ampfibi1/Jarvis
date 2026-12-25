@@ -114,11 +114,9 @@ class LinkService:
     # stands, and for that they need the key from the QR code.
     listen_on = "0.0.0.0"  # noqa: S104
 
-    def __init__(
-        self, identity: Identity, api_port: int, relay: str = "", direct_port: int = 0
-    ) -> None:
+    def __init__(self, identity: Identity, api: str, relay: str = "", direct_port: int = 0) -> None:
         self.identity = identity
-        self.api_port = api_port
+        self.api = api  # where the API of this JARVIS listens
         self.relay = relay
         self.direct_port = direct_port  # 0: do not listen in the home network
         self.relay_online = False
@@ -173,7 +171,7 @@ class LinkService:
             return
         self._connections += 1
         try:
-            await serve(pipe, self.identity.private, self.api_port, self._about)
+            await serve(pipe, self.identity.private, self.api, self._about)
         except Exception:
             log.exception("connection failed")
         finally:

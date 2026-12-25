@@ -226,7 +226,7 @@ class McpServer:
                     continue
                 try:
                     message = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     with lock:
                         sink.write(json.dumps(_error(None, -32700, "not JSON")).encode() + b"\n")
                         sink.flush()

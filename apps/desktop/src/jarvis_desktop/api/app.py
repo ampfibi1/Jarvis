@@ -151,6 +151,7 @@ class AgentState:
     executor: Executor
     db: Database | None = None
     provider_factory: Callable[[], AgentProvider | None] = field(default=lambda: None)
+    address: str = ""  # where the API listens, if not on 127.0.0.1
     public_hostnames: tuple[str, ...] = ()
     max_task_steps: int = 25
     send_screenshot: bool = True
@@ -241,6 +242,8 @@ class AgentState:
     # --- hosts / origins ------------------------------------------------------
     def allowed_hosts(self) -> set[str]:
         hosts = {f"{h}:{self.port}" for h in ("127.0.0.1", "localhost", "[::1]")}
+        if self.address:
+            hosts.add(self.address)
         for name in self.public_hostnames:
             hosts |= {name, f"{name}:443"}
         return hosts

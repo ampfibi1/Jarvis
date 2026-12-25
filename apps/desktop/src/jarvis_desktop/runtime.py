@@ -96,10 +96,14 @@ class PortTakenError(RuntimeError):
     """JARVIS runs already, or another program uses its port."""
 
 
+def address_family(host: str) -> socket.AddressFamily:
+    return socket.AF_INET6 if ":" in host else socket.AF_INET
+
+
 def claim_port(host: str, port: int) -> socket.socket:
     """Listen at once. Whoever starts second must notice it before it touches the token
     file and the tasks of the first."""
-    sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET)
+    sock = socket.socket(address_family(host))
     try:
         if sys.platform != "win32":  # Windows would let two programs share the port
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -165,6 +169,7 @@ class Runtime:
         self.state = AgentState(
             token=token,
             port=settings.port,
+            address=settings.address,
             executor=self.executor,
             db=self.db,
             provider_factory=lambda: self.provider,
@@ -173,7 +178,9 @@ class Runtime:
             send_screenshot=settings.planner_send_screenshot,
             click_approval=settings.ai_click_approval,
             ai_url_allowlist=settings.ai_url_allowlist,
-            own_pages=own_pages(settings.relay, settings.port, settings.public_hostnames),
+            own_pages=own_pages(
+                settings.relay, settings.port, settings.public_hostnames, settings.address
+            ),
             approval_timeout_s=settings.approval_timeout_s,
         )
         self._log_startup()
@@ -191,7 +198,7 @@ class Runtime:
         self.server = uvicorn.Server(config)
         self.link = LinkService(
             load_identity(settings.data_dir),
-            settings.port,
+            settings.address,
             relay=settings.relay,
             direct_port=direct_port(settings),
         )
@@ -256,7 +263,7 @@ class Runtime:
         self.settings = replace(self.settings, direct=on)
         old = self.link
         self.link = LinkService(
-            old.identity, old.api_port, relay=old.relay, direct_port=direct_port(self.settings)
+            old.identity, old.api, relay=old.relay, direct_port=direct_port(self.settings)
         )
         old.stop()
         self.link.start()

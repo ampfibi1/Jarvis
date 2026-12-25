@@ -14,7 +14,9 @@ import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
+from typing import Any
 
+from jarvis_desktop.config import ConfigError, read_text
 from jarvis_desktop.tools.schemas import APP_ID_PATTERN, PROCESS_NAME_PATTERN
 
 ALLOWED_ENV_VARS = ("SystemRoot", "ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA")
@@ -141,11 +143,23 @@ def load_apps(path: Path | None) -> dict[str, AppEntry]:
     """Load the allowlist. A user file *replaces* the defaults entirely."""
     if path is None or not path.exists():
         return dict(DEFAULT_APPS)
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    try:
+        return _read_apps(tomllib.loads(read_text(path)).get("apps", {}))
+    except ConfigError:
+        raise
+    except ValueError as e:
+        raise ConfigError(f"{path.name}: {e}") from None
+
+
+def _read_apps(listed: Any) -> dict[str, AppEntry]:
+    if not isinstance(listed, dict):
+        raise ValueError("'apps' must hold sections like [apps.notepad]")
     apps: dict[str, AppEntry] = {}
-    for app_id, spec in data.get("apps", {}).items():
+    for app_id, spec in listed.items():
         if not re.fullmatch(APP_ID_PATTERN, app_id):
             raise ValueError(f"invalid app id in allowlist: {app_id!r}")
+        if not isinstance(spec, dict):
+            raise ValueError(f"app {app_id!r} must be a section like [apps.{app_id}]")
         candidates = spec.get("paths")
         proc = spec.get("process")
         if (

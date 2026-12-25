@@ -24,7 +24,7 @@ from jarvis_desktop.link.service import LinkService
 
 
 def _link(relay: str = "") -> LinkService:
-    return LinkService(Identity(b"\x01" * 32, "s" * 43), 1, relay=relay, direct_port=2)
+    return LinkService(Identity(b"\x01" * 32, "s" * 43), "127.0.0.1:1", relay=relay, direct_port=2)
 
 
 def test_pairing_link(monkeypatch) -> None:

@@ -3,9 +3,11 @@
 # ruff: noqa: F811 - the imported fixture is used as an argument
 from __future__ import annotations
 
+import asyncio
 import json
 import socket
 import threading
+import time
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -16,7 +18,15 @@ from test_controller import agent  # noqa: F401  (fixture)
 from jarvis_desktop import gui, main
 from jarvis_desktop.client import AgentClient
 from jarvis_desktop.config import Settings
-from jarvis_desktop.runtime import PortTakenError, Runtime
+from jarvis_desktop.link import channel
+from jarvis_desktop.runtime import PortTakenError, Runtime, address_family
+from jarvis_desktop.security import scope
+
+
+@pytest.fixture(autouse=True)
+def quiet(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The log would keep the output of one test, which is closed after it."""
+    monkeypatch.setattr(main, "configure_logging", lambda _level: None)
 
 
 def run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
@@ -169,3 +179,43 @@ def test_opening_the_window_twice_in_a_row(
         assert gui.main([]) == code
     assert (calls.count("show"), calls.count("problem")) == (shown, problems)
     assert not (tmp_path / "session.token").exists()
+
+
+@pytest.mark.parametrize("host", ["127.0.0.2", "::1"])
+def test_every_address_of_this_pc_works(monkeypatch, capsys, tmp_path, host: str) -> None:
+    """JARVIS_BIND_HOST allows these; the parts of JARVIS must use it too."""
+    try:
+        with socket.create_server((host, 0), family=address_family(host)) as s:
+            port = s.getsockname()[1]
+    except OSError:
+        pytest.skip("this PC does not have the address")
+    monkeypatch.setenv("JARVIS_BIND_HOST", host)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_PORT", str(port))
+    monkeypatch.setenv("JARVIS_DIRECT", "false")
+    monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", dict)
+    settings = Settings.from_env()
+    runtime = Runtime(settings, use_fake=True)
+    thread = threading.Thread(target=runtime.run, daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 10
+        while not gui._already_running(settings):
+            assert time.monotonic() < deadline, "the window does not find JARVIS"
+            time.sleep(0.05)
+        assert run(capsys, "status")[0] == 0
+        # What a phone asks comes through the link.
+        answer = asyncio.run(channel._http(runtime.link.api, "GET", "/v1/healthz", {}, b""))
+        assert channel.unpack(answer)[0]["status"] == 200
+        page = f"http://{settings.address}"
+        assert scope._site(page)[0] in runtime.state.tasks.own_pages
+    finally:
+        runtime.request_exit()
+        thread.join(timeout=10)
+
+
+def test_an_id_from_the_command_line_is_only_an_id(agent, capsys) -> None:
+    for wrong in ("a b", "ü", "x/../y", "a?b", "a\nb"):
+        code, out, err = run(capsys, "devices", "revoke", wrong)
+        assert code == 1 and not err, wrong
+        assert "not JARVIS" not in out

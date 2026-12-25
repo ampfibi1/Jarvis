@@ -246,7 +246,7 @@ def test_waits_for_a_port_that_another_program_has(monkeypatch: pytest.MonkeyPat
         other.bind(("127.0.0.1", 0))
         other.listen()
         link = service.LinkService(
-            Identity(b"\x01" * 32, "s" * 43), 1, direct_port=other.getsockname()[1]
+            Identity(b"\x01" * 32, "s" * 43), "127.0.0.1:1", direct_port=other.getsockname()[1]
         )
         link.start()
         time.sleep(0.4)

@@ -489,6 +489,6 @@ def test_a_started_jarvis_knows_its_own_pages(tmp_path, monkeypatch) -> None:
     try:
         port = runtime.settings.port
         assert runtime.state.tasks.own_pages == own_pages("https://relay.example", port)
-        assert len(runtime.state.tasks.own_pages) == 3
+        assert len(runtime.state.tasks.own_pages) == 4
     finally:
         runtime.close()

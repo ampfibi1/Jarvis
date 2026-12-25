@@ -9,6 +9,7 @@ import ipaddress
 import os
 import re
 import sys
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -59,12 +60,22 @@ FILE_KEYS = frozenset(
 )
 
 
+def read_text(path: Path) -> str:
+    """A file the user may have written, with or without Notepad's mark at the start."""
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise ConfigError(f"{path} must be saved as UTF-8") from None
+    except OSError as e:
+        raise ConfigError(f"cannot read {path}: {e.strerror}") from None
+
+
 def read_settings_file(path: Path) -> dict[str, str]:
     """Parse KEY=VALUE lines (``#`` comments). Unknown keys are an error."""
     if not path.is_file():
         return {}
     values: dict[str, str] = {}
-    for n, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
+    for n, raw in enumerate(read_text(path).splitlines(), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
             continue
@@ -84,10 +95,19 @@ def write_setting(data_dir: Path, key: str, value: str) -> Path:
         raise ConfigError("setting values must be one line")
     path = data_dir / SETTINGS_FILE_NAME
     data_dir.mkdir(parents=True, exist_ok=True)
-    lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
+    lines = read_text(path).splitlines() if path.is_file() else []
     out = [ln for ln in lines if ln.partition("=")[0].strip() != key]
     out.append(f"{key}={value}")
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    text = "\n".join(out) + "\n"
+    new = path.with_name(path.name + ".new")  # a full disk must not cost the old ones
+    for _ in range(10):
+        try:
+            new.write_text(text, encoding="utf-8")
+            os.replace(new, path)
+            return path
+        except PermissionError:  # a virus scanner has one of them open for a moment
+            time.sleep(0.05)
+    path.write_text(text, encoding="utf-8")
     return path
 
 
@@ -304,6 +324,12 @@ class Settings:
     island: bool = True  # the water ball at the top of the screen
     pc_voice: bool = True  # talking with the microphone of the PC: the button and the keys
     speak: bool = True  # say the answers to that aloud
+
+    @property
+    def address(self) -> str:
+        """Where the API listens, as it is written in a URL."""
+        host = f"[{self.bind_host}]" if ":" in self.bind_host else self.bind_host
+        return f"{host}:{self.port}"
 
     @property
     def db_path(self) -> Path:

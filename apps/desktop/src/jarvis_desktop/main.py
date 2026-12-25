@@ -10,6 +10,7 @@ import logging
 import sys
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 from jarvis_desktop.config import ConfigError, Settings
 from jarvis_desktop.logging_setup import configure_logging
@@ -192,7 +193,9 @@ def _ask_agent(client: Any, settings: Settings, ns: argparse.Namespace) -> int:
             if not ns.device_id:
                 print("usage: jarvis-desktop devices revoke <device_id>", file=sys.stderr)
                 return 2
-            return _print(*client.request("POST", f"/v1/devices/{ns.device_id}/revoke"))
+            return _print(
+                *client.request("POST", f"/v1/devices/{quote(ns.device_id, safe='')}/revoke")
+            )
         return _print(*client.request("GET", "/v1/devices"))
     if ns.cmd == "tasks":
         return _print(*client.request("GET", "/v1/tasks"))
@@ -247,7 +250,7 @@ def _show_pairing(settings: Settings, code: str) -> int:
 
     link = LinkService(
         load_identity(settings.data_dir),
-        settings.port,
+        settings.address,
         relay=settings.relay,
         direct_port=direct_port(settings),
     )
