@@ -29,6 +29,7 @@ log = logging.getLogger(__name__)
 MAX_PHONES = 16  # connections at the same time, not paired phones
 MAX_WAITING = 256  # messages of one phone; a recording of 4 MB is 64
 LISTEN_AGAIN_S = 3.0  # when the port is taken
+SEND_S = 60.0  # for one message, at most 64 KB
 RETRY_S = (1, 2, 5, 10, 30, 60)
 STEADY_S = 30  # a connection that lasted this long was a good one
 DIRECT_PATH = "/link"
@@ -60,6 +61,19 @@ def _is_home_address(address: str) -> bool:
     return ip.is_private and not ip.is_loopback and not ip.is_link_local
 
 
+async def _give(ws: ServerConnection | ClientConnection, data: bytes) -> None:
+    """Send, but not for ever: an app that the phone froze keeps its connection and takes
+    nothing, and the pings that should notice it wait behind the same message."""
+    try:
+        async with asyncio.timeout(SEND_S):
+            await ws.send(data)
+    except ConnectionClosed:
+        raise Closed("connection closed") from None
+    except TimeoutError:
+        ws.transport.abort()
+        raise Closed("nobody takes the messages") from None
+
+
 class _SocketPipe:
     """A phone that is connected directly."""
 
@@ -67,10 +81,7 @@ class _SocketPipe:
         self._ws = ws
 
     async def send(self, data: bytes) -> None:
-        try:
-            await self._ws.send(data)
-        except ConnectionClosed:
-            raise Closed("connection closed") from None
+        await _give(self._ws, data)
 
     async def recv(self) -> bytes:
         try:
@@ -98,10 +109,7 @@ class _RelayPipe:
         return True
 
     async def send(self, data: bytes) -> None:
-        try:
-            await self._ws.send(frame(DATA, self._phone, data))
-        except ConnectionClosed:
-            raise Closed("the relay closed the connection") from None
+        await _give(self._ws, frame(DATA, self._phone, data))
 
     async def recv(self) -> bytes:
         data = await self._waiting.get()

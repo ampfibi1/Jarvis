@@ -562,6 +562,27 @@ def test_a_key_being_checked_leaves_the_next_one_alone(
     checks[1](None)
 
 
+def test_one_error_does_not_end_what_repeats(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else the keys for talking are dead, or the window stands still, until a restart."""
+
+    def broken(*_a: Any, **_k: Any) -> None:
+        raise tk.TclError("no more pictures")
+
+    later: list[int] = []
+    monkeypatch.setattr(window.root, "after", lambda ms, *_a: later.append(ms))
+    for name in ("update_note", "show", "_answer_ai_request", "render"):
+        monkeypatch.setattr(window, name, broken)
+    monkeypatch.setattr(window, "in_background", lambda work, done: done(work()))
+    window.follow_talk()
+    window.watch_show_requests(lambda: True)
+    window.watch_ai_requests()
+    assert later == [100, 400, 400]
+    window.poll_once(lambda: later.append(2000))
+    assert later[-1] == 2000
+
+
 def _all(parent: tk.Misc) -> Iterator[tk.Misc]:
     for w in parent.winfo_children():
         yield w

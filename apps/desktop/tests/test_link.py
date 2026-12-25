@@ -626,6 +626,34 @@ def test_a_phone_that_takes_nothing_for_a_minute_is_let_go(
     assert cut == [True]
 
 
+@pytest.mark.parametrize("kind", ["phone", "relay"])
+def test_the_pc_lets_go_of_a_connection_that_takes_nothing(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    """An app that Android froze: the connection stands, but nobody reads."""
+    monkeypatch.setattr(service, "SEND_S", 0.5, raising=False)
+
+    async def go() -> None:
+        ended = asyncio.Event()
+
+        async def pc(ws: Any) -> None:
+            pipe: Any = service._SocketPipe(ws) if kind == "phone" else service._RelayPipe(ws, 1)
+            with pytest.raises(service.Closed):
+                for _ in range(500):
+                    await pipe.send(bytes(60_000))
+            ended.set()
+
+        async with ws_serve(pc, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            frozen = await ws_connect(f"ws://127.0.0.1:{port}", max_queue=1, compression=None)
+            try:
+                await asyncio.wait_for(ended.wait(), 8)
+            finally:
+                frozen.transport.abort()
+
+    asyncio.run(go())
+
+
 def test_the_last_words_arrive_before_the_goodbye(tmp_path: Path) -> None:
     me = load_identity(tmp_path)
 

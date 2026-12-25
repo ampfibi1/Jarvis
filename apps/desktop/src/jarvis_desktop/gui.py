@@ -313,6 +313,7 @@ class JarvisWindow:
         self.island: Any = None
         self.door: Any = None  # the water between the ball and this window
         self._hidden = False  # only the water ball is on the screen
+        self._last_error = ""
 
         root.title("JARVIS")
         root.configure(bg=CHROME)
@@ -526,11 +527,21 @@ class JarvisWindow:
             else:
                 log.warning("another program uses the keys for talking")
 
+    def safely(self, work: Callable[[], object]) -> None:
+        """For what repeats: one error must not end it, or the window stands still and the
+        keys are dead until JARVIS starts again."""
+        try:
+            work()
+        except Exception as e:
+            if repr(e) != self._last_error:  # not ten times a second
+                self._last_error = repr(e)
+                log.exception("the window had a problem")
+
     def follow_talk(self) -> None:
         if self.talk_wanted.is_set():
             self.talk_wanted.clear()
-            self.toggle_talk()
-        self.update_note()
+            self.safely(self.toggle_talk)
+        self.safely(self.update_note)
         self.root.after(100, self.follow_talk)
 
     def update_note(self) -> None:
@@ -601,11 +612,11 @@ class JarvisWindow:
     def watch_show_requests(self, asked: Callable[[], bool]) -> None:
         """Starting JARVIS a second time opens this window."""
         if asked():
-            self.show()
+            self.safely(self.show)
         self.root.after(400, lambda: self.watch_show_requests(asked))
 
     def watch_ai_requests(self) -> None:
-        self._answer_ai_request()
+        self.safely(self._answer_ai_request)
         self.root.after(400, self.watch_ai_requests)
 
     def _answer_ai_request(self) -> None:
@@ -1291,7 +1302,7 @@ class JarvisWindow:
         def work() -> tuple[Any, Any, Any]:
             return self.c.status(), self.c.devices(), self.c.tasks()
 
-        def done(result: Any) -> None:
+        def show(result: Any) -> None:
             if self.server_failed() and not self._failure_shown:
                 self._failure_shown = True
                 kit.ask(
@@ -1309,6 +1320,9 @@ class JarvisWindow:
                 self.status_loaded = True
                 self.on_devices(devices)
             self.render()
+
+        def done(result: Any) -> None:
+            self.safely(lambda: show(result))
             if then is not None:
                 then()
 
