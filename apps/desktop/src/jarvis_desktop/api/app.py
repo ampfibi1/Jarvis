@@ -333,12 +333,9 @@ def _err_event(
     message: str,
     request_id: Any = None,
     task_id: Any = None,
-    *,
-    record: bool = True,
 ) -> dict[str, Any]:
-    return state.event(
-        "error", {"code": code.value, "message": message}, request_id, task_id, record=record
-    )
+    """Only for who asked: never kept for phones that connect again."""
+    return state.event("error", {"code": code.value, "message": message}, request_id, task_id)
 
 
 def _error(
@@ -348,10 +345,9 @@ def _error(
     request_id: Any = None,
     task_id: Any = None,
     *,
-    record: bool = True,
     status: int | None = None,
 ) -> JSONResponse:
-    body = _err_event(state, code, message, request_id, task_id, record=record)
+    body = _err_event(state, code, message, request_id, task_id)
     return JSONResponse(body, status_code=status or HTTP_STATUS[code])
 
 
@@ -656,7 +652,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         bad = state.check_transport(request.headers)
         if bad is not None:
             code, message, status = bad
-            return _error(state, code, message, record=False, status=status)
+            return _error(state, code, message, status=status)
         path = request.url.path
         if web.handles(request.method, path):
             return web.respond(path, request.headers["host"].lower())
@@ -667,12 +663,8 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
             await asyncio.sleep(state.auth_failure_delay_s)  # slows guessing
             state.executor.audit.write("auth_failed", path=path[:64])
             if not state.auth_failures.try_take():
-                return _error(
-                    state, ErrorCode.RATE_LIMITED, "too many failed authentications", record=False
-                )
-            return _error(
-                state, ErrorCode.UNAUTHORIZED, "missing or invalid bearer token", record=False
-            )
+                return _error(state, ErrorCode.RATE_LIMITED, "too many failed authentications")
+            return _error(state, ErrorCode.UNAUTHORIZED, "missing or invalid bearer token")
         if path.startswith(LOCAL_ONLY_PATHS) and principal.kind != "local":
             return _error(state, ErrorCode.FORBIDDEN, "only available on the PC itself")
         request.state.principal = principal
@@ -763,7 +755,6 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
                 state,
                 ErrorCode.INVALID_ENVELOPE,
                 "Content-Type must be application/json",
-                record=False,
             )
         body = await read_body(request, 4096)
         try:
@@ -772,7 +763,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         except (ValidationError, PairingError):
             await asyncio.sleep(state.auth_failure_delay_s)
             state.executor.audit.write("pairing_failed")
-            return _error(state, ErrorCode.PAIRING_FAILED, "pairing failed", record=False)
+            return _error(state, ErrorCode.PAIRING_FAILED, "pairing failed")
         state.executor.audit.write("device_paired", device_id=device_id, name=name)
         return JSONResponse(
             {"device_id": device_id, "device_secret": secret, "agent_name": "JARVIS desktop"},

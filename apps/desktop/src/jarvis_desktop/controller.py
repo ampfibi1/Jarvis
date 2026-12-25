@@ -215,8 +215,11 @@ class Controller:
             model = validate_local_model(choice[1]) if choice else ""
         except ConfigError as e:
             return str(e)
-        write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_URL", url)
-        write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_MODEL", model)
+        try:
+            write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_URL", url)
+            write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_MODEL", model)
+        except OSError:
+            return "The setting could not be saved. Is the disk full?"
         self.settings = replace(self.settings, local_ai=(url, model) if choice else None)
         if self.runtime is not None:
             self.runtime.settings = replace(self.runtime.settings, local_ai=self.settings.local_ai)

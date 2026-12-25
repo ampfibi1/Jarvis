@@ -1,6 +1,7 @@
 import * as http from '../src/services/http';
 import type { DeviceCredential } from '../src/services/credentials';
-import { endSession, refreshTasks, startSession } from '../src/services/session';
+import { AgentRequestError } from '../src/services/agentClient';
+import { endSession, refreshTasks, send, serverNow, startSession } from '../src/services/session';
 import { store } from '../src/state/store';
 import type { Task } from '../src/protocol/types';
 import { task } from './helpers/fixtures';
@@ -20,8 +21,10 @@ jest.mock('../src/services/agentClient', () => ({
     onEvent = () => () => undefined;
     start = () => undefined;
     stop = () => undefined;
+    request = (type: string) => mockRequest(type);
   },
 }));
+const mockRequest = jest.fn();
 let mockState: (s: string) => void = () => undefined;
 
 const pc = (name: string): DeviceCredential => ({
@@ -48,5 +51,26 @@ it('does not show the tasks of the PC before, when its answer comes late', async
   answers[3]!([task({ instruction: 'on the new one' })]);
   await new Promise((done) => setTimeout(done, 0));
   expect(store.getState().taskOrder).toHaveLength(1);
+  endSession();
+});
+
+it('follows the clock of the PC when it was corrected while connected', async () => {
+  (http.listTasks as jest.Mock).mockResolvedValue([]);
+  startSession(pc('pc'));
+  const there = Date.now() - 6 * 3600_000;
+  const refused = { type: 'error', ts: new Date(there).toISOString(), payload: { code: 'CLOCK_SKEW', message: '' } };
+  const sentAt: number[] = [];
+  mockRequest.mockImplementation(() => {
+    sentAt.push(serverNow());
+    if (sentAt.length > 1) return Promise.resolve({ type: 'status' });
+    return Promise.reject(new AgentRequestError('CLOCK_SKEW', '', refused as never));
+  });
+  // It was refused, so nothing was done, and sending it again is safe.
+  await expect(send('control.take', {})).resolves.toEqual({ type: 'status' });
+  expect(Math.abs(sentAt[1]! - there)).toBeLessThan(2000);
+
+  mockRequest.mockReset().mockRejectedValue(new AgentRequestError('EXPIRED', '', refused as never));
+  await expect(send('control.take', {})).rejects.toThrow();
+  expect(mockRequest).toHaveBeenCalledTimes(2); // not for ever
   endSession();
 });

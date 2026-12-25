@@ -485,3 +485,28 @@ def test_another_thread_never_waits_for_the_window(window: gui.JarvisWindow) -> 
     kit.tidy_up()
     assert not root.tk.getboolean(root.tk.call("info", "exists", name))
     assert picture not in root.image_names()
+
+
+def test_a_switch_that_cannot_be_saved_goes_back(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_a: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    said: list[str] = []
+    monkeypatch.setattr("jarvis_desktop.controller.write_setting", full)
+    monkeypatch.setattr(kit, "ask", lambda _root, _title, text, *_a: said.append(text))
+    paired(window)
+    window.go("settings")
+    before = window.ask_each.get()
+    switch = next(w for w in _all(window.body) if str(w).endswith("checkbutton"))
+    switch.invoke()  # type: ignore[attr-defined]
+    window.root.update()
+    assert window.ask_each.get() == before
+    assert len(said) == 1
+
+
+def _all(parent: tk.Misc) -> Iterator[tk.Misc]:
+    for w in parent.winfo_children():
+        yield w
+        yield from _all(w)

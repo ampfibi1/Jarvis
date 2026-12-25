@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS devices (
@@ -56,9 +59,17 @@ class Database:
         with self._lock:
             return list(self._conn.execute(sql, params).fetchall())
 
+    def try_execute(self, sql: str, params: tuple[Any, ...] = ()) -> None:
+        """For what is only good to have. With a full disk, or while another program has the
+        file open, JARVIS goes on without it: above all STOP must work."""
+        try:
+            self.execute(sql, params)
+        except sqlite3.Error as e:
+            log.warning("not saved", extra={"fields": {"error": str(e)}})
+
     # --- tasks ---------------------------------------------------------------
     def save_task(self, task: dict[str, Any]) -> None:
-        self.execute(
+        self.try_execute(
             "INSERT INTO tasks(task_id, created_at, updated_at, state, body) VALUES (?,?,?,?,?) "
             "ON CONFLICT(task_id) DO UPDATE SET updated_at=excluded.updated_at, "
             "state=excluded.state, body=excluded.body",

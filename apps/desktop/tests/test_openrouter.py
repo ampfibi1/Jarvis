@@ -348,3 +348,20 @@ def test_keys_are_kept_apart(monkeypatch: pytest.MonkeyPatch) -> None:
     assert secrets.get_api_keys() == {"gemini": "g-key", "openrouter": "o-key"}
     secrets.delete_api_key("gemini")
     assert secrets.get_api_keys() == {"openrouter": "o-key"}
+
+
+def test_a_key_that_is_set_in_windows_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    import keyring
+    from keyring.errors import PasswordDeleteError
+
+    from jarvis_desktop.config import Settings
+    from jarvis_desktop.controller import Controller
+
+    def nothing_there(_service: str, _name: str) -> None:
+        raise PasswordDeleteError("not found")
+
+    monkeypatch.setattr(keyring, "get_password", lambda _s, _n: None)
+    monkeypatch.setattr(keyring, "delete_password", nothing_there)
+    monkeypatch.setenv("GEMINI_API_KEY", "g" * 30)
+    problem = Controller(Settings()).remove_api_key("gemini")
+    assert problem is not None and "GEMINI_API_KEY" in problem

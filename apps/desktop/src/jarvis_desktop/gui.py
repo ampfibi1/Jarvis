@@ -1071,12 +1071,21 @@ class JarvisWindow:
         self, rows: Rows, title: str, text: str, on: bool, command: Callable[[], object]
     ) -> tk.BooleanVar:
         value = tk.BooleanVar(value=on)
+
+        def switched() -> None:
+            try:
+                command()
+            except OSError:
+                log.exception("a setting could not be saved")
+                value.set(not value.get())
+                self._explain("The setting could not be saved. Is the disk full?")
+
         ttk.Checkbutton(
             rows.row(title, text),
             text=title,
             style="Switch.TCheckbutton",
             variable=value,
-            command=command,
+            command=switched,
             cursor="hand2",
         ).pack()
         return value

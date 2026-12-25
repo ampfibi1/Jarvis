@@ -759,3 +759,10 @@ def test_an_instant_command_asks_again_when_the_screen_changed(ai, ai_state, ada
     allow(ai)
     wait_until(ai, task_state("completed"))
     assert [c[0] for c in adapter.calls].count("launch_app") == 1
+
+
+def test_tasks_run_when_their_history_cannot_be_saved(ai, ai_state) -> None:
+    ai_state.db.execute("PRAGMA query_only=ON")
+    for _ in range(2):  # and the first does not block the second
+        submit(ai, "open notepad")
+        wait_until(ai, task_state("completed"))

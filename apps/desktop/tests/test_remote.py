@@ -622,3 +622,18 @@ def test_ws_answers_a_frame_that_is_not_text(local) -> None:
         assert recv_until(ws, "error")["payload"]["code"] == "INVALID_ENVELOPE"
         ws.send_json(envelope("status.get"))
         recv_until(ws, "status")
+
+
+def test_stop_works_when_nothing_can_be_saved(phone, rstate: AgentState) -> None:
+    """The disk is full, or another program has the database open."""
+    c, _device = phone
+    rstate.db.execute("PRAGMA query_only=ON")  # type: ignore[union-attr]
+    assert c.post("/v1/stop").status_code == 200
+    assert rstate.executor.kill.tripped
+
+
+def test_a_refused_command_is_told_only_to_who_sent_it(phone, rstate: AgentState) -> None:
+    """Not to every phone that connects again later."""
+    c, _device = phone
+    assert c.post("/v1/commands", json=envelope("task.cancel", {"task_id": "x"})).status_code != 200
+    assert [e for e in rstate.events if e["type"] == "error"] == []

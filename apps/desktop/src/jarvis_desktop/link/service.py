@@ -22,6 +22,7 @@ from jarvis_desktop.link.channel import Closed, serve
 from jarvis_desktop.link.frames import CLOSE, DATA, HEAD, OPEN, frame, parse
 from jarvis_desktop.link.identity import Identity
 from jarvis_desktop.link.noise import MAX_MESSAGE
+from jarvis_desktop.proxy import proxy_for
 
 log = logging.getLogger(__name__)
 
@@ -195,6 +196,7 @@ class LinkService:
                     # Twice the head: relays before 0.10.1 pass messages that are a little
                     # too long, and that must not end the connection of every phone.
                     max_size=MAX_MESSAGE + 2 * HEAD,
+                    proxy=proxy_for(self.relay),
                     compression=None,  # sealed bytes do not get smaller
                     ping_interval=25,
                     ping_timeout=20,
@@ -206,6 +208,8 @@ class LinkService:
                     await self._at_relay(ws)
             except (OSError, TimeoutError, WebSocketException) as e:
                 log.info("no relay", extra={"fields": {"reason": type(e).__name__}})
+            except Exception:  # nothing may end this for good: no phone could connect
+                log.exception("the connection to the relay failed")
             finally:
                 self.relay_online = False
             # One that hangs up at once is not asked every second for ever.

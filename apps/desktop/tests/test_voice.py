@@ -555,3 +555,18 @@ def test_starting_twice_is_one_conversation(agent: Agent) -> None:
     t.start()
     ended(t)
     assert voice.microphone.used == 1
+
+
+def test_ending_it_at_the_very_start_does_not_leave_it_listening(agent: Agent) -> None:
+    t, _ = talk(agent)
+    status = agent.status
+
+    def ended_meanwhile() -> dict[str, Any] | None:
+        t.end()
+        return status()
+
+    agent.status = ended_meanwhile  # type: ignore[method-assign]
+    t.start()
+    ended(t)
+    told = agent.did("voice")
+    assert not told or told[-1] == ("voice", "off")

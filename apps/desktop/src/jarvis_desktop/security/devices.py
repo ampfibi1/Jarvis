@@ -126,7 +126,7 @@ class DeviceRegistry:
         ok = hmac.compare_digest(stored, _hash(secret))
         if not rows or not ok or rows[0]["revoked_at"] is not None:
             return None
-        self._db.execute(
+        self._db.try_execute(
             "UPDATE devices SET last_seen=? WHERE device_id=?", (_now_iso(), device_id)
         )
         return Principal("device", device_id, rows[0]["name"])

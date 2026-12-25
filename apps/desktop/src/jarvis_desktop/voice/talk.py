@@ -119,7 +119,7 @@ class Talk:
             ended.set()
             self.view = replace(self.view, phase="off")
             self.loudness = 0.0
-        self._tell("off")
+            self._tell("off")
 
     def toggle(self) -> None:
         if self.on:
@@ -138,11 +138,11 @@ class Talk:
         with self._lock:
             if ended.is_set():
                 raise _Ended
-            before, self.view = self.view.phase, replace(self.view, **change)
-        if self.view.phase != before:
+            self.view = replace(self.view, **change)
             self._tell(self.view.phase)
 
     def _tell(self, phase: Phase) -> None:
+        """With the lock held: what is told last must be what is so."""
         said = {"listening": "listening", "hearing": "listening", "thinking": "thinking"}
         voice = said.get(phase, "off")
         if voice == self._told:
@@ -156,7 +156,7 @@ class Talk:
     def _run(self, ended: threading.Event) -> None:
         try:
             self._check()
-            self._tell("listening")
+            self._show(ended)
             threading.Thread(
                 target=self._watch, args=(ended,), name="jarvis-talk-stop", daemon=True
             ).start()

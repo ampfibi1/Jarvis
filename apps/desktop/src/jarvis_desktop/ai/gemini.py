@@ -15,6 +15,7 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from jarvis_desktop import proxy
 from jarvis_desktop.ai.models import (
     DECISION_RESPONSE_SCHEMA,
     TRANSCRIPT_RESPONSE_SCHEMA,
@@ -63,7 +64,13 @@ class GeminiProvider:
         from google import genai
 
         # The key is held only by the SDK client in memory; never logged.
-        self._client = genai.Client(api_key=api_key)
+        without: Any = {"trust_env": False}
+        self._client = genai.Client(
+            api_key=api_key,
+            http_options=None
+            if proxy.usable()
+            else genai.types.HttpOptions(client_args=without, async_client_args=without),
+        )
         self.text_model = text_model
         self.transcribe_model = transcribe_model
         self.fallback_models = fallback_models

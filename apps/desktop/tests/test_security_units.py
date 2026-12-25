@@ -145,3 +145,15 @@ def test_json_formatter_scrubs_extra_fields() -> None:
     rec = logging.LogRecord("x", logging.INFO, "f", 1, "hello", None, None)
     rec.fields = {"leak": "tok-zzz-123"}
     assert "tok-zzz-123" not in JsonFormatter().format(rec)
+
+
+def test_a_clock_that_is_set_back_does_not_lock_everybody_out() -> None:
+    """The PC started with a wrong time, as after Linux on the same PC, and Windows
+    corrected it a minute later."""
+    seconds = [100.0]
+    g = ReplayGuard(T0, monotonic=lambda: seconds[0])
+    seconds[0] += 10
+    now = T0 - timedelta(hours=6)
+    _check(g, "r1", now, 30, now)
+    with pytest.raises(FreshnessError):  # still nothing from before the start
+        _check(g, "r2", now - timedelta(seconds=50), 60, now)

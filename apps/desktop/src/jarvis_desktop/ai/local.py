@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 
+from jarvis_desktop import proxy
 from jarvis_desktop.ai.models import DECISION_RESPONSE_SCHEMA, AgentDecision, Transcript
 from jarvis_desktop.ai.openrouter import NO_PICTURE, parse_decision, picture_part
 from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION
@@ -84,7 +85,7 @@ class LocalProvider:
             async with httpx.AsyncClient(
                 transport=self._transport,
                 timeout=timeout_s,
-                trust_env=self.url.startswith("https://"),
+                trust_env=self.url.startswith("https://") and proxy.usable(),
             ) as client:
                 r = await client.request(method, self.url + path, json=body)
         except httpx.TimeoutException:

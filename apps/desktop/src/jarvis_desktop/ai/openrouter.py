@@ -23,6 +23,7 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
+from jarvis_desktop import proxy
 from jarvis_desktop.ai.models import (
     DECISION_RESPONSE_SCHEMA,
     TRANSCRIPT_RESPONSE_SCHEMA,
@@ -218,7 +219,9 @@ class OpenRouterProvider:
         self, method: str, path: str, timeout_s: float, body: dict[str, Any] | None = None
     ) -> tuple[int, Any]:
         try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=timeout_s) as client:
+            async with httpx.AsyncClient(
+                transport=self._transport, timeout=timeout_s, trust_env=proxy.usable()
+            ) as client:
                 r = await asyncio.wait_for(
                     client.request(
                         method,

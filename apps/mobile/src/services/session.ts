@@ -185,12 +185,21 @@ function requireClient(): AgentClient {
   return client;
 }
 
-export function send<T extends CommandType>(
+export async function send<T extends CommandType>(
   type: T,
   payload: CommandPayloads[T],
   taskId: string | null = null,
 ): Promise<AgentEvent> {
-  return requireClient().request(type, payload, taskId);
+  const c = requireClient();
+  try {
+    return await c.request(type, payload, taskId);
+  } catch (e) {
+    const clock = e instanceof AgentRequestError && (e.code === 'CLOCK_SKEW' || e.code === 'EXPIRED');
+    if (!clock || !e.event || client !== c) throw e;
+    // One of the clocks was corrected since we connected. The PC did nothing, so once more.
+    clockOffsetMs = skewOffset(Date.parse(e.event.ts), Date.now());
+    return c.request(type, payload, taskId);
+  }
 }
 
 export function submitTask(instruction: string, source: TaskSource, language: Language | null) {

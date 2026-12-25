@@ -67,4 +67,6 @@ def store_api_key(value: str, service: str = GEMINI) -> None:
 def delete_api_key(service: str = GEMINI) -> None:
     import keyring
 
-    keyring.delete_password(SERVICE, AI_SERVICES[service][2])
+    name = AI_SERVICES[service][2]
+    if keyring.get_password(SERVICE, name) is not None:  # else it comes from the environment
+        keyring.delete_password(SERVICE, name)
