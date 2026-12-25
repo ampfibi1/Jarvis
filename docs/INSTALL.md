@@ -41,7 +41,7 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
 - **Colours:** blue is ready or working, an amber edge needs you, green is done or controlled from your phone, red is stopped.
 - **Click the water** to open the JARVIS window: the ball drops, streams out to all sides and becomes the window. Close the window and it turns back into the ball. Its menu has **Home** (what JARVIS does and the last tasks), **Devices** (add or remove a phone), **Talking and AI** and **Settings**; **STOP** is on every page. Starting JARVIS again from the Start menu does the same.
 - It always stays at the top center of the display. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
-- It keeps still when Windows' animation effects are off. On PCs without OpenGL (some remote and virtual ones) the water is drawn in a simpler way.
+- It keeps still when Windows' animation effects are off. On PCs whose graphics driver cannot draw the water, it shows a recording of it.
 - To turn it off, use the **Water ball** switch in **Settings**. Then closing the window asks whether to keep running in the background.
 - **Quit** in **Settings** ends it. It starts by itself when you sign in to Windows.
 
@@ -64,6 +64,7 @@ On a computer you can click, right-click, double-click and use the wheel directl
 Windows and Android warn about programs whose maker has not paid for a certificate or is not in their store. JARVIS is free and open source and does not have one yet, so:
 
 - **Windows, "Windows protected your PC":** appears for the file from the browser. Click **More info → Run anyway**. It does not appear with the one-line install, which checks the file itself. *Smart App Control*, on some new PCs, may still refuse any program without a certificate.
+- **Android, "App not installed" or "package appears to be invalid":** remove the JARVIS that is already on the phone (also under other users or in the Secure Folder), download the file again and open it. The browser version above always works in the meantime.
 - **Android, "install unknown apps":** Android asks this for every app from outside the Play Store. The browser version needs no installation at all.
 
 You do not have to take our word for it. Every file is built in public by GitHub from the code you can read here. To check one: `gh attestation verify JARVIS-Setup.exe --repo ampfibi1/Jarvis`, or compare it with `SHA256SUMS.txt` on the releases page.

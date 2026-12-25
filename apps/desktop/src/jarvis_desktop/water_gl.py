@@ -8,11 +8,14 @@ browser use the same one. Everything here belongs to one thread.
 from __future__ import annotations
 
 import ctypes
+import logging
 import sys
 from collections.abc import Mapping, Sequence
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
+
+log = logging.getLogger(__name__)
 
 ASSETS = Path(__file__).with_name("assets")
 SHADER = ASSETS / "water.glsl"
@@ -43,6 +46,7 @@ class Painter:
     _window: Any
     _size: tuple[int, int]
     _program: int
+    plain = False  # one simple step less: no twice as large picture that the chip shrinks
 
     def __init__(self, shader: Path | str = SHADER) -> None:
         """``shader``: the file with the program, or its text."""
@@ -98,6 +102,9 @@ class Painter:
         self._context = gl.wglCreateContext(self._dc)
         if not self._context or not gl.wglMakeCurrent(self._dc, self._context):
             raise OSError("OpenGL does not start")
+        gl.glGetString.argtypes, gl.glGetString.restype = (ctypes.c_uint,), ctypes.c_char_p
+        chip, driver = (gl.glGetString(n) or b"?" for n in (0x1F01, 0x1F02))
+        log.info("water: %s, %s", *(s.decode(errors="replace") for s in (chip, driver)))
 
     def _call(self, name: str, *kinds: Any, result: Any = None) -> Any:
         """A function newer than Windows' own OpenGL 1.1, from the graphics driver."""
@@ -195,6 +202,7 @@ class Painter:
             data = (ctypes.c_float * len(numbers))(*numbers)
             self._put[len(numbers)](self._places[name], 1, data)
         gl = self._gl
+        gl.glClear(0x4000)  # what the driver left in this memory must not be seen
         gl.glBegin(4)  # one triangle that covers all of it
         for x, y in ((-1, -1), (3, -1), (-1, 3)):
             gl.glVertex2i(x, y)

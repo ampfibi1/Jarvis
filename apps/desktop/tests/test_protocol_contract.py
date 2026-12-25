@@ -45,3 +45,15 @@ def test_event_schema_validates_agent_events(client: TestClient, invoke) -> None
     jsonschema.validate(invoke("capture_screenshot").json(), schema)
     err = invoke("run_shell").json()["payload"]
     jsonschema.validate(err, _schema("error.payload.schema.json"))
+
+
+def test_the_phone_app_counts_up_with_every_version() -> None:
+    """Android tells an update from what is installed by this number, not by the name."""
+    from jarvis_desktop import __version__
+
+    app = json.loads(
+        (PROTOCOL_DIR.parents[1] / "apps/mobile/app.json").read_text(encoding="utf-8")
+    )["expo"]
+    major, minor, patch = (int(n) for n in __version__.split("."))
+    assert app["version"] == __version__
+    assert app["android"]["versionCode"] == major * 100_000 + minor * 100 + patch

@@ -8,6 +8,7 @@ water_door.py puts it on the screen. Everything is in pixels of the screen.
 
 from __future__ import annotations
 
+import ctypes
 import math
 from collections.abc import Callable
 from dataclasses import dataclass, replace
@@ -151,7 +152,8 @@ def draw(
     if painter is None:
         return None
     left, top, width, height = around(s, scale)
-    fine = 2 if max(width, height) < 400 else 1
+    fine = 2 if max(width, height) < 400 and not painter.plain else 1
+    address, row = into(width, height)
     lit, deep = (tuple(c / 255 for c in colour) for colour in (look.lit, look.deep))
     painter.paint(
         width,
@@ -180,6 +182,13 @@ def draw(
             "u_deep": deep,
         },
         fine,
-        into(width, height),
+        (address, row),
     )
+    ends = b"".join(
+        ctypes.string_at(address + 4 * (y * row + x), 4)
+        for y in (0, height - 1)
+        for x in (0, width - 1)
+    )
+    if any(ends):  # as in island_art.corners_clear
+        raise OSError("the graphics driver draws the water wrong")
     return left, top, width, height

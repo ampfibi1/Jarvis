@@ -8,6 +8,7 @@
     "backgroundColor": "#0c0d0f",
     "android": {
       "package": "com.jarvis.mobile",
+      "versionCode": 1000,
       "permissions": [
         "android.permission.RECORD_AUDIO"
       ],

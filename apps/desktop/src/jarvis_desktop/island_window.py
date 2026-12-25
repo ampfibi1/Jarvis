@@ -234,12 +234,14 @@ class IslandWindow:
         self._last = time.monotonic()
         self._shown = True
         self._through_until = 0.0
+        self._broken = False  # Windows does not take the pictures
         self._job: str | None = None
 
         self.top = tk.Toplevel(root)
         self.top.withdraw()
         self.top.overrideredirect(True)
         self.top.title("")  # nothing to find by name
+        self.top.configure(bg="#0c0d0f")  # Tk's own is white
         self.top.update_idletasks()
         self.hwnd = int(self.top.wm_frame(), 16)
         self.scale = max(1.0, _user32.GetDpiForWindow(self.hwnd) / 96)
@@ -370,7 +372,7 @@ class IslandWindow:
             self._read_at = now
             self._mode = self._island.mode(self._status(), now)
             shown = self._mode in ("working", "waiting") or not full_screen_app_in_front()
-            shown = shown and not self._away(self._mode)
+            shown = shown and not self._away(self._mode) and not self._broken
             if shown != self._shown:
                 self._shown = shown
                 if shown:
@@ -434,19 +436,32 @@ class IslandWindow:
 
     def _put(self, picture: Image.Image) -> None:
         self._canvas.write(picture)
-        blend = _BlendFunction(0, 0, 255, 1)
-        _user32.UpdateLayeredWindow(
-            self.hwnd,
-            None,
-            ctypes.byref(wintypes.POINT(self.x, self.y)),
-            ctypes.byref(wintypes.SIZE(*self.size)),
-            self._canvas.dc,
-            ctypes.byref(wintypes.POINT(0, 0)),
-            0,
-            ctypes.byref(blend),
-            _ULW_ALPHA,
-        )
+        if not self._hand_over():
+            # The window lost its transparency: take it off and put it on again.
+            style = _user32.GetWindowLongW(self.hwnd, _GWL_EXSTYLE) & ~_LAYERED
+            _user32.SetWindowLongW(self.hwnd, _GWL_EXSTYLE, ctypes.c_long(style).value)
+            self._style()
+            if not self._hand_over():  # no ball is better than a box without a picture
+                log.error("Windows does not take the pictures of the ball")
+                self._broken, self._shown = True, False
+                self.top.withdraw()
         self._tell()
+
+    def _hand_over(self) -> bool:
+        blend = _BlendFunction(0, 0, 255, 1)
+        return bool(
+            _user32.UpdateLayeredWindow(
+                self.hwnd,
+                None,
+                ctypes.byref(wintypes.POINT(self.x, self.y)),
+                ctypes.byref(wintypes.SIZE(*self.size)),
+                self._canvas.dc,
+                ctypes.byref(wintypes.POINT(0, 0)),
+                0,
+                ctypes.byref(blend),
+                _ULW_ALPHA,
+            )
+        )
 
 
 def _blend(a: Look, b: Look, by: float) -> Look:
