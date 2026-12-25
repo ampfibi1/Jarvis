@@ -185,10 +185,6 @@ class Controller:
         write_setting(self.settings.data_dir, "JARVIS_ISLAND", "true" if on else "false")
         self.settings = replace(self.settings, island=on)
 
-    def set_island_place(self, place: float) -> None:
-        write_setting(self.settings.data_dir, "JARVIS_ISLAND_PLACE", f"{place:.3f}")
-        self.settings = replace(self.settings, island_place=place)
-
     def before_pointer(self, call: Callable[[int, int], None] | None) -> None:
         """Run ``call(x, y)`` just before JARVIS moves the mouse there."""
         if self.runtime is not None:

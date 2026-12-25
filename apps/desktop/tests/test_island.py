@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from jarvis_desktop.config import ConfigError, Settings
+from jarvis_desktop.config import Settings, read_settings_file
 from jarvis_desktop.island import (
     LOOKS,
     MAX_OPEN,
@@ -182,16 +182,6 @@ def test_water_sloshes_and_comes_to_rest() -> None:
     assert not water.drops
 
 
-def test_water_leans_when_the_bar_is_pushed_and_leaves_drops_behind() -> None:
-    water = Water()
-    for _ in range(4):
-        water.step(0.036, BODY, push=6)  # speeding up to the right: it piles up on the left
-    assert water.heights[0] > 0 > water.heights[-1]
-    for _ in range(20):
-        water.step(0.036, BODY, push=35)
-    assert water.drops
-
-
 def test_news_falls_in_and_splashes() -> None:
     water = Water()
     water.pour(BODY)
@@ -214,10 +204,10 @@ def test_busy_water_never_has_more_drops_than_the_shader_takes() -> None:
 
 def test_settings() -> None:
     assert Settings.from_env({}, settings_file=False).island is True
-    s = Settings.from_env(
-        {"JARVIS_ISLAND": "false", "JARVIS_ISLAND_PLACE": "0.2"}, settings_file=False
-    )
-    assert (s.island, s.island_place) == (False, 0.2)
-    for bad in ("2", "left", "nan"):
-        with pytest.raises(ConfigError):
-            Settings.from_env({"JARVIS_ISLAND_PLACE": bad}, settings_file=False)
+    assert Settings.from_env({"JARVIS_ISLAND": "false"}, settings_file=False).island is False
+
+
+def test_a_place_saved_by_an_older_version_does_no_harm(tmp_path: Path) -> None:
+    file = tmp_path / "settings.env"
+    file.write_text("JARVIS_ISLAND=true\nJARVIS_ISLAND_PLACE=0.200\n", encoding="utf-8")
+    assert read_settings_file(file)["JARVIS_ISLAND"] == "true"

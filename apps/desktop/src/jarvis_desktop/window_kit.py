@@ -520,7 +520,7 @@ class Scroller(ttk.Frame):
 
 
 def dark_frame(window: tk.Misc) -> None:
-    """The title bar in the colour of the page (Windows 11), or at least dark (10)."""
+    """Square corners and a title bar in the colour of the page (Windows 11), or dark (10)."""
     if sys.platform != "win32":
         return
     import ctypes
@@ -529,7 +529,8 @@ def dark_frame(window: tk.Misc) -> None:
     r, g, b = (int(BG[i : i + 2], 16) for i in (1, 3, 5))
     paint = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
     top = ctypes.c_void_p(int(window.winfo_toplevel().wm_frame(), 16))
-    for attribute, value in ((20, 1), (35, r | g << 8 | b << 16)):  # dark mode, caption colour
+    # Dark mode, square corners, colour of the title bar.
+    for attribute, value in ((20, 1), (33, 1), (35, r | g << 8 | b << 16)):
         paint(top, attribute, ctypes.byref(ctypes.c_int(value)), 4)
 
 

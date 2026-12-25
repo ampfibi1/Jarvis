@@ -26,7 +26,7 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
 - **Colours:** blue is ready or working, amber needs you, green is done or controlled from your phone, red is stopped.
 - **Click it** to open the JARVIS window: status, **STOP / Resume**, your phones (**Remove**, **Add another device**) and settings. Starting JARVIS again from the Start menu does the same.
 - While JARVIS works, the red button on the bar stops it.
-- **Drag it** left or right if it covers something; shake it and it splashes. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
+- It always stays at the top center of the display. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
 - It keeps still when Windows' animation effects are off. On PCs without OpenGL (some remote and virtual ones) the water is drawn in a simpler way.
 - To turn it off, use the **Water bar** switch in the window. Then closing the window asks whether to keep running in the background.
 - **Quit** in the window ends it. It starts by itself when you sign in to Windows.

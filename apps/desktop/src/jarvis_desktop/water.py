@@ -1,6 +1,6 @@
 """The water of the bar: how it moves, and one picture of it.
 
-It has no fixed shape. A small simulation sloshes the surface when the bar is dragged,
+It has no fixed shape. A small simulation sloshes the surface when the bar is
 touched or has news, and throws threads and drops that fall back in or drip away. What
 the water looks like is drawn by the graphics chip (water_gl.py, assets/water.glsl): light
 bends where it enters and leaves, so there are clear places, streaks and dark edges.
@@ -100,8 +100,8 @@ class Water:
         y = body[1] + body[3] * 0.7
         self._add(Drop(x, y, 4 * some(), 4, 1.5 + some() * 1.6, (x, y), 3.0, 0.3 + some() * 0.12))
 
-    def step(self, dt: float, body: Body, push: float = 0.0, wild: float = 0.0) -> None:
-        """``push``: sideways speed-up of the bar. ``wild``: how restless the water is."""
+    def step(self, dt: float, body: Body, wild: float = 0.0) -> None:
+        """``wild``: how restless the water is."""
         dt, some = min(dt, 0.1), self._rng.random
         if some() < wild * dt * 3:
             self.poke(some(), (some() - 0.5) * 2.4 * wild)
@@ -109,9 +109,6 @@ class Water:
             self.splash(body, 0.12 + 0.76 * some(), 0.45 + 0.6 * wild)
         if some() < wild * dt * 1.3:
             self.drip(body)
-        if abs(push) > 12 and some() < dt * 9:  # shaken hard, some of it is left behind
-            behind = -1.0 if push > 0 else 1.0
-            self.splash(body, 0.5 + behind * (0.1 + 0.35 * some()), 0.85, behind)
 
         steps = max(1, math.ceil(dt / 0.012))
         h = dt / steps
@@ -119,8 +116,7 @@ class Water:
         for _ in range(steps):
             for i in range(POINTS):
                 left, right = u[max(0, i - 1)], u[min(POINTS - 1, i + 1)]
-                tilt = push * (0.5 - i / (POINTS - 1))
-                pull = 150 * (left + right - 2 * u[i]) - 6 * u[i] + tilt
+                pull = 150 * (left + right - 2 * u[i]) - 6 * u[i]
                 v[i] = (v[i] + pull * h) * (1 - 1.7 * h)
             mean = sum(u) / POINTS  # no water is lost or added
             for i in range(POINTS):

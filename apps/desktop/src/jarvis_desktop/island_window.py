@@ -45,7 +45,6 @@ IDLE_MS, ACTIVE_MS = 60, 28  # about 16 and 32 pictures a second
 STILL_MS = 250  # when Windows animations are switched off
 STATUS_SECONDS = 0.2
 THROUGH_SECONDS = 0.4
-DRAG_PIXELS = 6
 
 _GWL_EXSTYLE = -20
 _LAYERED, _TOOLWINDOW, _NOACTIVATE, _TRANSPARENT = 0x80000, 0x80, 0x08000000, 0x20
@@ -251,12 +250,9 @@ class IslandWindow:
         on_open: Callable[[], None],
         on_stop: Callable[[], None],
         *,
-        place: float = 0.5,
-        on_place: Callable[[float], None] = lambda _p: None,
         hello: str = "",
     ) -> None:
         self._status, self._on_open, self._on_stop = status, on_open, on_stop
-        self._on_place, self._place = on_place, place
         self._island = Island(hello)
         self._view = View("idle")
         self._look = LOOKS["idle"]
@@ -264,14 +260,11 @@ class IslandWindow:
         self._flow = 0.0
         self._water = Water()
         self._picture: Future[Image.Image] | None = None  # being drawn
-        self._was_x, self._was_speed = 0, 0.0  # to slosh when the bar is dragged
         self._pointer_x: int | None = None
         self._last = time.monotonic()
         self._hover = self._stop_hot = False
         self._shown = True
         self._through_until = 0.0
-        self._drag: tuple[int, int, int] | None = None  # pointer x, y and window x
-        self._dragged = False
         self._mask: tuple[str, Image.Image, Image.Image] | None = None  # words, shape, letters
         self._job: str | None = None
 
@@ -285,8 +278,7 @@ class IslandWindow:
         self.size = (round(MAX_SIZE[0] * self.scale), round(MAX_SIZE[1] * self.scale))
         self._canvas = _Canvas(*self.size)
         self._w, self._h = Spring(REST[0]), Spring(REST[1])
-        self.x = self._x_for(place)
-        self._was_x = self.x
+        self.x = self._middle()
         self.y = round(TOP_GAP * self.scale)
         self.top.geometry(f"{self.size[0]}x{self.size[1]}+{self.x}+{self.y}")
         self.top.deiconify()
@@ -297,8 +289,6 @@ class IslandWindow:
         self.top.bind("<Enter>", lambda _e: self._set_hover(True))
         self.top.bind("<Leave>", lambda _e: self._set_hover(False))
         self.top.bind("<Motion>", self._motion)
-        self.top.bind("<ButtonPress-1>", self._press)
-        self.top.bind("<B1-Motion>", self._move)
         self.top.bind("<ButtonRelease-1>", self._release)
         self.tick()
 
@@ -309,9 +299,8 @@ class IslandWindow:
         style = style | _TRANSPARENT if through else style & ~_TRANSPARENT
         _user32.SetWindowLongW(self.hwnd, _GWL_EXSTYLE, ctypes.c_long(style).value)
 
-    def _x_for(self, place: float) -> int:
-        room = int(self.top.winfo_screenwidth()) - self.size[0]
-        return int(room * min(1.0, max(0.0, place)))
+    def _middle(self) -> int:
+        return int(self.top.winfo_screenwidth() - self.size[0]) // 2
 
     def let_through(self, x: int, y: int) -> None:
         """JARVIS is about to use the mouse here: it means what is underneath.
@@ -363,7 +352,7 @@ class IslandWindow:
 
     def _motion(self, e: Any) -> None:
         self._stop_hot = self._on_stop_button(e.x, e.y)
-        if self._pointer_x is not None and self._drag is None:
+        if self._pointer_x is not None:
             # The water parts where the mouse goes through it.
             at = 0.5 + (e.x - self.size[0] / 2) / (self._w.value * self.scale)
             at, moved = min(1.0, max(0.0, at)), (e.x - self._pointer_x) / (24 * self.scale)
@@ -373,26 +362,10 @@ class IslandWindow:
         self._pointer_x = e.x
         self.top.configure(cursor="hand2")
 
-    def _press(self, e: Any) -> None:
-        self._drag, self._dragged = (e.x_root, e.y_root, self.x), False
-
-    def _move(self, e: Any) -> None:
-        if self._drag is None:
-            return
-        by = e.x_root - self._drag[0]
-        if self._dragged or abs(by) > DRAG_PIXELS * self.scale:
-            self._dragged = True
-            room = max(1, int(self.top.winfo_screenwidth()) - self.size[0])
-            self.x = min(room, max(0, self._drag[2] + by))
-            self._place = self.x / room
-
     def _release(self, e: Any) -> None:
-        if self._drag is None:
+        if not self._pointer_here():  # let go somewhere else: changed their mind
             return
-        self._drag = None
-        if self._dragged:
-            self._on_place(round(self._place, 3))
-        elif self._on_stop_button(e.x, e.y):
+        if self._on_stop_button(e.x, e.y):
             self._on_stop()
         else:
             self._on_open()
@@ -430,6 +403,7 @@ class IslandWindow:
                     self._style()
                 else:
                     self.top.withdraw()
+            self.x = self._middle()  # the display may have changed
             if shown:  # other always-on-top windows may have covered it
                 _user32.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, _NOMOVE_NOSIZE_NOACTIVATE)
         if not self._shown:
@@ -457,10 +431,7 @@ class IslandWindow:
         self._look = _blend(self._look, LOOKS[view.mode], min(1.0, dt * 6) if moving else 1.0)
         if moving:
             self._flow += self._look.pace * dt
-            speed = (self.x - self._was_x) / self.scale / max(dt, 0.001)
-            push = min(40.0, max(-40.0, (speed - self._was_speed) / 14))
-            self._was_x, self._was_speed = self.x, speed
-            self._water.step(dt, self._body, push, self._look.wild)
+            self._water.step(dt, self._body, wild=self._look.wild)
         else:
             self._water = Water()  # flat
         self._picture = studio().ask(draw, self._scene(mask, view.stop))

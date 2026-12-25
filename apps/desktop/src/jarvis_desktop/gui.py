@@ -239,9 +239,12 @@ class JarvisWindow:
         root.title("JARVIS")
         root.configure(bg=BG)
         kit.setup(root)
-        room = root.winfo_screenheight() - px(80)
-        root.geometry(f"{px(560)}x{min(px(760), room)}")
-        root.minsize(px(500), min(px(560), room))
+        # In the middle of the display, clear of the water bar above and the taskbar below.
+        wide, high = root.winfo_screenwidth(), root.winfo_screenheight()
+        width, height = px(560), min(px(760), high - 2 * px(72))
+        x, y = (wide - width) // 2 - px(7), (high - height) // 2 - px(16)  # less the window's frame
+        root.geometry(f"{width}x{height}+{x}+{y}")
+        root.minsize(px(500), min(px(560), height))
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         self._set_icon()
         kit.dark_frame(root)
@@ -323,8 +326,6 @@ class JarvisWindow:
                 lambda: None if self.server_failed() else self.c.live_status(),
                 self.show,
                 self.stop,
-                place=self.c.settings.island_place,
-                on_place=self.c.set_island_place,
                 hello="JARVIS is ready · click to open",
             )
         except Exception:  # JARVIS works without it

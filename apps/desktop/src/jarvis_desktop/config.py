@@ -50,7 +50,7 @@ FILE_KEYS = frozenset(
         "JARVIS_LOCAL_AI_URL",
         "JARVIS_LOCAL_AI_MODEL",
         "JARVIS_ISLAND",
-        "JARVIS_ISLAND_PLACE",
+        "JARVIS_ISLAND_PLACE",  # up to 0.8 the bar could be moved: still in some files, unused
         "JARVIS_RELAY_URL",
         "JARVIS_DIRECT",
     }
@@ -265,16 +265,6 @@ def _int(env: Mapping[str, str], key: str, default: int, lo: int, hi: int) -> in
     return value
 
 
-def _part(env: Mapping[str, str], key: str, default: float) -> float:
-    try:
-        value = float(env.get(key) or default)
-    except ValueError:
-        raise ConfigError(f"{key} must be a number") from None
-    if not 0 <= value <= 1:
-        raise ConfigError(f"{key} must be between 0 and 1")
-    return value
-
-
 @dataclass(frozen=True)
 class Settings:
     bind_host: str = "127.0.0.1"
@@ -304,7 +294,6 @@ class Settings:
     ai_click_approval: str = "always"  # "always" | "risky"
     ai_url_allowlist: tuple[str, ...] = DEFAULT_AI_URL_HOSTS
     island: bool = True  # the water bar at the top of the screen
-    island_place: float = 0.5  # 0 = left edge, 1 = right edge
 
     @property
     def db_path(self) -> Path:
@@ -367,7 +356,6 @@ class Settings:
             ai_click_approval=click_mode,
             ai_url_allowlist=url_hosts,
             island=_bool(env, "JARVIS_ISLAND", True),
-            island_place=_part(env, "JARVIS_ISLAND_PLACE", 0.5),
             bind_host=validate_bind_host(env.get("JARVIS_BIND_HOST", "127.0.0.1")),
             port=_int(env, "JARVIS_PORT", 8765, 1024, 65535),
             log_level=level,

@@ -5,7 +5,7 @@ grows only when there is something to say: a step being done, a question, an
 approval waiting on the phone, the result. This file decides what it shows and
 how it moves; water.py draws it and island_window.py puts it on the screen.
 
-It has no fixed shape: it flows, sloshes when it is dragged, splashes and drips, and the
+It has no fixed shape: it flows, sloshes when it is touched, splashes and drips, and the
 desktop shows through it.
 
 The springs and "small until needed" follow Atoll (dynamic-island-windows, MIT licensed);
