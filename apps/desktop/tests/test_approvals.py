@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 
+from jarvis_desktop.note import time_left
 from jarvis_desktop.orchestration import approvals
 from jarvis_desktop.orchestration.approvals import Answer, ApprovalManager
 from jarvis_desktop.tools.registry import ToolError
@@ -37,6 +38,29 @@ def test_the_clock_of_the_pc_may_change_while_a_question_is_open(
         return await waiting
 
     assert asyncio.run(main()).approved
+
+
+def test_the_time_shown_follows_a_changed_clock(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = datetime.now
+
+    class Later(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> Any:
+            return now(tz) + timedelta(hours=1)
+
+    async def main() -> None:
+        manager = ApprovalManager(lambda *_a: None, timeout_s=60)
+        waiting = ask(manager)
+        await asyncio.sleep(0)
+        [first], [second] = manager.pending(), manager.pending()
+        assert first == second  # else the window would be drawn again all the time
+        monkeypatch.setattr(approvals, "datetime", Later)
+        [later] = manager.pending()
+        assert time_left(later, Later.now(UTC)) in ("0:59", "1:00")
+        manager.cancel_for_task("t")
+        await waiting
+
+    asyncio.run(main())
 
 
 def test_a_late_ok_does_not_count() -> None:

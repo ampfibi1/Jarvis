@@ -66,7 +66,15 @@ class Approval:
     decided_by: str | None = None
     device_id: str | None = None
 
+    def _follow_clock(self) -> None:
+        """The clock of the PC may have been changed since: then the time to show, too."""
+        left = self.deadline - self.future.get_loop().time()
+        ends = datetime.now(UTC) + timedelta(seconds=left)
+        if abs(ends - self.expires_at) > timedelta(seconds=1):
+            self.expires_at = ends
+
     def to_dict(self) -> dict[str, Any]:
+        self._follow_clock()
         return {
             "approval_id": self.approval_id,
             "task_id": self.task_id,

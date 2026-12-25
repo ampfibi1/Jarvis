@@ -39,3 +39,6 @@ export async function fileSize(uri: string): Promise<number | null> {
 export async function deleteFile(uri: string): Promise<void> {
   URL.revokeObjectURL(uri);
 }
+
+/** A browser forgets them with the page. */
+export async function deleteOldRecordings(): Promise<void> {}

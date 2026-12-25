@@ -23,16 +23,26 @@ type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
 const TIMEOUT_MS = 20_000;
 
+/** An answer that has arrived completely. */
+interface Answer {
+  ok: boolean;
+  status: number;
+  json: () => Promise<unknown>;
+}
+
 async function fetchWithTimeout(
   f: FetchLike,
   url: string,
   init: RequestInit,
   timeoutMs = TIMEOUT_MS,
-): Promise<Response> {
+): Promise<Answer> {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    return await f(url, { ...init, signal: ctrl.signal });
+    const res = await f(url, { ...init, signal: ctrl.signal });
+    // Read here, as it can break off halfway: the time limit is for all of it.
+    const body = await res.text();
+    return { ok: res.ok, status: res.status, json: async () => JSON.parse(body) as unknown };
   } catch (e) {
     if (ctrl.signal.aborted) throw new HttpError(0, 'TIMEOUT', 'The PC did not answer in time');
     throw new HttpError(
@@ -49,7 +59,7 @@ async function fetchWithTimeout(
  * Agent errors come back as an `error` event envelope ({payload:{code,message}});
  * tolerate a bare {code,message} or FastAPI {detail} too.
  */
-async function toHttpError(res: Response): Promise<HttpError> {
+async function toHttpError(res: Answer): Promise<HttpError> {
   let code: string | null = null;
   let message = `HTTP ${res.status}`;
   try {

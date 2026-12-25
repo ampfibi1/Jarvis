@@ -1,5 +1,5 @@
 import { cleanPairCode } from '../src/features/pairing/pairCode';
-import { extractTasks, HttpError, pair, transcribe } from '../src/services/http';
+import { extractTasks, HttpError, listTasks, pair, transcribe } from '../src/services/http';
 import { authHeader } from '../src/services/credentials';
 import { task } from './helpers/fixtures';
 
@@ -67,5 +67,29 @@ describe('extractTasks', () => {
     expect(extractTasks([t])).toEqual([t]);
     expect(extractTasks({ type: 'status', payload: { tasks: [t] } })).toEqual([t]);
     expect(extractTasks(null)).toEqual([]);
+  });
+});
+
+describe('an answer that breaks off', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('does not keep the app waiting for ever', async () => {
+    jest.useFakeTimers();
+    // The first half arrives, then nothing more, as when the PC goes to sleep.
+    const half = (_u: string, init?: RequestInit) =>
+      Promise.resolve(
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(new TextEncoder().encode('{"tasks": ['));
+              init?.signal?.addEventListener('abort', () => c.error(new Error('Aborted')));
+            },
+          }),
+        ),
+      );
+    const seen = jest.fn();
+    listTasks({ baseUrl: 'https://pc.ts.net', fetchImpl: half }).catch(seen);
+    await jest.advanceTimersByTimeAsync(30_000);
+    expect(seen).toHaveBeenCalledWith(expect.objectContaining({ code: 'TIMEOUT' }));
   });
 });

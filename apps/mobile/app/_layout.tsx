@@ -10,6 +10,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { setPairingStatus, usePairingStatus } from '../src/features/pairing/pairingState';
 import { reconnectNow, refreshTasks, restoreSession } from '../src/services/session';
+import { deleteOldRecordings } from '../src/services/upload';
 import { store } from '../src/state/store';
 import { IconButton } from '../src/ui/components';
 import { DialogHost } from '../src/ui/DialogHost';
@@ -83,6 +84,7 @@ export default function RootLayout() {
     restoreSession()
       .then((c) => setPairingStatus(c ? 'paired' : 'unpaired'))
       .catch(() => setPairingStatus('unpaired'));
+    void deleteOldRecordings();
 
     // Coming back to the foreground: Android may have killed the socket silently.
     const sub = AppState.addEventListener('change', (s) => {

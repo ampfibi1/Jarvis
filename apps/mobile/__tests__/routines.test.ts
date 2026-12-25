@@ -4,7 +4,7 @@ import { ev } from './helpers/fixtures';
 
 const ROUTINE = { routine_id: 1, name: 'Tea', request: 'order tea', steps: ['Open the shop'] };
 const answer = (status: number, body: unknown) => () =>
-  Promise.resolve({ ok: status === 200, status, json: () => Promise.resolve(body) } as Response);
+  Promise.resolve(new Response(JSON.stringify(body), { status }));
 
 it('keeps the list the PC sends', () => {
   const s = reducer(initialState, { kind: 'event', event: ev('routines_changed', { routines: [ROUTINE] }) });
