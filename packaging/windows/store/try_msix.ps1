@@ -45,9 +45,10 @@ if (-not $window) { throw 'JARVIS.exe does not open from the Start menu' }
 $name = 'jarvis-try-' + [guid]::NewGuid().ToString('N')
 $python = (Get-Command python).Source
 Invoke-CommandInDesktopPackage -PackageFamilyName $app.PackageFamilyName -AppId JARVIS `
-    -Command $python -Args "`"$PSScriptRoot\try_outside.py`" $name" -PreventBreakaway
+    -Command $python -Args "`"$PSScriptRoot\try_outside.py`" $name `"$env:RUNNER_TEMP`""
 $real = "$env:LOCALAPPDATA\$name.txt"
 for ($i = 0; $i -lt 20 -and -not (Test-Path $real); $i++) { Start-Sleep 1 }
+Get-Content "$env:RUNNER_TEMP\$name.log" -ErrorAction SilentlyContinue
 if (-not (Test-Path $real)) { throw 'a program started by JARVIS got the folders of the package' }
 
 Get-Process JARVIS | Stop-Process -Force
