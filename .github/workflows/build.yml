@@ -246,6 +246,7 @@ jobs:
   android-installs:
     needs: android
     runs-on: ubuntu-latest
+    timeout-minutes: 30 # an emulator that hangs would take six hours
     strategy:
       fail-fast: false
       matrix:
@@ -280,7 +281,8 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            adb install before.apk
+            timeout 180 adb shell 'until pm path android; do sleep 1; done; sleep 20' # it says "booted" too early
+            timeout 200 adb install before.apk || (adb kill-server; sleep 5; timeout 200 adb install -r before.apk)
             adb install -r JARVIS-Android.apk
             adb uninstall com.jarvis.mobile
             adb install JARVIS-Android.apk
