@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from jarvis_desktop.config import (
+    SETTINGS_FILE_NAME,
     ConfigError,
     Settings,
     read_settings_file,
@@ -233,3 +234,14 @@ def test_a_virus_scanner_may_hold_the_settings_file(tmp_path, monkeypatch, times
     write_setting(tmp_path, "JARVIS_ISLAND", "true")
     kept = read_settings_file(tmp_path / "settings.env")
     assert kept == {"JARVIS_PORT": "9000", "JARVIS_ISLAND": "true"}
+
+
+def test_settings_saved_at_the_same_moment_are_all_kept(tmp_path) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    keys = ["JARVIS_DIRECT", "JARVIS_ISLAND", "JARVIS_SPEAK", "JARVIS_PC_VOICE"]
+    for value in ("true", "false") * 10:
+        with ThreadPoolExecutor(len(keys)) as pool:
+            list(pool.map(lambda k, v=value: write_setting(tmp_path, k, v), keys))
+        lines = (tmp_path / SETTINGS_FILE_NAME).read_text(encoding="utf-8").splitlines()
+        assert sorted(lines) == sorted(f"{k}={value}" for k in keys)

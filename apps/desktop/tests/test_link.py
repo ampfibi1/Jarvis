@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import os
+import random
 import socket
 import threading
 import time
@@ -16,15 +17,23 @@ from typing import Any
 import pytest
 from websockets.asyncio.client import ClientConnection
 from websockets.asyncio.client import connect as ws_connect
+from websockets.asyncio.server import serve as ws_serve
 from websockets.exceptions import ConnectionClosed
 
 from jarvis_desktop.config import Settings
 from jarvis_desktop.link import relay as relay_module
 from jarvis_desktop.link import service
 from jarvis_desktop.link.channel import CHUNK, Channel, Closed, _request, pack, unpack
-from jarvis_desktop.link.frames import CLOSE, DATA, OPEN, frame, parse
+from jarvis_desktop.link.frames import CLOSE, DATA, HEAD, OPEN, frame, parse
 from jarvis_desktop.link.identity import Identity, load_identity, room_of
-from jarvis_desktop.link.noise import Cipher, Initiator, NoiseError, public_key, respond
+from jarvis_desktop.link.noise import (
+    MAX_MESSAGE,
+    Cipher,
+    Initiator,
+    NoiseError,
+    public_key,
+    respond,
+)
 
 # --- the encryption ----------------------------------------------------------------
 
@@ -179,11 +188,13 @@ def _free_port() -> int:
 
 
 def _free_pair() -> int:
-    """A port with a free one after it, which the direct connection takes."""
+    """A port with a free one after it, which the direct connection takes. Not one that
+    the system gives to outgoing connections: the next of those would take it first."""
     while True:
-        port = _free_port()
-        with contextlib.suppress(OSError, OverflowError), socket.socket() as s:
-            s.bind(("127.0.0.1", port + 1))
+        port = random.randrange(20_000, 32_000)  # noqa: S311
+        with contextlib.suppress(OSError), socket.socket() as one, socket.socket() as two:
+            one.bind(("127.0.0.1", port))
+            two.bind(("127.0.0.1", port + 1))
             return port
 
 
@@ -550,3 +561,91 @@ def test_relay_does_not_wait_for_connections_that_are_dead(tmp_path: Path) -> No
 
     asyncio.run(go())
     assert got == [b"hello"] and not relay.rooms
+
+
+@pytest.mark.parametrize("too_much", [1, HEAD])
+def test_a_message_that_is_too_long_ends_only_its_own_phone(pc: Any, too_much: int) -> None:
+    async def go() -> None:
+        address = _addresses(pc)["relay"]
+        async with (
+            ws_connect(address, compression=None) as good,
+            ws_connect(address, compression=None) as bad,
+        ):
+            channel = await _Phone(good).begin(pc.link.identity.public)
+            await bad.send(bytes(MAX_MESSAGE + too_much))
+            with pytest.raises(ConnectionClosed):
+                await asyncio.wait_for(bad.recv(), 5)
+            await channel.send(pack({"method": "GET", "path": "/v1/healthz", "headers": {}}))
+            head, _ = unpack(await asyncio.wait_for(channel.recv(), 5))
+            assert head["status"] == 200
+
+    asyncio.run(go())
+
+
+def test_pc_stays_at_a_relay_that_passes_too_long_messages(tmp_path: Path) -> None:
+    """As the relay does that is online since 0.9."""
+    connections = 0
+    closed: list[int] = []
+
+    async def a_relay(ws: Any) -> None:
+        nonlocal connections
+        connections += 1
+        await ws.send(frame(OPEN, 7))
+        await ws.send(frame(DATA, 7, bytes(MAX_MESSAGE + HEAD)))
+        async for message in ws:
+            got = parse(message)
+            assert got is not None
+            closed.append(got[1] if got[0] == CLOSE else -1)
+
+    async def go() -> None:
+        async with ws_serve(a_relay, "127.0.0.1", 0) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            link = service.LinkService(
+                load_identity(tmp_path), "127.0.0.1:1", relay=f"http://127.0.0.1:{port}"
+            )
+            link.start()
+            try:
+                await asyncio.to_thread(_until, lambda: bool(closed) or connections > 1)
+                assert (closed, connections, link.relay_online) == ([7], 1, True)
+            finally:
+                await asyncio.to_thread(link.stop)
+
+    asyncio.run(go())
+
+
+def test_a_relay_that_hangs_up_at_once_is_asked_less_and_less(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    connections = 0
+    monkeypatch.setattr(service, "RETRY_S", (0.01, 0.01, 30))
+
+    async def a_relay(_ws: Any) -> None:
+        nonlocal connections
+        connections += 1
+
+    async def go() -> None:
+        async with ws_serve(a_relay, "127.0.0.1", 0) as server:
+            port = next(iter(server.sockets)).getsockname()[1]
+            link = service.LinkService(
+                load_identity(tmp_path), "127.0.0.1:1", relay=f"http://127.0.0.1:{port}"
+            )
+            link.start()
+            await asyncio.sleep(1)
+            await asyncio.to_thread(link.stop)
+
+    asyncio.run(go())
+    assert connections == 3
+
+
+def test_a_link_stopped_right_after_its_start_does_not_run_on(tmp_path: Path) -> None:
+    link = service.LinkService(
+        load_identity(tmp_path), "127.0.0.1:1", relay="http://127.0.0.1:9", direct_port=0
+    )
+    link.start()
+    link.stop()
+    thread = link._thread
+    assert thread is not None
+    try:
+        assert not thread.is_alive()
+    finally:
+        link.stop()  # it has its loop by now

@@ -1,4 +1,4 @@
-import { useMemo, useRef, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   PanResponder,
   Platform,
@@ -122,6 +122,14 @@ export function Touchpad({
       },
     });
   }, []);
+
+  // Taken away under a finger (somebody else took control): the gesture ends here.
+  useEffect(
+    () => () => {
+      if (g.current) active.current?.(false);
+    },
+    [],
+  );
 
   const onLayout = (e: LayoutChangeEvent) => {
     width.current = Math.max(1, e.nativeEvent.layout.width);

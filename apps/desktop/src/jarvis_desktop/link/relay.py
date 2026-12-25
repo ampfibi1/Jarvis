@@ -103,8 +103,12 @@ class Relay:
         try:
             await room.host.send(frame(OPEN, number))
             async for message in ws:
-                if isinstance(message, bytes):
-                    await room.host.send(frame(DATA, number, message))
+                if not isinstance(message, bytes):
+                    continue
+                if len(message) > MAX_MESSAGE:  # with its head it would be too long for the PC
+                    await ws.close(1009, "message too long")
+                    return
+                await room.host.send(frame(DATA, number, message))
         finally:
             room.phones.pop(number, None)
             with contextlib.suppress(ConnectionClosed):

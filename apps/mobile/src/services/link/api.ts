@@ -115,6 +115,7 @@ export function linkSocket(
       if (s.readyState === 3) return line.close();
       line.onclose = ended;
       line.onmessage = (m) => {
+        if (s.readyState === 3) return; // closed here, but this was on its way already
         if (s.readyState === 1) {
           s.onmessage?.({ data: textOf(m) });
           return;

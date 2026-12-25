@@ -13,7 +13,9 @@ import contextlib
 import io
 import math
 import sys
+import threading
 import tkinter as tk
+from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from tkinter import font as tkfont
@@ -71,6 +73,35 @@ def font(size: int = 10, medium: bool = False) -> Font:
 
 def mono(size: int = 10) -> Font:
     return (_Look.mono, size)
+
+
+# Python deletes what nobody holds any more in whichever thread is running. For these, Tk
+# makes any thread but its own wait until the window has time: JARVIS stood still for
+# seconds, and forever if the window was waiting for that thread. So they are kept until
+# the window's own thread comes by.
+_left: deque[Callable[[], None]] = deque()
+
+
+def _delete_here(kind: Any) -> None:
+    delete = kind.__del__
+    if getattr(delete, "kept_apart", False):
+        return
+
+    def __del__(self: Any) -> None:
+        if threading.current_thread() is threading.main_thread():
+            delete(self)
+        else:
+            _left.append(lambda: delete(self))
+
+    __del__.kept_apart = True  # type: ignore[attr-defined]
+    kind.__del__ = __del__
+
+
+def tidy_up() -> None:
+    """Delete what other threads left. Only in the window's own thread."""
+    while _left:
+        with contextlib.suppress(tk.TclError, RuntimeError):  # the window is gone already
+            _left.popleft()()
 
 
 def _load_fonts(root: tk.Misc) -> None:
@@ -204,6 +235,14 @@ def _switch(on: bool, line: str | None = None) -> Image.Image:
 def setup(root: tk.Tk) -> ttk.Style:
     _Look.scale = max(1.0, round(root.winfo_fpixels("1i") / 96, 2))
     _load_fonts(root)
+    for kind in (tk.Variable, tk.Image, tkfont.Font):
+        _delete_here(kind)
+
+    def tidy() -> None:
+        tidy_up()
+        root.after(1000, tidy)
+
+    tidy()
     style = ttk.Style(root)
     style.theme_use("clam")
     style.configure(".", background=BG, foreground=TEXT, font=font(), borderwidth=0)

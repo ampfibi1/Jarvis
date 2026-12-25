@@ -24,6 +24,7 @@ from jarvis_desktop.ai.provider import ProviderError
 from jarvis_desktop.api.app import AgentState, create_app
 from jarvis_desktop.orchestration.executor import Executor
 from jarvis_desktop.orchestration.tasks import TaskManager
+from jarvis_desktop.security.catalog import build_catalog
 from jarvis_desktop.storage.database import Database
 
 
@@ -734,3 +735,27 @@ def test_nothing_runs_once_cancel_or_pause_was_accepted(
     going.set()
     wait_until(ai, task_state("cancelled" if command == "task.cancel" else "paused"))
     assert [c for c in adapter.calls if c[0] == "type_text"] == before
+
+
+def test_an_instant_command_asks_again_when_the_screen_changed(ai, ai_state, adapter) -> None:
+    """Without an AI key there is nobody else who could finish it."""
+    ai_state.tasks._provider_factory = lambda: None
+    ai_state.executor.ctx.catalog = build_catalog([("Tea Timer", "tea-id", "C:\\Tea\\tea.exe")])
+    adapter.launch_creates["tea-id"] = "tea.exe"
+    adapter.foreground = adapter.add_window("chrome.exe", "News").hwnd
+    submit(ai, "open tea timer")
+    s = wait_until(ai, lambda s: bool(s["pending_approvals"]))
+    adapter.foreground = adapter.add_window("chrome.exe", "A new message").hwnd
+    allow(ai)
+    first = s["pending_approvals"][0]["approval_id"]
+    s = wait_until(
+        ai,
+        lambda s: (
+            s["active_task"]["state"] in ("failed", "completed")
+            or any(a["approval_id"] != first for a in s["pending_approvals"])
+        ),
+    )
+    assert s["active_task"]["state"] == "awaiting_approval", s["active_task"]["message"]
+    allow(ai)
+    wait_until(ai, task_state("completed"))
+    assert [c[0] for c in adapter.calls].count("launch_app") == 1

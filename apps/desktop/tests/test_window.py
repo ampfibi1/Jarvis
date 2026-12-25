@@ -6,11 +6,14 @@ The window is never shown: it stays withdrawn, and nothing outside it is touched
 from __future__ import annotations
 
 import sys
+import threading
 import time
 import tkinter as tk
 from collections.abc import Iterator
 from concurrent.futures import Future
+from dataclasses import replace
 from pathlib import Path
+from tkinter import font as tkfont
 from types import SimpleNamespace
 from typing import Any
 
@@ -428,3 +431,57 @@ def test_the_buttons_of_the_note(window: gui.JarvisWindow, monkeypatch: pytest.M
     assert given[1:] == ["on"]
     window.answer_note("ai", None)
     assert window.page == "ai"
+
+
+def test_two_quick_clicks_on_direct_end_where_the_switch_stands(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before, running, calls = window.c.settings.direct, [0], []
+
+    def set_direct(on: bool) -> None:
+        running[0] += 1
+        assert running[0] == 1  # never two at once: the first connection would run on
+        time.sleep(0.1)
+        window.c.settings = replace(window.c.settings, direct=on)
+        calls.append(on)
+        running[0] -= 1
+
+    monkeypatch.setattr(window.c, "set_direct", set_direct)
+    paired(window)
+    window.go("settings")
+    try:
+        for _ in range(2):
+            window.direct_on.set(not window.direct_on.get())
+            window.toggle_direct()
+        end = time.monotonic() + 1
+        while time.monotonic() < end:
+            window.root.update()
+        assert window.c.settings.direct == window.direct_on.get() == before
+    finally:
+        window.c.settings = replace(window.c.settings, direct=before)
+
+
+def test_another_thread_never_waits_for_the_window(window: gui.JarvisWindow) -> None:
+    """Python tidies up in whichever thread runs; Tk makes any but the first one wait."""
+    root = window.root
+    holder: list[Any] = [
+        tk.BooleanVar(root),
+        tk.PhotoImage(master=root, width=1, height=1),
+        tkfont.Font(root, size=9),
+    ]
+    name = str(holder[0])
+    picture = str(holder[1])
+    waited: list[float] = []
+
+    def tidy() -> None:
+        start = time.monotonic()
+        holder.clear()
+        waited.append(time.monotonic() - start)
+
+    thread = threading.Thread(target=tidy)
+    thread.start()
+    thread.join()
+    assert waited[0] < 0.5
+    kit.tidy_up()
+    assert not root.tk.getboolean(root.tk.call("info", "exists", name))
+    assert picture not in root.image_names()

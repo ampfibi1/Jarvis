@@ -610,3 +610,15 @@ def test_a_phone_that_is_gone_does_not_keep_control(local, rstate) -> None:
     r = local.post("/v1/commands", json=envelope("task.submit", SUBMIT))
     assert r.json()["type"] == "task_created"
     assert rstate.executor.control.owner == "ai"
+
+
+def test_ws_answers_a_frame_that_is_not_text(local) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": None})
+        assert ws.receive_json()["type"] == "hello_ok"
+        ws.send_bytes(b"\x00\x01")
+        assert recv_until(ws, "error")["payload"]["code"] == "INVALID_ENVELOPE"
+        ws.send_json(envelope("status.get"))
+        recv_until(ws, "status")

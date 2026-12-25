@@ -448,9 +448,13 @@ class TaskManager:
 
     async def _run_instant(self, task: Task, found: Instant) -> bool:
         """True when the task is finished; False leaves it to the model."""
-        await self._checkpoint(task)
-        step = Step(str(uuid.uuid4()), 0, found.description, found.tool, {})
-        ok, code = await self._execute_step(task, step, found.tool, found.args, actor="instant")
+        # Twice: an approval is void if the screen changed while the user looked at it.
+        for n in range(2):
+            await self._checkpoint(task)
+            step = Step(str(uuid.uuid4()), n, found.description, found.tool, {})
+            ok, code = await self._execute_step(task, step, found.tool, found.args, actor="instant")
+            if step.state != "skipped":
+                break
         if code in ("APPROVAL_REJECTED", "APPROVAL_EXPIRED"):
             task.message = "You did not approve it, so I stopped."
             raise TaskCancelledError

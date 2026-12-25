@@ -860,7 +860,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
             hello = json.loads(await asyncio.wait_for(ws.receive_text(), HELLO_TIMEOUT_S))
             if not isinstance(hello, dict) or hello.get("type") != "hello":
                 raise ValueError
-        except (TimeoutError, ValueError, WebSocketDisconnect):
+        except (TimeoutError, ValueError, KeyError, WebSocketDisconnect):  # KeyError: no text
             with contextlib.suppress(Exception):
                 await ws.close(code=1002)
             return
@@ -876,7 +876,11 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         beat = asyncio.create_task(_heartbeat(state, conn))
         try:
             while True:
-                text = await ws.receive_text()
+                try:
+                    text = await ws.receive_text()
+                except KeyError:
+                    conn.offer(_err_event(state, ErrorCode.INVALID_ENVELOPE, "not a text frame"))
+                    continue
                 if len(text) > MAX_BODY_BYTES:
                     conn.offer(_err_event(state, ErrorCode.PAYLOAD_TOO_LARGE, "frame too large"))
                     continue

@@ -295,6 +295,8 @@ class JarvisWindow:
         self.ai_wanted = threading.Event()  # a phone asked for the AI page
         self._key_service: str | None = None  # whose instructions are open
         self._key_busy = False
+        self._direct_lock = threading.Lock()
+        self._want_direct = controller.settings.direct
 
         self.talk = controller.talk()
         self.talk_wanted = threading.Event()  # the keys for it were pressed
@@ -1199,8 +1201,20 @@ class JarvisWindow:
         return connection_text(bool(link.relay), link.relay_online, link.direct_online)
 
     def toggle_direct(self) -> None:
-        on = not self.c.settings.direct
-        self.in_background(lambda: self.c.set_direct(on), lambda _r: self.update_dynamic())
+        self._want_direct = bool(self.direct_on.get())
+
+        def work() -> None:
+            with self._direct_lock:  # a second click may come while the first is at work
+                if self._want_direct != self.c.settings.direct:
+                    self.c.set_direct(self._want_direct)
+
+        def done(r: Any) -> None:
+            if isinstance(r, Exception):
+                self.direct_on.set(self.c.settings.direct)
+                self._explain("The setting could not be changed. Try again.")
+            self.update_dynamic()
+
+        self.in_background(work, done)
 
     def pair(self) -> None:
         target = self.qr

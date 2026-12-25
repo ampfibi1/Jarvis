@@ -181,4 +181,24 @@ describe('connecting', () => {
     await jest.advanceTimersByTimeAsync(0);
     expect(closed).toHaveBeenCalledTimes(1);
   });
+  it('stays closed when the answer of the PC comes after closing', async () => {
+    const session = start().finish(hex(REPLY));
+    jest.spyOn(Initiator.prototype, 'finish').mockReturnValueOnce(session);
+    const { key } = session.reading as unknown as { key: Uint8Array };
+    const answers = new Channel({ ...session, writing: new Cipher(key) }); // the PC's side
+    const connected = jest.fn();
+    const s = linkSocket(TARGET, connected, deps)('https://jarvis-pc/v1/ws', {});
+    const opened = jest.fn();
+    s.onopen = opened;
+    direct().onopen?.();
+    direct().onmessage?.({ data: hex(REPLY).buffer });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(direct().sent).toHaveLength(2); // the greeting and the request
+    s.close();
+    // React Native may still deliver what was on the way.
+    direct().onmessage?.({ data: answers.seal(pack({ status: 101 }))[0]!.slice().buffer });
+    expect(s.readyState).toBe(3);
+    expect(opened).not.toHaveBeenCalled();
+    expect(connected).not.toHaveBeenCalled();
+  });
 });

@@ -9,6 +9,7 @@ import ipaddress
 import os
 import re
 import sys
+import threading
 import time
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -87,8 +88,16 @@ def read_settings_file(path: Path) -> dict[str, str]:
     return values
 
 
+_writing = threading.Lock()
+
+
 def write_setting(data_dir: Path, key: str, value: str) -> Path:
     """Set one key in the settings file, keeping the other lines."""
+    with _writing:  # two at once would lose one of them
+        return _write_setting(data_dir, key, value)
+
+
+def _write_setting(data_dir: Path, key: str, value: str) -> Path:
     if key not in FILE_KEYS:
         raise ConfigError(f"unsupported setting {key!r}")
     if "\n" in value or "\r" in value:
