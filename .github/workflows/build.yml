@@ -281,14 +281,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           script: |
-            timeout 180 adb shell 'until pm path android; do sleep 1; done; sleep 20' # it says "booted" too early
-            timeout 200 adb install before.apk || (adb kill-server; sleep 5; timeout 200 adb install -r before.apk)
-            adb install -r JARVIS-Android.apk
-            adb uninstall com.jarvis.mobile
-            adb install JARVIS-Android.apk
-            adb shell am start -W -n com.jarvis.mobile/.MainActivity
-            sleep 15
-            adb shell pidof com.jarvis.mobile
+            bash scripts/android/try_install.sh before.apk JARVIS-Android.apk
             python scripts/android/try_paired.py "$RUNNER_TEMP/phone"
       - uses: actions/upload-artifact@v4
         if: always()
