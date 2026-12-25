@@ -292,6 +292,16 @@ def test_the_models_of_a_service() -> None:
     assert asyncio.run(p.models()) == ["bare"]
 
 
+def test_a_wrong_key_is_noticed_where_the_list_is_public() -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/api/v1/key":
+            return error(401, "User not found.")
+        return httpx.Response(200, json={"data": [{"id": "m"}]})
+
+    with pytest.raises(ProviderError, match="rejected"):
+        asyncio.run(compatible(answer, other_service("https://openrouter.ai/api/v1")).models())
+
+
 # --- which one is asked --------------------------------------------------------------
 
 

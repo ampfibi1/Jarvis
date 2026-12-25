@@ -39,6 +39,7 @@ class Service:
     listens: str = ""  # path of its speech recognition
     hears_with: str = ""  # the model for that, if one has to be named
     billing: str = ""
+    about_key: str = ""  # asked first where everybody may read the list of models
 
 
 OPENAI_API = Service(
@@ -54,7 +55,8 @@ GROK_API = Service("grok", "Grok", "https://api.x.ai/v1", listens="/stt", billin
 
 def other_service(url: str) -> Service:
     """A service JARVIS has no page for. People know it by its address."""
-    return Service("other", urlsplit(url).hostname or "the AI service", url)
+    host = urlsplit(url).hostname or "the AI service"
+    return Service("other", host, url, about_key="/key" if host == "openrouter.ai" else "")
 
 
 def _message(body: Any) -> str:
@@ -147,9 +149,11 @@ class CompatibleProvider:
 
     async def models(self) -> list[str]:
         """The models this key can use. Costs nothing."""
-        status, body = await self._request("GET", "/models", 15)
-        if status != 200:
-            raise self._error(status, body)
+        for path in (self.service.about_key, "/models"):
+            if path:
+                status, body = await self._request("GET", path, 15)
+                if status != 200:
+                    raise self._error(status, body)
         # Most services send {"data": [...]}, some only the list.
         return chat_models({"data": body} if isinstance(body, list) else body)
 
