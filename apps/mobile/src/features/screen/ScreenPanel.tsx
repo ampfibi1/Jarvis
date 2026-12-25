@@ -155,10 +155,6 @@ export function ScreenPanel({
     setError(null);
     queue.push(p);
   };
-  useEffect(() => {
-    if (screenError) setError(screenError);
-  }, [screenError]);
-
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
     setError(null);
@@ -371,7 +367,7 @@ export function ScreenPanel({
             {toolbar}
             {pictureBox}
             {caption}
-            <ErrorText>{error}</ErrorText>
+            <ErrorText>{error ?? screenError}</ErrorText>
           </View>
           {inControl ? (
             <FadeIn style={{ width: 320, gap: space.lg }}>
@@ -387,7 +383,7 @@ export function ScreenPanel({
           {caption}
           {inControl ? mouse : null}
           {/* Below the touchpad, so a message never shifts the pad under a finger. */}
-          <ErrorText>{error}</ErrorText>
+          <ErrorText>{error ?? screenError}</ErrorText>
           {inControl ? keyboard : null}
         </>
       )}

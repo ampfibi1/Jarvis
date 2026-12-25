@@ -73,7 +73,6 @@ def test_unsafe_or_invalid_settings_refused(env: dict[str, str], tmp_path) -> No
 
 
 def test_default_data_dir_windows(monkeypatch) -> None:
-    from pathlib import Path
 
     from jarvis_desktop import config
 
@@ -85,7 +84,6 @@ def test_default_data_dir_windows(monkeypatch) -> None:
 
 
 def test_default_data_dir_posix(monkeypatch) -> None:
-    from pathlib import Path
 
     from jarvis_desktop import config
 
@@ -206,13 +204,12 @@ def test_an_apps_file_saved_by_notepad(tmp_path) -> None:
 
 def test_settings_survive_a_full_disk(tmp_path, monkeypatch) -> None:
     write_setting(tmp_path, "JARVIS_PORT", "9000")
-    whole = Path.write_text
 
-    def half(self: Path, data: str, *args: Any, **kw: Any) -> int:
-        whole(self, data[: len(data) // 2], *args, **kw)
+    def full(file: int) -> None:
+        os.truncate(file, 5)
         raise OSError(28, "No space left on device")
 
-    monkeypatch.setattr(Path, "write_text", half)
+    monkeypatch.setattr(os, "fsync", full)
     with pytest.raises(OSError, match="No space"):
         write_setting(tmp_path, "JARVIS_ISLAND", "true")
     assert read_settings_file(tmp_path / "settings.env") == {"JARVIS_PORT": "9000"}
@@ -245,3 +242,11 @@ def test_settings_saved_at_the_same_moment_are_all_kept(tmp_path) -> None:
             list(pool.map(lambda k, v=value: write_setting(tmp_path, k, v), keys))
         lines = (tmp_path / SETTINGS_FILE_NAME).read_text(encoding="utf-8").splitlines()
         assert sorted(lines) == sorted(f"{k}={value}" for k in keys)
+
+
+def test_a_settings_file_that_a_power_cut_emptied(tmp_path) -> None:
+    """Windows can leave a file full of zeros. JARVIS did not start any more."""
+    (tmp_path / "settings.env").write_bytes(b"\0" * 60)
+    assert read_settings_file(tmp_path / "settings.env") == {}
+    write_setting(tmp_path, "JARVIS_ISLAND", "false")
+    assert (tmp_path / "settings.env").read_text() == "JARVIS_ISLAND=false\n"

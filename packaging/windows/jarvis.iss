@@ -37,6 +37,11 @@ AppSupportURL=https://github.com/ampfibi1/Jarvis/blob/main/docs/INSTALL.md
 VersionInfoVersion={#AppVersion}
 CloseApplications=yes
 
+[InstallDelete]
+; The libraries and the browser app of the version before. Files that the new one no longer
+; has would stay for ever, and Python could load an old library next to the new ones.
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "{#DistDir}\*"; DestDir: "{app}"; Flags: recursesubdirs ignoreversion
 
@@ -53,6 +58,7 @@ Filename: "{app}\JARVIS.exe"; Description: "Open JARVIS now"; Flags: nowait post
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM JARVIS.exe /F"; Flags: runhidden; RunOnceId: "StopJarvis"
+Filename: "{sys}\taskkill.exe"; Parameters: "/IM jarvis-desktop.exe /F"; Flags: runhidden; RunOnceId: "StopJarvisCli"
 
 [Code]
 // Updating while JARVIS runs (it starts at sign-in) would leave files locked.

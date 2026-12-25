@@ -77,7 +77,7 @@ def read_settings_file(path: Path) -> dict[str, str]:
         return {}
     values: dict[str, str] = {}
     for n, raw in enumerate(read_text(path).splitlines(), 1):
-        line = raw.strip()
+        line = raw.strip().strip("\0")  # zeros: what a power cut can leave of a file
         if not line or line.startswith("#"):
             continue
         key, sep, value = line.partition("=")
@@ -104,14 +104,17 @@ def _write_setting(data_dir: Path, key: str, value: str) -> Path:
         raise ConfigError("setting values must be one line")
     path = data_dir / SETTINGS_FILE_NAME
     data_dir.mkdir(parents=True, exist_ok=True)
-    lines = read_text(path).splitlines() if path.is_file() else []
+    lines = read_text(path).replace("\0", "").splitlines() if path.is_file() else []
     out = [ln for ln in lines if ln.partition("=")[0].strip() != key]
     out.append(f"{key}={value}")
     text = "\n".join(out) + "\n"
     new = path.with_name(path.name + ".new")  # a full disk must not cost the old ones
     for _ in range(10):
         try:
-            new.write_text(text, encoding="utf-8")
+            with new.open("w", encoding="utf-8") as f:
+                f.write(text)
+                f.flush()
+                os.fsync(f.fileno())  # or a power cut leaves an empty file
             os.replace(new, path)
             return path
         except PermissionError:  # a virus scanner has one of them open for a moment

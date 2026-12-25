@@ -50,6 +50,15 @@ export type TalkPhase =
 const RECORDING: RecordingOptions = { ...VOICE_RECORDING, isMeteringEnabled: true };
 const POLL_MS = 150;
 
+/**
+ * Not every device tells when it has spoken: one without voices, the browser inside
+ * another app, or Chrome after a long text. Without these limits JARVIS would wait for
+ * ever. The second one is slower than any voice.
+ */
+const SPEECH_BEGINS_MS = 5_000;
+const speechEndsMs = (text: string) => 5_000 + text.length * 250;
+const quiet = () => void Speech.stop().catch(() => undefined);
+
 export function useConversation() {
   const recorder = useAudioRecorder(RECORDING);
   const [phase, setPhaseState] = useState<TalkPhase>('off');
@@ -123,22 +132,37 @@ export function useConversation() {
     setReply(text);
     const gen = genRef.current;
     const utterance = ++utteranceRef.current;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
     const next = () => {
-      if (gen === genRef.current && utterance === utteranceRef.current) then();
+      clearTimeout(timer);
+      if (over || gen !== genRef.current || utterance !== utteranceRef.current) return;
+      over = true;
+      then();
+    };
+    const waitFor = (ms: number) => {
+      clearTimeout(timer);
+      if (over) return;
+      timer = setTimeout(() => {
+        if (gen === genRef.current && utterance === utteranceRef.current) quiet();
+        next();
+      }, ms);
     };
     if (!text) {
       next();
       return;
     }
     setPhase('speaking');
-    void Speech.stop(); // a newer message replaces one still being read out
+    quiet(); // a newer message replaces one still being read out
     void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
       .catch(() => undefined)
       .then(() => {
         if (gen !== genRef.current || utterance !== utteranceRef.current) return;
-        Speech.speak(text, {
+        waitFor(SPEECH_BEGINS_MS);
+        Speech.speak(text.slice(0, Speech.maxSpeechInputLength), {
           language: speechVoice(text, langRef.current),
           rate: 1.05,
+          onStart: () => waitFor(speechEndsMs(text)),
           onDone: next,
           onStopped: () => undefined,
           onError: next,
@@ -259,7 +283,7 @@ export function useConversation() {
       setError('Microphone permission is needed to talk to JARVIS.');
       return;
     }
-    void Speech.stop();
+    quiet();
     await listen();
   }, [listen]);
 
@@ -267,7 +291,7 @@ export function useConversation() {
     activeRef.current = false;
     genRef.current += 1;
     setPhase('off');
-    void Speech.stop();
+    quiet();
     const ending = (async () => {
       // A microphone that is still starting can only be stopped once it runs.
       await startingRef.current?.catch(() => undefined);
@@ -325,7 +349,7 @@ export function useConversation() {
       activeRef.current = false;
       genRef.current += 1;
       clearPoll();
-      void Speech.stop();
+      quiet();
     },
     [],
   );

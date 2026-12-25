@@ -24,7 +24,7 @@ const mockTranscribe = jest.fn();
 const mockSubmit = jest.fn();
 const mockStop = jest.fn(() => Promise.resolve());
 const mockVoice = jest.fn();
-const mockSpeak = jest.fn((_t: string, o: { onDone: () => void }) => o.onDone());
+const mockSpeak = jest.fn((_t: string, o: { onDone: () => void; onStart?: () => void }): void => o.onDone());
 
 jest.mock('expo-audio', () => ({
   RecordingPresets: { HIGH_QUALITY: {} },
@@ -199,5 +199,33 @@ describe('the words on the screen', () => {
     await act(async () => hook.end());
     await happens('task_updated', { ...spoken, state: 'completed', message: 'Done.' });
     expect([hook.heard, hook.reply]).toEqual(['open notepad', null]);
+  });
+});
+
+describe('without a working voice', () => {
+  const normal = mockSpeak.getMockImplementation()!;
+  afterEach(() => void mockSpeak.mockImplementation(normal));
+
+  it('goes on listening when the device never says anything', async () => {
+    mockSpeak.mockImplementation(() => undefined); // no voices, or an app's own browser
+    mockTranscribe.mockRejectedValue(new Error('Gemini is overloaded'));
+    await act(async () => hook.start());
+    await sayAloud();
+    expect(hook.phase).toBe('speaking');
+    await wait(6_000);
+    expect(hook.phase).toBe('listening');
+    expect(hook.error).toBe('Gemini is overloaded');
+  });
+
+  it('does not wait for ever for the end of a long answer', async () => {
+    // Chrome can fall silent in the middle without telling.
+    mockSpeak.mockImplementation((_t, o) => o.onStart?.());
+    mockTranscribe.mockRejectedValue(new Error('x'.repeat(100)));
+    await act(async () => hook.start());
+    await sayAloud();
+    await wait(15_000); // still talking, as far as anybody knows
+    expect(hook.phase).toBe('speaking');
+    await wait(30_000);
+    expect(hook.phase).not.toBe('speaking');
   });
 });

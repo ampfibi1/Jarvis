@@ -5,7 +5,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import socket
+import sys
 import threading
 import time
 from pathlib import Path
@@ -170,8 +172,8 @@ def test_opening_the_window_twice_in_a_row(
         monkeypatch.setattr(gui, "configure_logging", lambda _l: None)
         monkeypatch.setattr(gui.time, "sleep", lambda _s: None)
         monkeypatch.setattr(gui.sys, "platform", "win32")
-        show = SimpleNamespace(send=lambda: calls.append("show"))
-        monkeypatch.setattr(gui, "ShowRequest", lambda _port: show)
+        show = SimpleNamespace(send=lambda _port: calls.append("show") or True)
+        monkeypatch.setattr(gui, "ShowRequest", show)
         monkeypatch.setattr(gui.tk, "Tk", lambda: SimpleNamespace(withdraw=lambda: None))
         monkeypatch.setattr(gui.messagebox, "showerror", lambda *_a: calls.append("problem"))
         monkeypatch.setattr("jarvis_desktop.tools.win32.set_dpi_awareness", lambda: "test")
@@ -219,3 +221,57 @@ def test_an_id_from_the_command_line_is_only_an_id(agent, capsys) -> None:
         code, out, err = run(capsys, "devices", "revoke", wrong)
         assert code == 1 and not err, wrong
         assert "not JARVIS" not in out
+
+
+def _start_window_again(monkeypatch, tmp_path, *args: str, found: list[bool]) -> tuple[int, list]:
+    said: list[str] = []
+    answers = iter(found)
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(gui, "_already_running", lambda _s: True)
+    monkeypatch.setattr(gui, "_redirect_stdio", lambda _d: None)
+    monkeypatch.setattr(gui, "configure_logging", lambda _l: None)
+    monkeypatch.setattr(gui.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(gui.sys, "platform", "win32")
+    show = SimpleNamespace(send=lambda _port: next(answers, found[-1]))
+    monkeypatch.setattr(gui, "ShowRequest", show)
+    monkeypatch.setattr(gui.tk, "Tk", lambda: SimpleNamespace(withdraw=lambda: None))
+    monkeypatch.setattr(gui.messagebox, "showinfo", lambda _t, text: said.append(text))
+    return gui.main(list(args)), said
+
+
+def test_opening_jarvis_while_another_windows_user_has_it_open(monkeypatch, tmp_path) -> None:
+    """Nothing at all happened: the running one cannot show its window to this user."""
+    code, said = _start_window_again(monkeypatch, tmp_path, found=[False])
+    assert code == 0 and "another Windows account" in said[0]
+    # Not at every sign-in, where nobody asked for it.
+    assert _start_window_again(monkeypatch, tmp_path, "--minimized", found=[False]) == (0, [])
+    # The first one is still building its window.
+    assert _start_window_again(monkeypatch, tmp_path, found=[False, False, True]) == (0, [])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows events")
+def test_the_running_window_is_asked_to_show_itself() -> None:
+    port = 100_000 + os.getpid()
+    assert not gui.ShowRequest.send(port)
+    running = gui.ShowRequest(port)
+    assert not running.asked()
+    assert gui.ShowRequest.send(port)
+    assert running.asked() and not running.asked()
+
+
+def test_the_log_of_the_window_does_not_grow_for_ever(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(gui, "LOG_MAX", 100)
+    log = tmp_path / "logs" / "jarvis-window.log"
+    log.parent.mkdir()
+    for size, left in ((50, 50), (500, 0)):
+        log.write_bytes(b"x" * size)
+        monkeypatch.setattr(sys, "stdout", None)
+        monkeypatch.setattr(sys, "stderr", None)
+        gui._redirect_stdio(tmp_path)
+        stream = sys.stderr
+        monkeypatch.undo()
+        monkeypatch.setattr(gui, "LOG_MAX", 100)
+        assert stream is not None
+        stream.close()
+        assert log.stat().st_size == left
+    assert (log.parent / "jarvis-window.old.log").stat().st_size == 500

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { saveCredential } from '../../services/credentials';
+import { canKeepCredential, saveCredential } from '../../services/credentials';
 import { HttpError, pair } from '../../services/http';
 import { linkFetch } from '../../services/link/api';
 import { startSession } from '../../services/session';
@@ -18,6 +18,9 @@ export function explain(e: unknown): string {
   return "Can't reach your PC. Check that JARVIS is open there and that this device is online, or on the same Wi-Fi.";
 }
 
+export const CANNOT_KEEP =
+  'This device cannot keep the key for your PC, so nothing was paired. In a browser, allow site data (cookies) for this page or leave private browsing, then try again.';
+
 /** Exchange the one-time code for this device's own key, and start. */
 export function usePair(onPaired: () => void) {
   const [busy, setBusy] = useState(false);
@@ -29,6 +32,11 @@ export function usePair(onPaired: () => void) {
     const { baseUrl, link } = target;
     const deviceName = name.trim().slice(0, 40) || fallbackName;
     try {
+      // First, because the code works only once.
+      if (!(await canKeepCredential())) {
+        setError(CANNOT_KEEP);
+        return;
+      }
       const r = await pair(baseUrl, target.code, deviceName, link && linkFetch(link));
       const cred = {
         baseUrl,

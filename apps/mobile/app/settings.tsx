@@ -17,6 +17,7 @@ export default function SettingsScreen() {
   const cred = currentCredential();
   const status = useAppState((s) => s.status);
   const routines = useAppState((s) => s.routines);
+  useAppState((s) => s.connection); // describeRoute depends on it
 
   const onDelete = (id: number, name: string) =>
     confirm('Delete this routine?', `"${name}" is removed from the PC.`, 'Delete', () => {
@@ -29,10 +30,12 @@ export default function SettingsScreen() {
       'The key is deleted from this device. Also press Remove next to it in the JARVIS window on the PC, so it can never be used again.',
       'Unpair',
       () => {
-        void unpair().then(() => {
-          setPairingStatus('unpaired');
-          router.replace('/pair');
-        });
+        void unpair()
+          .catch((e) => notify('The key could not be deleted', describeError(e)))
+          .then(() => {
+            setPairingStatus('unpaired');
+            router.replace('/pair');
+          });
       },
     );
 

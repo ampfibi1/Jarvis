@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -766,3 +767,43 @@ def test_tasks_run_when_their_history_cannot_be_saved(ai, ai_state) -> None:
     for _ in range(2):  # and the first does not block the second
         submit(ai, "open notepad")
         wait_until(ai, task_state("completed"))
+
+
+@pytest.mark.parametrize("damage", ["words", "zeros", "half", "inside"])
+def test_a_damaged_database_does_not_keep_jarvis_from_starting(tmp_path, damage: str) -> None:
+    path = tmp_path / "jarvis.db"
+    db = Database(path)
+    for n in range(200):
+        at = f"2026-01-01T00:00:{n:03}"
+        body = {"task_id": f"{n}", "created_at": at, "updated_at": at, "state": "completed"}
+        db.save_task({**body, "message": "x" * 200})
+    db.close()
+    good = path.read_bytes()
+    middle = len(good) // 2
+    path.write_bytes(
+        {
+            "words": b"not a database" * 100,
+            "zeros": b"\0" * 8192,
+            "half": good[:middle],
+            "inside": good[: middle - 4096] + b"\xff" * 8192 + good[middle + 4096 :],
+        }[damage]
+    )
+    broken = path.read_bytes()
+    (tmp_path / "jarvis.db-journal").write_bytes(b"old")
+    db = Database(path)
+    assert db.recent_tasks() == []
+    assert db.execute("SELECT * FROM devices") == []
+    db.close()
+    assert (tmp_path / "jarvis.db.damaged").read_bytes() == broken  # nothing is deleted
+    Database(path).close()
+
+
+def test_a_database_that_is_only_busy_is_not_put_aside(tmp_path) -> None:
+    path = tmp_path / "jarvis.db"
+    Database(path).close()
+    other = sqlite3.connect(path, isolation_level=None)
+    other.execute("BEGIN EXCLUSIVE")
+    with pytest.raises(sqlite3.OperationalError):
+        Database(path, wait_s=0.1)
+    other.close()
+    assert not (tmp_path / "jarvis.db.damaged").exists()

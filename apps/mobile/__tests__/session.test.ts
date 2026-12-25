@@ -1,7 +1,7 @@
 import * as http from '../src/services/http';
 import type { DeviceCredential } from '../src/services/credentials';
 import { AgentRequestError } from '../src/services/agentClient';
-import { endSession, refreshTasks, send, serverNow, startSession } from '../src/services/session';
+import { currentCredential, endSession, refreshTasks, send, serverNow, startSession } from '../src/services/session';
 import { store } from '../src/state/store';
 import type { Task } from '../src/protocol/types';
 import { task } from './helpers/fixtures';
@@ -24,6 +24,12 @@ jest.mock('../src/services/agentClient', () => ({
     request = (type: string) => mockRequest(type);
   },
 }));
+jest.mock('../src/services/secureStorage', () => ({
+  getItem: () => Promise.resolve(mockStored),
+  setItem: (_k: string, v: string) => Promise.resolve(void (mockStored = v)),
+  deleteItem: () => Promise.resolve(void (mockStored = null)),
+}));
+let mockStored: string | null = null;
 const mockRequest = jest.fn();
 let mockState: (s: string) => void = () => undefined;
 
@@ -73,4 +79,28 @@ it('follows the clock of the PC when it was corrected while connected', async ()
   await expect(send('control.take', {})).rejects.toThrow();
   expect(mockRequest).toHaveBeenCalledTimes(2); // not for ever
   endSession();
+});
+
+describe('two tabs of one browser', () => {
+  const removed = () => Promise.reject(new http.HttpError(401, 'UNAUTHORIZED', ''));
+
+  it('a tab with an old key does not delete the new one', async () => {
+    (http.listTasks as jest.Mock).mockImplementation(removed);
+    mockStored = JSON.stringify(pc('again')); // paired again in the other tab
+    startSession(pc('removed'));
+    (http.listTasks as jest.Mock).mockResolvedValue([]);
+    await new Promise((done) => setTimeout(done, 10));
+    expect(JSON.parse(mockStored!).deviceId).toBe('again');
+    expect(currentCredential()?.deviceId).toBe('again');
+    endSession();
+  });
+
+  it('a removed device is still forgotten', async () => {
+    (http.listTasks as jest.Mock).mockImplementation(removed);
+    mockStored = JSON.stringify(pc('removed'));
+    startSession(pc('removed'));
+    await new Promise((done) => setTimeout(done, 10));
+    expect(mockStored).toBeNull();
+    expect(currentCredential()).toBeNull();
+  });
 });

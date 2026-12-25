@@ -43,7 +43,7 @@ Files (all under `%LOCALAPPDATA%\Jarvis`, override with `JARVIS_DATA_DIR`):
 |---|---|
 | `session.token` | bearer token for this run; recreated at start, deleted at clean exit |
 | `logs\audit.jsonl` | audit trail (rotated at 5 MB × 5) |
-| `jarvis.db` | paired devices (secret hashes only) and task history |
+| `jarvis.db` | paired devices (secret hashes only) and task history. A damaged one becomes `jarvis.db.damaged`, and JARVIS starts with a new one |
 | `apps.toml` | optional allowlist override (see `docs/examples/apps.example.toml`) |
 
 Settings are environment variables; see `.env.example`.

@@ -72,12 +72,19 @@ MENU: tuple[tuple[Tab, str], ...] = (
 )
 
 
+LOG_MAX = 5_000_000  # of the window's log, in bytes; the one before is kept
+
+
 def _redirect_stdio(data_dir: Path) -> None:
     """Windowed builds have no console: send output to a log file instead."""
     if sys.stderr is None or sys.stdout is None:
         logs = data_dir / "logs"
         logs.mkdir(parents=True, exist_ok=True)
-        stream = open(logs / "jarvis-window.log", "a", encoding="utf-8", buffering=1)  # noqa: SIM115
+        path = logs / "jarvis-window.log"
+        with contextlib.suppress(OSError):  # not there yet, or still in use
+            if path.stat().st_size > LOG_MAX:
+                path.replace(logs / "jarvis-window.old.log")
+        stream = open(path, "a", encoding="utf-8", buffering=1)  # noqa: SIM115
         sys.stdout = sys.stdout or stream
         sys.stderr = sys.stderr or stream
 
@@ -1365,21 +1372,56 @@ class ShowRequest:  # pragma: no cover - Windows only
             wintypes.LPCWSTR,
         )
         self._k.CreateEventW.restype = wintypes.HANDLE
-        self._k.SetEvent.argtypes = (wintypes.HANDLE,)
         self._k.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
-        # Opens the same event if it exists. "Local": this Windows session only.
-        self._event = self._k.CreateEventW(None, False, False, f"Local\\JARVIS-show-{port}")
+        self._event = self._k.CreateEventW(None, False, False, self._name(port))
 
-    def send(self) -> None:
+    @staticmethod
+    def _name(port: int) -> str:
+        return f"Local\\JARVIS-show-{port}"  # "Local": this Windows session only
+
+    @classmethod
+    def send(cls, port: int) -> bool:
+        """False: no window of JARVIS in this Windows session."""
         import ctypes
+        from ctypes import wintypes
 
         if sys.platform != "win32":
             raise OSError("Windows only")
+        k = ctypes.WinDLL("kernel32")
+        k.OpenEventW.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.LPCWSTR)
+        k.OpenEventW.restype = wintypes.HANDLE
+        k.SetEvent.argtypes = k.CloseHandle.argtypes = (wintypes.HANDLE,)
+        may_set = 0x0002
+        event = k.OpenEventW(may_set, False, cls._name(port))
+        if not event:
+            return False
         ctypes.WinDLL("user32").AllowSetForegroundWindow(-1)  # any process may come forward
-        self._k.SetEvent(self._event)
+        k.SetEvent(event)
+        k.CloseHandle(event)
+        return True
 
     def asked(self) -> bool:
         return bool(self._k.WaitForSingleObject(self._event, 0) == 0)
+
+
+def _show_running(port: int, quiet: bool) -> None:
+    if sys.platform != "win32":
+        tk.Tk().withdraw()
+        messagebox.showinfo("JARVIS", "JARVIS is already running (check the taskbar).")
+        return
+    for _ in range(20):  # it may still be building its window
+        if ShowRequest.send(port):
+            return
+        time.sleep(0.5)
+    if quiet:
+        return
+    tk.Tk().withdraw()
+    messagebox.showinfo(
+        "JARVIS",
+        "JARVIS is already running on this PC, but in another Windows account or without "
+        "its window.\n\nOnly one can run at a time. Quit that one first, then open JARVIS "
+        "again.",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1395,11 +1437,7 @@ def main(argv: list[str] | None = None) -> int:
     _redirect_stdio(settings.data_dir)
     configure_logging(settings.log_level)
     if _already_running(settings):
-        if sys.platform == "win32":
-            ShowRequest(settings.port).send()
-        else:
-            tk.Tk().withdraw()
-            messagebox.showinfo("JARVIS", "JARVIS is already running (check the taskbar).")
+        _show_running(settings.port, ns.minimized)
         return 0
 
     from jarvis_desktop.runtime import AdminRefusedError, PortTakenError, Runtime
@@ -1410,8 +1448,7 @@ def main(argv: list[str] | None = None) -> int:
         # Opened twice in a row: the first one is still starting.
         for _ in range(10):
             if _already_running(settings):
-                if sys.platform == "win32":
-                    ShowRequest(settings.port).send()
+                _show_running(settings.port, ns.minimized)
                 return 0
             time.sleep(1)
         tk.Tk().withdraw()

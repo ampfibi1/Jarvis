@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import os
 import sqlite3
 import threading
 from pathlib import Path
@@ -43,17 +45,40 @@ CREATE INDEX IF NOT EXISTS tasks_created ON tasks(created_at);
 """
 
 
+def _open(name: str, wait_s: float) -> sqlite3.Connection:
+    conn = sqlite3.connect(name, timeout=wait_s, check_same_thread=False, isolation_level=None)
+    try:
+        conn.row_factory = sqlite3.Row
+        conn.executescript(SCHEMA)
+        found = conn.execute("PRAGMA quick_check(1)").fetchone()[0]
+        if found != "ok":
+            raise sqlite3.DatabaseError(found)
+    except BaseException:
+        conn.close()
+        raise
+    return conn
+
+
 class Database:
-    def __init__(self, path: Path | None) -> None:
-        if path is not None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-        self._conn = sqlite3.connect(
-            str(path) if path else ":memory:", check_same_thread=False, isolation_level=None
-        )
-        self._conn.row_factory = sqlite3.Row
+    def __init__(self, path: Path | None, wait_s: float = 5.0) -> None:
         self._lock = threading.Lock()
-        with self._lock:
-            self._conn.executescript(SCHEMA)
+        if path is None:
+            self._conn = _open(":memory:", wait_s)
+            return
+        path.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            self._conn = _open(str(path), wait_s)
+        except sqlite3.OperationalError:  # locked, or a full disk: the file itself is good
+            raise
+        except sqlite3.DatabaseError as e:
+            # Damaged, by a power cut or a bad disk. JARVIS must still start: phones have to
+            # be paired again, and the old file stays next to the new one.
+            log.warning("the database is damaged, starting a new one: %s", e)
+            os.replace(path, path.with_name(path.name + ".damaged"))
+            for rest in ("-journal", "-wal", "-shm"):  # would be taken for the new one's
+                with contextlib.suppress(FileNotFoundError):
+                    path.with_name(path.name + rest).unlink()
+            self._conn = _open(str(path), wait_s)
 
     def execute(self, sql: str, params: tuple[Any, ...] = ()) -> list[sqlite3.Row]:
         with self._lock:

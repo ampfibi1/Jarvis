@@ -49,9 +49,19 @@ export function clockOffset(): number {
 export const REMOVED_NOTICE =
   'This device is no longer paired with the PC (it was removed there, or JARVIS was reinstalled). Pair it again.';
 
-/** The PC refused our credential: forget it and go back to pairing. */
-async function onCredentialRejected(): Promise<void> {
-  await unpair();
+const sameKey = (a: DeviceCredential | null, b: DeviceCredential) =>
+  a !== null && a.deviceId === b.deviceId && a.secret === b.secret;
+
+/** The PC refused this credential: forget it and go back to pairing. */
+async function onCredentialRejected(c: DeviceCredential): Promise<void> {
+  // Tabs of one browser share the storage. Another one may have paired again since.
+  const stored = await loadCredential().catch(() => null);
+  if (credential !== c) return;
+  if (stored && !sameKey(stored, c)) {
+    startSession(stored);
+    return;
+  }
+  await unpair().catch(() => undefined); // gone from memory at least
   setPairingNotice(REMOVED_NOTICE);
   setPairingStatus('unpaired');
 }
@@ -70,7 +80,7 @@ function probeCredential(): void {
       if (credential === c) store.dispatch({ kind: 'tasks_loaded', tasks });
     })
     .catch((e) => {
-      if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
+      if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected(c);
     });
 }
 
@@ -115,7 +125,9 @@ function onConnected(c: DeviceCredential, r: Route, about: Record<string, unknow
   const direct = newDirect(c.link, about.direct);
   if (!direct) return;
   c.link.direct = direct;
-  void saveCredential(c);
+  void loadCredential()
+    .then((stored) => (sameKey(stored, c) ? saveCredential(c) : undefined))
+    .catch(() => undefined); // it is told again with the next connection
 }
 
 /** Shown in the settings. */
@@ -164,7 +176,7 @@ export async function refreshTasks(limit = 20): Promise<boolean> {
     return true;
   } catch (e) {
     // Offline: the History screen shows what we have.
-    if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
+    if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected(c);
     return false;
   }
 }
