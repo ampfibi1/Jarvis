@@ -21,6 +21,7 @@ import type {
   CommandType,
   Language,
   ManualInputPayload,
+  VoiceState,
   TaskSource,
 } from '../protocol/types';
 
@@ -228,6 +229,11 @@ export const respondApproval = (
   decision: 'approve' | 'reject',
   stepHash: string,
 ) => send('approval.respond', { approval_id: approvalId, decision, step_hash: stepHash }, taskId);
+
+/** Only for show on the PC: older versions do not know it, and no answer is needed. */
+export function showVoice(state: VoiceState): void {
+  if (client) void client.request('voice.state', { state }).catch(() => undefined);
+}
 
 export const takeControl = () => send('control.take', {});
 export const releaseControl = () => send('control.release', {});

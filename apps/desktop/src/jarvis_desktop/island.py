@@ -20,7 +20,9 @@ from typing import Any, Literal
 
 from jarvis_desktop.orchestration.instant import done_word
 
-Mode = Literal["idle", "working", "waiting", "control", "done", "failed", "stopped"]
+Mode = Literal[
+    "idle", "listening", "thinking", "working", "waiting", "control", "done", "failed", "stopped"
+]
 RGB = tuple[int, int, int]
 
 # Sizes in 96-dpi pixels.
@@ -50,6 +52,8 @@ _GREEN, _RED = ((143, 240, 192), (10, 90, 60)), ((255, 138, 146), (176, 12, 34))
 
 LOOKS: dict[Mode, Look] = {
     "idle": Look(*_BLUE, 0.7, 0.1),
+    "listening": Look(*_BLUE, 0.7, 0.15),
+    "thinking": Look(*_BLUE, 1.3, 0.35),
     "working": Look(*_BLUE, 1.9, 0.5),
     "waiting": Look(*_AMBER, 1.1, 0.25),
     "control": Look(*_GREEN, 1.0, 0.2),
@@ -98,6 +102,11 @@ class Island:
             if self._running and self._running == task.get("task_id"):
                 self._finish(task, now)
             self._running = None
+            voice = status.get("voice")
+            if voice == "listening":
+                return View("listening", "Listening")
+            if voice == "thinking":
+                return View("thinking", "One moment")
             if status.get("control_owner") == "human":
                 return View("control", "Controlled from your phone", stop=True)
             return None

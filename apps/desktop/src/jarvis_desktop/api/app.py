@@ -48,6 +48,7 @@ from jarvis_desktop.protocol.envelopes import (
     TaskRefPayload,
     TaskSubmitPayload,
     ToolInvokePayload,
+    VoiceStatePayload,
 )
 from jarvis_desktop.security.auth import token_matches
 from jarvis_desktop.security.devices import LOCAL, DeviceRegistry, PairingError, Principal
@@ -138,6 +139,10 @@ class Hub:
 # --------------------------------------------------------------------------
 
 
+# A phone that goes silent without saying so is not believed for ever.
+VOICE_SECONDS = {"listening": 120.0, "thinking": 45.0}
+
+
 @dataclass
 class AgentState:
     token: str
@@ -171,6 +176,8 @@ class AgentState:
     # Event loop serving the API; set at startup so OS threads (the global stop
     # hotkey) can hand work to it safely.
     loop: asyncio.AbstractEventLoop | None = field(default=None, init=False)
+    # Phones that listen or think right now, and until when that is believed.
+    voices: dict[str, tuple[str, float]] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
         self.replay = ReplayGuard(self.boot_time)
@@ -191,6 +198,17 @@ class AgentState:
             url_allowlist=self.ai_url_allowlist,
             settle_s=self.settle_s,
         )
+
+    def set_voice(self, who: str, voice: str) -> None:
+        self.voices.pop(who, None)
+        if voice != "off":
+            self.voices[who] = (voice, time.monotonic() + VOICE_SECONDS[voice])
+
+    @property
+    def voice(self) -> str | None:
+        now = time.monotonic()
+        said = [voice for voice, until in list(self.voices.values()) if until > now]
+        return said[-1] if said else None
 
     def stop_from_thread(self, source: str) -> None:
         """Emergency stop requested from a non-async thread (e.g. a hotkey).
@@ -456,6 +474,11 @@ async def _run_command(
     if t == "control.release":
         return state.event("control_changed", release_control(state, principal.name), rid, tid)
 
+    if t == "voice.state":
+        said = VoiceStatePayload.model_validate(cmd.payload)
+        state.set_voice(principal.device_id or principal.name, said.state)
+        return state.event("status", status_payload(state), rid, tid)
+
     if t == "routine.run":
         chosen = RoutineRefPayload.model_validate(cmd.payload)
         if ex.control.owner == "human":
@@ -529,6 +552,7 @@ def status_payload(state: AgentState) -> dict[str, Any]:
         "apps": ex.ctx.apps.ids(),
         "control_owner": ex.control.owner,
         "control_by": ex.control.by,
+        "voice": state.voice,
         "planner": "configured" if state.provider_factory() is not None else "not_configured",
         "active_task": active.to_dict() if active is not None else None,
         "pending_approvals": state.approvals.pending(),
@@ -825,6 +849,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
                 await writer
             state.executor.audit.write("ws_disconnected", actor=principal.name)
             if principal.device_id and not state.hub.device_connected(principal.device_id):
+                state.set_voice(principal.device_id, "off")
                 state.tasks.on_device_disconnected(principal.device_id)
 
     return app

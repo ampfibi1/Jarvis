@@ -3,6 +3,7 @@ transcription and remote-hostname handling (fake desktop, scripted model)."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -454,3 +455,31 @@ def test_failed_transcription_is_reported_and_audited(phone, rstate, provider, m
     r = c.post("/v1/transcribe", content=b"abc", headers={"Content-Type": "audio/mp4"})
     assert r.status_code == 502 and "overloaded" in r.json()["payload"]["message"]
     assert rstate.executor.audit.records[-1]["event"] == "transcribe_failed"
+
+
+def test_the_bar_knows_that_a_phone_listens(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": None, "boot_id": None})
+        assert ws.receive_json()["payload"]["voice"] is None
+        for said, shown in (("listening", "listening"), ("thinking", "thinking"), ("off", None)):
+            ws.send_json(envelope("voice.state", {"state": said}))
+            assert recv_until(ws, "status")["payload"]["voice"] == shown
+        ws.send_json(envelope("voice.state", {"state": "singing"}))
+        assert recv_until(ws, "error")["payload"]["code"] == "INVALID_ENVELOPE"
+        ws.send_json(envelope("voice.state", {"state": "listening"}))
+        recv_until(ws, "status")
+    for _ in range(50):  # gone without a word: nobody listens any more
+        if rstate.voice is None:
+            break
+        time.sleep(0.05)
+    assert rstate.voice is None
+
+
+def test_a_silent_phone_is_not_believed_for_ever(rstate, monkeypatch) -> None:
+    rstate.set_voice("phone", "listening")
+    assert rstate.voice == "listening"
+    later = time.monotonic() + 121
+    monkeypatch.setattr("jarvis_desktop.api.app.time.monotonic", lambda: later)
+    assert rstate.voice is None

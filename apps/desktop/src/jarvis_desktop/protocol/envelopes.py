@@ -122,6 +122,7 @@ CommandType = Literal[
     "routine.save",
     "routine.run",
     "routine.delete",
+    "voice.state",
 ]
 
 
@@ -214,6 +215,12 @@ class ScreenCapturePayload(_Strict):
 class RoutineSavePayload(_Strict):
     task_id: UUID
     name: Annotated[str, Field(min_length=2, max_length=60)]
+
+
+class VoiceStatePayload(_Strict):
+    """What the phone's microphone is doing, for the water bar."""
+
+    state: Literal["listening", "thinking", "off"]
 
 
 class RoutineRefPayload(_Strict):

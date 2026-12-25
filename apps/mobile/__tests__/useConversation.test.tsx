@@ -21,6 +21,7 @@ const mockRec = {
 const mockTranscribe = jest.fn();
 const mockSubmit = jest.fn();
 const mockStop = jest.fn(() => Promise.resolve());
+const mockVoice = jest.fn();
 const mockSpeak = jest.fn((_t: string, o: { onDone: () => void }) => o.onDone());
 
 jest.mock('expo-audio', () => ({
@@ -47,6 +48,7 @@ jest.mock('../src/services/session', () => ({
   currentCredential: () => ({ baseUrl: 'https://pc' }),
   describeError: (e: Error) => e.message,
   emergencyStop: () => mockStop(),
+  showVoice: (v: string) => mockVoice(v),
   submitTask: (t: string) => mockSubmit(t),
 }));
 
@@ -142,4 +144,17 @@ it('turns off after a long silence', async () => {
   expect(hook.phase).toBe('off');
   expect(mockRec.running).toBe(false);
   expect(mockTranscribe).not.toHaveBeenCalled();
+});
+
+it('lets the bar on the PC listen along', async () => {
+  mockVoice.mockClear();
+  let heard: (r: unknown) => void = () => undefined;
+  mockTranscribe.mockReturnValue(new Promise((r) => (heard = r)));
+  mockSubmit.mockResolvedValue({ type: 'task_created', payload: { task: { task_id: 't1' } } });
+  await act(async () => hook.start());
+  expect(mockVoice.mock.calls).toEqual([['listening']]);
+  await sayAloud();
+  expect(mockVoice.mock.calls).toEqual([['listening'], ['thinking']]);
+  await act(async () => heard({ text: 'open notepad', language: 'en' }));
+  expect(mockVoice.mock.calls).toEqual([['listening'], ['thinking'], ['off']]);
 });

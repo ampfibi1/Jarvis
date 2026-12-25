@@ -124,6 +124,8 @@ export type ManualInputPayload = {
   [K in ManualTool]: { tool: K; args: ManualToolArgs[K] };
 }[ManualTool];
 
+export type VoiceState = 'listening' | 'thinking' | 'off';
+
 /** Map of command type -> payload shape. */
 export interface CommandPayloads {
   'tool.invoke': { tool: string; args?: Record<string, unknown> };
@@ -142,6 +144,8 @@ export interface CommandPayloads {
   };
   'control.take': Record<string, never>;
   'control.release': Record<string, never>;
+  /** What the microphone is doing, for the water bar on the PC. */
+  'voice.state': { state: VoiceState };
   'manual.input': ManualInputPayload;
   'screen.capture': { monitor: number; max_width: number };
   'routine.save': { task_id: string; name: string };
@@ -357,6 +361,7 @@ export const RESPONSE_EVENT: { [K in CommandType]: EventType } = {
   'approval.respond': 'approval_resolved',
   'control.take': 'control_changed',
   'control.release': 'control_changed',
+  'voice.state': 'status',
   'manual.input': 'tool_result',
   'screen.capture': 'screenshot',
   'routine.save': 'routines_changed',

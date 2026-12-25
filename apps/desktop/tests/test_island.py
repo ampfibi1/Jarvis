@@ -211,3 +211,15 @@ def test_a_place_saved_by_an_older_version_does_no_harm(tmp_path: Path) -> None:
     file = tmp_path / "settings.env"
     file.write_text("JARVIS_ISLAND=true\nJARVIS_ISLAND_PLACE=0.200\n", encoding="utf-8")
     assert read_settings_file(file)["JARVIS_ISLAND"] == "true"
+
+
+def test_listens_along_with_the_phone() -> None:
+    island = Island()
+    assert island.view({"state": "ready", "voice": "listening"}, 0).mode == "listening"
+    assert island.view({"state": "ready", "voice": "thinking"}, 1).mode == "thinking"
+    assert island.view({"state": "ready", "voice": None}, 2).mode == "idle"
+    # A stop, a question or a running step matters more.
+    assert island.view({"state": "stopped", "voice": "listening"}, 3).mode == "stopped"
+    asks = {"task_id": "a", "state": "needs_user_input", "question": "Which one?"}
+    said = island.view({"state": "ready", "voice": "listening", "active_task": asks}, 4)
+    assert said.text == "Which one?"
