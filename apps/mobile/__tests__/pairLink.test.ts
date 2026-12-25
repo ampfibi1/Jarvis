@@ -17,6 +17,14 @@ describe('the QR code of the PC window', () => {
     });
   });
 
+  it('a link for the app may name the relay, but only a safe one', () => {
+    const link = (r: string) => pairTarget({ k: K, c: 'ABCD2345', i: I, r })?.link;
+    expect(link('https://relay.example.com')).toMatchObject({ relay: 'https://relay.example.com', room: I });
+    for (const bad of ['http://relay.example.com', 'https://a@relay.example.com', 'https://relay.example.com/x']) {
+      expect(link(bad)).toBeUndefined();
+    }
+  });
+
   it('knows the codes of older versions', () => {
     expect(parsePairLink('jarvis://pair?u=https%3A%2F%2Fpc.tail1.ts.net&c=ABCD2345')).toBe('old');
     expect(parsePairLink('https://pc.tail1.ts.net/pair#c=ABCD2345')).toBe('old');

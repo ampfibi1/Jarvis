@@ -1,7 +1,7 @@
 /**
  * The QR code in the PC's JARVIS window is a link in one of two forms:
  *   https://<relay>/pair#k=<PC's key>&c=<one-time code>&i=<room>[&d=<addresses>]
- *   jarvis://pair?k=<PC's key>&c=<one-time code>&d=<addresses>     (no relay)
+ *   jarvis://pair?k=<PC's key>&c=<one-time code>&d=<addresses>[&i=<room>&r=<relay>]
  *
  * The first opens JARVIS in a browser when a camera app reads it; the app here reads
  * both. A link that was only opened, not scanned in the app, still needs one tap.
@@ -12,10 +12,11 @@ import { PAIR_CODE_LEN, cleanPairCode } from './pairCode';
 
 export type PairTarget = { baseUrl: string; code: string; link?: LinkTarget };
 
-export type PairFields = Partial<Record<'k' | 'c' | 'i' | 'd' | 'u', string | null>>;
+export type PairFields = Partial<Record<'k' | 'c' | 'i' | 'd' | 'r' | 'u', string | null>>;
 
 export function pairTarget(fields: PairFields, relay?: string): PairTarget | null {
-  const link = linkTarget({ key: fields.k, relay, room: fields.i, direct: fields.d });
+  const by = relay ?? (RELAY.test(fields.r ?? '') ? fields.r : undefined);
+  const link = linkTarget({ key: fields.k, relay: by, room: fields.i, direct: fields.d });
   const code = cleanPairCode(fields.c ?? '');
   if (!link || code.length !== PAIR_CODE_LEN || !/^[A-Z0-9]+$/.test(code)) return null;
   return { baseUrl: LINK_BASE, code, link };
@@ -25,6 +26,7 @@ export function fieldsOf(query: string): PairFields {
   return Object.fromEntries(new URLSearchParams(query));
 }
 
+const RELAY = /^https:\/\/[a-z0-9.-]+(?::\d+)?$/;
 const HTTPS = /^(https:\/\/[a-z0-9.-]+(?::\d+)?)\/pair#(.+)$/i;
 const APP = /^jarvis:\/\/pair\/?\?(.+)$/i;
 
