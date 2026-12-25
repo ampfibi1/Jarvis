@@ -1276,6 +1276,16 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **Without a phone** the window counts as set up once there is an AI key (`JarvisWindow.set_up`); "Use this PC" on the first page leads to the key.
 - **Shared words:** "stop" and JARVIS's own sentences come from the app. After a change in `stopWords.ts` or `spoken.ts` run `python scripts/sync_words.py`; a test compares them.
 - **Settings:** `JARVIS_PC_VOICE` (button and keys) and `JARVIS_SPEAK` (read aloud), both on.
+- **After 0.10.0** (branch `claude/pc-voice-fixes`): every STOP ends the conversation (`Talk._watch`), softer voices count, a microphone that sends nothing between words is no error, and a task that a phone paused can go on from the note.
 - **Checked:** the whole program with a made-up voice and a pretend desktop, Gemini with a computer-made voice, the owner's microphone (loudness only), and that the program in front stays in front.
 - **Not checked:** a person really talking to it, other microphones, noisy rooms, OpenRouter for speech.
 - **Not there:** a wake word. It would need a microphone that is always on.
+
+## 2026-12-26: four languages, and installing without warnings (v0.11.0)
+
+- **Languages**: English, Spanish, Arabic and Hindi on the phone and on the PC (`languages.py`, `i18n/language.ts`); the words live in `words.json` and `app_words.json`, kept alike by `scripts/sync_words.py`. Real speech in them was tried only with a stand-in AI.
+- **Phones**: the browser version offers **Install** itself (`features/install`), and scans the QR code in the page (`QrScanner.web.tsx`). An iPhone's Home Screen icon needs that: it does not share Safari's memory.
+- **Windows**: `packaging/windows/store` makes and tries a Microsoft Store package on every build. It needs the owner's Store account; `docs/STORES.md` has the steps. In it, programs and pages must be started through `tools/package.py`.
+- **Any PC**: a graphics driver that draws white, black or a box is never shown (`island_art.one_colour`, `door._one_colour`, `paint.ts looksWrong`), GitHub photographs the ball on a PC without a graphics card (`test_island_screen.py`), and `gui._start` takes a free port when another program has 8765.
+- **Installers are tried on GitHub**: `JARVIS-Setup.exe` is installed, updated and removed (`/ASADMIN=yes` is only for that), and the Android app updates the published one on Android 7 and 15.
+- **Connections**: a device with too many loses its oldest one, not its newest. Before, a page that was reloaded a few times stayed on "Connecting...".

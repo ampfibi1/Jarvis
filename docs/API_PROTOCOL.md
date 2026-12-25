@@ -108,7 +108,7 @@ With your own HTTPS proxy in front of the agent, set `JARVIS_PUBLIC_HOSTNAMES=<i
 | POST | `/v1/pair` | none (the code is the credential); rate-limited | `{"code","device_name"}` → `{"device_id","device_secret","agent_name"}` |
 | GET | `/v1/devices` | local token only | list paired devices |
 | POST | `/v1/devices/{id}/revoke` | local token only | revoke a device (closes its sockets) |
-| POST | `/v1/transcribe` | local or device | body = audio bytes (`audio/mp4`, `audio/m4a`, `audio/aac`, `audio/wav`, `audio/webm`, `audio/ogg`; ≤ 4 MB, ≤ 60 s) → `{"text","language"}`; `language` is a BCP-47 tag (`en`, `es`, `zh-Hans`), `banglish` or `mixed` |
+| POST | `/v1/transcribe` | local or device | body = audio bytes (`audio/mp4`, `audio/m4a`, `audio/aac`, `audio/wav`, `audio/webm`, `audio/ogg`; ≤ 4 MB, ≤ 60 s) → `{"text","language"}`; `language` is a BCP-47 tag (`en`, `es`, `zh-Hans`), `banglish` or `mixed`. The device's language setting comes with the type: `Content-Type: audio/mp4; language=es` |
 | GET | `/v1/ws` | local or device (header) | WebSocket carrying command envelopes up and event envelopes down |
 | GET | `/v1/tasks` | local or device | recent task history (`?limit=20`) |
 | GET | `/v1/routines` | local or device | saved routines |

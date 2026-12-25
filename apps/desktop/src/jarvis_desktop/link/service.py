@@ -9,6 +9,7 @@ import logging
 import random
 import socket
 import threading
+import time
 from typing import Any
 
 from websockets.asyncio.client import ClientConnection
@@ -21,13 +22,16 @@ from jarvis_desktop.link.channel import Closed, serve
 from jarvis_desktop.link.frames import CLOSE, DATA, HEAD, OPEN, frame, parse
 from jarvis_desktop.link.identity import Identity
 from jarvis_desktop.link.noise import MAX_MESSAGE
+from jarvis_desktop.proxy import proxy_for
 
 log = logging.getLogger(__name__)
 
 MAX_PHONES = 16  # connections at the same time, not paired phones
 MAX_WAITING = 256  # messages of one phone; a recording of 4 MB is 64
 LISTEN_AGAIN_S = 3.0  # when the port is taken
+SEND_S = 60.0  # for one message, at most 64 KB
 RETRY_S = (1, 2, 5, 10, 30, 60)
+STEADY_S = 30  # a connection that lasted this long was a good one
 DIRECT_PATH = "/link"
 
 
@@ -57,6 +61,19 @@ def _is_home_address(address: str) -> bool:
     return ip.is_private and not ip.is_loopback and not ip.is_link_local
 
 
+async def _give(ws: ServerConnection | ClientConnection, data: bytes) -> None:
+    """Send, but not for ever: an app that the phone froze keeps its connection and takes
+    nothing, and the pings that should notice it wait behind the same message."""
+    try:
+        async with asyncio.timeout(SEND_S):
+            await ws.send(data)
+    except ConnectionClosed:
+        raise Closed("connection closed") from None
+    except TimeoutError:
+        ws.transport.abort()
+        raise Closed("nobody takes the messages") from None
+
+
 class _SocketPipe:
     """A phone that is connected directly."""
 
@@ -64,10 +81,7 @@ class _SocketPipe:
         self._ws = ws
 
     async def send(self, data: bytes) -> None:
-        try:
-            await self._ws.send(data)
-        except ConnectionClosed:
-            raise Closed("connection closed") from None
+        await _give(self._ws, data)
 
     async def recv(self) -> bytes:
         try:
@@ -95,10 +109,7 @@ class _RelayPipe:
         return True
 
     async def send(self, data: bytes) -> None:
-        try:
-            await self._ws.send(frame(DATA, self._phone, data))
-        except ConnectionClosed:
-            raise Closed("the relay closed the connection") from None
+        await _give(self._ws, frame(DATA, self._phone, data))
 
     async def recv(self) -> bytes:
         data = await self._waiting.get()
@@ -114,11 +125,9 @@ class LinkService:
     # stands, and for that they need the key from the QR code.
     listen_on = "0.0.0.0"  # noqa: S104
 
-    def __init__(
-        self, identity: Identity, api_port: int, relay: str = "", direct_port: int = 0
-    ) -> None:
+    def __init__(self, identity: Identity, api: str, relay: str = "", direct_port: int = 0) -> None:
         self.identity = identity
-        self.api_port = api_port
+        self.api = api  # where the API of this JARVIS listens
         self.relay = relay
         self.direct_port = direct_port  # 0: do not listen in the home network
         self.relay_online = False
@@ -126,6 +135,7 @@ class LinkService:
         self._loop: asyncio.AbstractEventLoop | None = None
         self._main: asyncio.Task[None] | None = None
         self._thread: threading.Thread | None = None
+        self._stopped = False
         self._connections = 0
 
     # --- what the window and the QR code need ----------------------------------
@@ -154,6 +164,8 @@ class LinkService:
     async def _serve(self) -> None:
         self._loop = asyncio.get_running_loop()
         self._main = asyncio.current_task()
+        if self._stopped:  # before there was anything to cancel
+            return
         async with asyncio.TaskGroup() as jobs:
             if self.relay:
                 jobs.create_task(self._stay_at_relay())
@@ -161,6 +173,7 @@ class LinkService:
                 jobs.create_task(self._listen())
 
     def stop(self) -> None:
+        self._stopped = True
         loop, main, thread = self._loop, self._main, self._thread
         if loop is not None and main is not None and not loop.is_closed():
             with contextlib.suppress(RuntimeError):  # ended by itself just now
@@ -173,7 +186,7 @@ class LinkService:
             return
         self._connections += 1
         try:
-            await serve(pipe, self.identity.private, self.api_port, self._about)
+            await serve(pipe, self.identity.private, self.api, self._about)
         except Exception:
             log.exception("connection failed")
         finally:
@@ -183,11 +196,15 @@ class LinkService:
     async def _stay_at_relay(self) -> None:
         attempt = 0
         while True:
+            since: float | None = None
             try:
                 async with ws_connect(
                     f"{ws_address(self.relay)}/v1/host/{self.identity.room}",
                     additional_headers={"Authorization": f"Bearer {self.identity.relay_secret}"},
-                    max_size=MAX_MESSAGE + HEAD,
+                    # Twice the head: relays before 0.10.1 pass messages that are a little
+                    # too long, and that must not end the connection of every phone.
+                    max_size=MAX_MESSAGE + 2 * HEAD,
+                    proxy=proxy_for(self.relay),
                     compression=None,  # sealed bytes do not get smaller
                     ping_interval=25,
                     ping_timeout=20,
@@ -195,12 +212,17 @@ class LinkService:
                 ) as ws:
                     log.info("connected to the relay")
                     self.relay_online = True
-                    attempt = 0
+                    since = time.monotonic()
                     await self._at_relay(ws)
             except (OSError, TimeoutError, WebSocketException) as e:
                 log.info("no relay", extra={"fields": {"reason": type(e).__name__}})
+            except Exception:  # nothing may end this for good: no phone could connect
+                log.exception("the connection to the relay failed")
             finally:
                 self.relay_online = False
+            # One that hangs up at once is not asked every second for ever.
+            if since is not None and time.monotonic() - since >= STEADY_S:
+                attempt = 0
             wait = RETRY_S[min(attempt, len(RETRY_S) - 1)]
             attempt += 1
             # Not all PCs at the same moment when the relay comes back.

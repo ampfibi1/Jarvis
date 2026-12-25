@@ -38,10 +38,12 @@ export class InputQueue {
   private lastSent = -Infinity;
   private tries = 0;
   private timerArmed = false;
+  /** clear() came while a request was under way: it is not tried again. */
+  private dropped = false;
 
   constructor(
     private readonly send: (p: ManualInputPayload) => Promise<unknown>,
-    private readonly onError: (e: unknown) => void,
+    private readonly onError: (e: unknown, p: ManualInputPayload) => void,
     private readonly onSent: (p: ManualInputPayload) => void = () => {},
     private readonly timers: QueueTimers = defaultTimers,
   ) {}
@@ -72,7 +74,8 @@ export class InputQueue {
   /** Drops everything not yet sent. */
   clear(): void {
     this.queue = [];
-    if (!this.inFlight) this.current = null;
+    if (this.inFlight) this.dropped = true;
+    else this.current = null;
   }
 
   private later(ms: number) {
@@ -108,12 +111,19 @@ export class InputQueue {
     new Promise<unknown>((resolve) => resolve(this.send(p))).then(
       () => {
         this.inFlight = false;
+        this.dropped = false;
         this.current = null;
         this.onSent(p);
         this.pump();
       },
       (e: unknown) => {
         this.inFlight = false;
+        if (this.dropped) {
+          this.dropped = false;
+          this.current = null;
+          this.pump();
+          return;
+        }
         const code = errorCode(e);
         const retryable = code !== null && RETRYABLE.has(code);
         // A newer cursor position is waiting: skip retrying this one.
@@ -125,7 +135,7 @@ export class InputQueue {
         }
         this.current = null;
         // A dropped move is harmless (the next one carries the position).
-        if (!(p.tool === 'mouse_move' && retryable)) this.onError(e);
+        if (!(p.tool === 'mouse_move' && retryable)) this.onError(e, p);
         this.pump();
       },
     );

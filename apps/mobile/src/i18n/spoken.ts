@@ -85,7 +85,7 @@ const SCRIPTS: Array<[RegExp, string, string[]]> = [
   [/\p{Script=Hebrew}/gu, 'he', ['yi']],
   [/\p{Script=Cyrillic}/gu, 'ru', ['uk', 'bg', 'sr', 'mk', 'be', 'kk', 'ky', 'mn', 'tg', 'tt']],
   [/\p{Script=Greek}/gu, 'el', []],
-  [/[\p{Script=Hiragana}\p{Script=Katakana}]/gu, 'ja', []],
+  [/[\p{Script=Hiragana}\p{Script=Katakana}ー]/gu, 'ja', []], // ー is of no script by itself
   [/\p{Script=Hangul}/gu, 'ko', []],
   [/\p{Script=Han}/gu, 'zh', ['ja', 'yue']],
   [/\p{Script=Thai}/gu, 'th', []],
@@ -113,10 +113,11 @@ const ENGLISH = /\b(the|is|was|not|could|can't|couldn't|your|you|this|that|with|
 export function speechVoice(text: string, lang: Language | null): string {
   const tag = lang && lang !== 'mixed' && lang !== 'banglish' ? lang : 'en';
   const base = tag.split('-')[0] ?? 'en';
-  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  const written = (text.match(/\p{L}/gu) ?? []).join(''); // no vowel signs, as on the PC
+  const letters = [...written].length;
   for (const [re, main, others] of SCRIPTS) {
     // Enough of it to matter; app names inside a sentence are often in Latin.
-    if ((text.match(re)?.length ?? 0) * 4 < Math.max(letters, 1)) continue;
+    if ((written.match(re)?.length ?? 0) * 4 < Math.max(letters, 1)) continue;
     const code = base === main || others.includes(base) ? tag : main;
     return VOICE[code] ?? VOICE[code.split('-')[0] ?? ''] ?? code;
   }

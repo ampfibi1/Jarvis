@@ -55,7 +55,7 @@ def test_screens_open_without_sign_in(browser: TestClient, path: str) -> None:
     assert r.headers["content-type"].startswith("text/html")
     assert r.headers["cache-control"] == "no-cache"
     policy = r.headers["content-security-policy"]
-    assert "script-src 'self';" in policy and f"wss://{PUBLIC}" in policy
+    assert "script-src 'self' 'wasm-unsafe-eval';" in policy and f"wss://{PUBLIC}" in policy
     assert "frame-ancestors 'none'" in policy
     assert r.headers["x-content-type-options"] == "nosniff"
 

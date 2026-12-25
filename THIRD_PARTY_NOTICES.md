@@ -11,6 +11,7 @@ JARVIS is MIT licensed (see [LICENSE](LICENSE)). It contains work from these pro
 | [Windows-MCP](https://github.com/CursorTouch/Windows-MCP) | The idea of reading a whole window as text; no code | MIT, Copyright (c) 2025 Jeomon George |
 | [Noise Protocol Framework](https://noiseprotocol.org) | The design of the encrypted connection; the test vector is from [cacophony](https://github.com/centromere/cacophony) | Specification in the public domain; cacophony is in the public domain (Unlicense) |
 | [noble cryptography](https://paulmillr.com/noble/) | The encryption in the app (`@noble/curves`, `@noble/ciphers`, `@noble/hashes`), built into it | MIT, Copyright (c) 2022 Paul Miller |
+| [barcode-detector](https://github.com/Sec-ant/barcode-detector) and [zxing-wasm](https://github.com/Sec-ant/zxing-wasm) | Reading the pairing code in browsers that cannot do it themselves; built into the browser app | MIT, Copyright (c) 2023 Ze-Zheng Wu; contains [zxing-cpp](https://github.com/zxing-cpp/zxing-cpp), Apache License 2.0 |
 | [Lucide](https://lucide.dev) | The line icons in the app (`apps/mobile/src/ui/Icon.tsx`) | ISC, Copyright (c) Lucide Contributors; some icons MIT, Copyright (c) 2013-present Cole Bemis (Feather) |
 | [Geist](https://github.com/vercel/geist-font) | The typeface of the app and of the window (Geist and Geist Mono) | SIL Open Font License 1.1, Copyright 2024 The Geist Project Authors; full text in `apps/desktop/src/jarvis_desktop/assets/Geist-LICENSE.txt` |
 

@@ -45,6 +45,18 @@ export async function saveCredential(c: DeviceCredential): Promise<void> {
   await setItem(KEY, JSON.stringify(c));
 }
 
+/** Whether this device keeps keys at all: a browser that blocks site data does not. */
+export async function canKeepCredential(): Promise<boolean> {
+  const probe = `${KEY}.check`;
+  try {
+    await setItem(probe, '1');
+    await deleteItem(probe);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function clearCredential(): Promise<void> {
   await deleteItem(KEY);
 }

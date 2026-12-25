@@ -16,6 +16,7 @@ from urllib.parse import quote, urlencode
 
 import segno
 
+from jarvis_desktop import languages
 from jarvis_desktop.client import AgentClient
 from jarvis_desktop.config import (
     ConfigError,
@@ -23,6 +24,7 @@ from jarvis_desktop.config import (
     validate_local_ai_url,
     validate_local_model,
     write_setting,
+    write_settings,
 )
 from jarvis_desktop.link.identity import b64
 from jarvis_desktop.link.service import LinkService
@@ -41,7 +43,8 @@ def pairing_link(link: LinkService, code: str) -> str:
     """What the QR code holds: this PC's public key, where to find it, the one-time code.
 
     With a relay it is a web address: a phone's camera opens JARVIS in the browser, and
-    the app reads the same code. After # nothing is sent to the web server.
+    the app reads the same code; without a connection to the relay only the app can use it.
+    After # nothing is sent to the web server.
     """
     parts = {"k": b64(link.identity.public), "c": code}
     if link.relay:
@@ -90,12 +93,13 @@ class _TalkAgent:
         if self._slow is None:
             self._slow = AgentClient(self._c.settings, timeout_s=self.WAIT_S)
         try:
-            code, body = self._slow.transcribe(sound)
+            chosen = self._c.settings.language
+            code, body = self._slow.transcribe(sound, chosen)
         except OSError:
             raise TalkError("The AI did not answer. Check the internet connection.") from None
         if code != 200:
             raise TalkError(_reason(body))
-        return str(body["text"]), body.get("language")
+        return str(body["text"]), chosen or body.get("language")
 
     def submit(self, text: str, language: str | None) -> str:
         payload = {"instruction": text, "source": "voice", "language": language}
@@ -106,7 +110,8 @@ class _TalkAgent:
         self._command("task.answer", {"task_id": task_id, "answer": text})
 
     def stop(self) -> None:
-        self._c.stop()
+        if not self._c.stop():
+            raise TalkError("That did not work. Press STOP in the JARVIS window.")
 
     def voice(self, state: str) -> None:
         if self._c.runtime is not None:
@@ -122,6 +127,7 @@ class _TalkAgent:
 class Controller:
     def __init__(self, settings: Settings, runtime: Any = None) -> None:
         self.settings = settings
+        languages.use(settings.language)
         self.runtime = runtime
         self._client: AgentClient | None = None
         self._live: dict[str, Any] | None = None
@@ -155,9 +161,9 @@ class Controller:
         Returns an error message, or None on success. The service is read off the
         key itself, so pasting it on the wrong page still works.
         """
-        from jarvis_desktop.security.secrets import detect_service, store_api_key
+        from jarvis_desktop.security.secrets import clean_key, detect_service, store_api_key
 
-        key = key.strip()
+        key = clean_key(key)
         service = detect_service(key)
         if service is None:
             return KEY_NOT_USABLE
@@ -215,8 +221,13 @@ class Controller:
             model = validate_local_model(choice[1]) if choice else ""
         except ConfigError as e:
             return str(e)
-        write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_URL", url)
-        write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_MODEL", model)
+        try:
+            write_settings(  # one without the other would keep JARVIS from starting
+                self.settings.data_dir,
+                {"JARVIS_LOCAL_AI_URL": url, "JARVIS_LOCAL_AI_MODEL": model},
+            )
+        except OSError:
+            return "The setting could not be saved. Is the disk full?"
         self.settings = replace(self.settings, local_ai=(url, model) if choice else None)
         if self.runtime is not None:
             self.runtime.settings = replace(self.runtime.settings, local_ai=self.settings.local_ai)
@@ -259,6 +270,19 @@ class Controller:
         write_setting(self.settings.data_dir, "JARVIS_SPEAK", "true" if on else "false")
         self.settings = replace(self.settings, speak=on)
 
+    @staticmethod
+    def has_voice(tag: str) -> bool:
+        """Whether Windows can read this language aloud. Not in the window's thread."""
+        from jarvis_desktop.voice import speaker
+
+        return speaker.has_voice(tag)
+
+    def set_language(self, tag: str) -> None:
+        """For what JARVIS hears, says and shows on this PC. Counts at once."""
+        write_setting(self.settings.data_dir, "JARVIS_LANGUAGE", tag)
+        self.settings = replace(self.settings, language=tag)
+        languages.use(tag)
+
     def answer_approval(self, approval: dict[str, Any], decision: str) -> str | None:
         """The user's click on the PC. Returns an error message, or None on success."""
         code, body = self.client.command(
@@ -269,6 +293,12 @@ class Controller:
                 "step_hash": approval["step_hash"],
             },
         )
+        return None if code == 200 else _reason(body)
+
+    def resume_task(self) -> str | None:
+        """A paused task goes on. Returns an error message, or None on success."""
+        task = (self.live_status() or {}).get("active_task") or {}
+        code, body = self.client.command("task.resume", {"task_id": task.get("task_id")})
         return None if code == 200 else _reason(body)
 
     # --- water ball ---------------------------------------------------------
@@ -305,6 +335,10 @@ class Controller:
         return payload if isinstance(payload, dict) else None
 
     def stop(self) -> bool:
+        if self.runtime is not None:
+            # At once, like the keys for STOP. A request could wait behind other work.
+            self.runtime.state.stop_from_thread("window")
+            return True
         code, _ = self.client.stop()
         return code == 200
 
@@ -323,7 +357,7 @@ class Controller:
             code=str(body["code"]),
             expires_at=time.monotonic() + float(body["expires_in_s"]),
             link=pairing_link(link, str(body["code"])),
-            browser=bool(link.relay),
+            browser=link.relay_online,
         )
 
     def devices(self) -> list[dict[str, Any]]:

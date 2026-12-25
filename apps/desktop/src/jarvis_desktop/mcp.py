@@ -214,7 +214,7 @@ class McpServer:
                 log.exception("mcp request failed")
                 reply = _error(message.get("id"), -32603, "internal error")
             if reply is not None:
-                line = json.dumps(reply, ensure_ascii=False).encode() + b"\n"
+                line = json.dumps(reply).encode() + b"\n"
                 with lock:
                     sink.write(line)
                     sink.flush()
@@ -226,7 +226,7 @@ class McpServer:
                     continue
                 try:
                     message = json.loads(line)
-                except ValueError:
+                except (ValueError, RecursionError):
                     with lock:
                         sink.write(json.dumps(_error(None, -32700, "not JSON")).encode() + b"\n")
                         sink.flush()

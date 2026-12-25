@@ -21,7 +21,7 @@ from jarvis_desktop.water import studio
 
 log = logging.getLogger(__name__)
 
-FRAME_MS, HIDDEN_MS, STILL_MS = 50, 500, 500
+FRAME_MS, HIDDEN_MS, STILL_MS, FAILED_MS = 50, 500, 500, 2000
 
 
 def _moves() -> bool:
@@ -61,9 +61,11 @@ class WaterBall(ttk.Label):
     def _tick(self) -> None:
         try:
             wait = self._frame()
+        except tk.TclError:  # the window is closing
+            return
         except Exception:
             log.exception("the water ball could not be drawn")
-            return
+            wait = FAILED_MS
         self._job = self.after(wait, self._tick)
 
     def _frame(self) -> int:

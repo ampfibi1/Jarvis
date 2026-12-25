@@ -15,6 +15,7 @@ from typing import Any
 
 import httpx
 
+from jarvis_desktop import proxy
 from jarvis_desktop.ai.models import DECISION_RESPONSE_SCHEMA, AgentDecision, Transcript
 from jarvis_desktop.ai.openrouter import NO_PICTURE, parse_decision, picture_part
 from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION
@@ -40,7 +41,8 @@ _SEES = ("vl", "vision", "gemma3", "gemma-3", "gemma4", "gemma-4", "llava", "min
 def chat_models(body: Any) -> list[str]:
     """The model ids in an answer of ``GET /models``, those that see pictures first."""
     data = body.get("data") if isinstance(body, dict) else None
-    ids = [m.get("id") for m in data or [] if isinstance(m, dict)]
+    listed = data if isinstance(data, list) else []  # any program may be on this port
+    ids = [m.get("id") for m in listed if isinstance(m, dict)]
     names = [i for i in ids if isinstance(i, str) and not any(w in i.lower() for w in _NOT_CHAT)]
     return sorted(names, key=lambda n: not any(w in n.lower() for w in _SEES))
 
@@ -52,7 +54,7 @@ async def find_servers(
 
     async def ask(name: str, url: str) -> tuple[str, str, list[str]] | None:
         try:
-            async with httpx.AsyncClient(transport=transport, timeout=3) as client:
+            async with httpx.AsyncClient(transport=transport, timeout=3, trust_env=False) as client:
                 r = await client.get(url + "/models")
                 models = chat_models(r.json()) if r.status_code == 200 else []
         except (httpx.HTTPError, ValueError):
@@ -79,7 +81,12 @@ class LocalProvider:
         self, method: str, path: str, timeout_s: float, body: dict[str, Any] | None = None
     ) -> tuple[int, Any]:
         try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=timeout_s) as client:
+            # http:// is this computer or the network at home: no proxy leads there.
+            async with httpx.AsyncClient(
+                transport=self._transport,
+                timeout=timeout_s,
+                trust_env=self.url.startswith("https://") and proxy.usable(),
+            ) as client:
                 r = await client.request(method, self.url + path, json=body)
         except httpx.TimeoutException:
             raise ProviderError(
@@ -111,10 +118,12 @@ class LocalProvider:
         pictures = [picture_part(p) for p in (screenshot_jpeg, closeup_jpeg) if p]
         status = 0
         invalid = False
+        sees, schema = self._pictures, self._schema
         # Not every model sees and not every server knows schemas. Leave out what is
-        # refused, and remember it. An unreadable answer is asked for once more.
+        # refused, and remember it if that helped: the server may just be starting.
+        # An unreadable answer is asked for once more.
         for _ in range(4):
-            seeing = bool(pictures) and self._pictures
+            seeing = bool(pictures) and sees
             text = prompt + (NO_PICTURE if pictures and not seeing else "")
             body: dict[str, Any] = {
                 "model": self.model,
@@ -133,7 +142,7 @@ class LocalProvider:
                 "temperature": 0.1,
                 "max_tokens": MAX_OUTPUT_TOKENS,
             }
-            if self._schema:
+            if schema:
                 body["response_format"] = {
                     "type": "json_schema",
                     "json_schema": {"name": "answer", "schema": DECISION_RESPONSE_SCHEMA},
@@ -142,6 +151,7 @@ class LocalProvider:
                 "POST", "/chat/completions", ANSWER_TIMEOUT_S, body
             )
             if status == 200:
+                self._pictures, self._schema = sees, schema
                 self._check_context(answer, len(text))
                 decision = parse_decision(_content(answer))
                 if decision is not None:
@@ -152,11 +162,11 @@ class LocalProvider:
             elif status == 404:
                 raise ProviderError(f"{self.url} does not have the model {self.model}")
             elif seeing and "image" in json.dumps(answer).lower():
-                self._pictures = False
-            elif self._schema:
-                self._schema = False
+                sees = False
+            elif schema:
+                schema = False
             elif seeing:
-                self._pictures = False
+                sees = False
             else:
                 break
         if invalid:
@@ -175,7 +185,9 @@ class LocalProvider:
                 "context: 16384 or more (in Ollama: Settings, Context length)"
             )
 
-    async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
+    async def transcribe(
+        self, audio: bytes, mime_type: str, language: str | None = None
+    ) -> Transcript:
         raise ProviderError(
             "The AI on your computer cannot listen. Type instead, or add a free Gemini key "
             "in the JARVIS window; it is then used for your voice only."

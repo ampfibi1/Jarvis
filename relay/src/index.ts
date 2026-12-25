@@ -105,7 +105,9 @@ export class Room extends DurableObject<Env> {
   async webSocketMessage(ws: WebSocket, message: ArrayBuffer | string): Promise<void> {
     const phone = this.numberOf(ws);
     if (typeof message === 'string') return;
-    if (message.byteLength > MAX_MESSAGE + HEAD) return shut(ws, 1009, 'message too long');
+    // A phone's message gets a head on its way to the PC; the PC's messages have theirs.
+    const longest = phone === undefined ? MAX_MESSAGE + HEAD : MAX_MESSAGE;
+    if (message.byteLength > longest) return shut(ws, 1009, 'message too long');
     if (phone !== undefined) {
       this.host()?.send(frame(DATA, phone, message));
       return;

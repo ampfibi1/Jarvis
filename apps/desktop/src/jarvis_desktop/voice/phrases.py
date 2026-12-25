@@ -26,7 +26,6 @@ _SCRIPTS: dict[str, tuple[str, frozenset[str]]] = {
         ("CYRILLIC", "ru", "uk bg sr mk be kk ky mn tg tt"),
         ("GREEK", "el", ""),
         ("HIRAGANA", "ja", ""),
-        ("KATAKANA", "ja", ""),
         ("HANGUL", "ko", ""),
         ("CJK", "zh", "ja yue"),
         ("THAI", "th", ""),
@@ -91,6 +90,8 @@ def voice_for(text: str, language: str | None) -> str:
     count: dict[str, int] = {}
     for c in letters:
         script = unicodedata.name(c, "").split(" ")[0].split("-")[0]
+        if script == "KATAKANA":  # Japanese is written in both
+            script = "HIRAGANA"
         if script in _SCRIPTS:
             count[script] = count.get(script, 0) + 1
     # Enough of it to matter; names of apps are often in Latin letters.

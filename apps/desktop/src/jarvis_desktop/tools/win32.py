@@ -14,7 +14,6 @@ import ctypes
 import io
 import logging
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -24,6 +23,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from jarvis_desktop.text import whole
+from jarvis_desktop.tools import package
 from jarvis_desktop.tools.com_worker import ComWorker
 from jarvis_desktop.tools.desktop import (
     ActionAbortedError,
@@ -52,6 +53,7 @@ KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_UNICODE = 0x0004
 
+SM_SWAPBUTTON = 23
 MOUSEEVENTF_LEFTDOWN = 0x0002
 MOUSEEVENTF_LEFTUP = 0x0004
 MOUSEEVENTF_RIGHTDOWN = 0x0008
@@ -66,6 +68,8 @@ _BUTTON_FLAGS: dict[str, tuple[int, int]] = {
     "right": (MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP),
     "middle": (MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP),
 }
+_BUTTON_VK: dict[MouseButton, int] = {"left": 0x01, "right": 0x02, "middle": 0x04}
+_OTHER_HAND: dict[MouseButton, MouseButton] = {"left": "right", "right": "left"}
 
 
 class MOUSEINPUT(ctypes.Structure):
@@ -169,6 +173,8 @@ if sys.platform == "win32":  # pragma: no cover - exercised only on Windows
     user32.AttachThreadInput.argtypes = (wintypes.DWORD, wintypes.DWORD, wintypes.BOOL)
     user32.SetCursorPos.argtypes = (ctypes.c_int, ctypes.c_int)
     user32.GetSystemMetrics.argtypes = (ctypes.c_int,)
+    user32.GetAsyncKeyState.argtypes = (ctypes.c_int,)
+    user32.GetAsyncKeyState.restype = ctypes.c_short
     user32.IsWindow.argtypes = (wintypes.HWND,)
     WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user32.EnumWindows.argtypes = (WNDENUMPROC, wintypes.LPARAM)
@@ -268,6 +274,24 @@ def is_process_elevated() -> bool:  # pragma: no cover - Windows only
     return bool(ctypes.windll.shell32.IsUserAnAdmin())
 
 
+def always_elevated() -> bool:  # pragma: no cover - Windows only
+    """Every program of this Windows account runs as administrator: the account named
+    Administrator, or User Account Control is off. Then there is no normal way to start."""
+    token, kind, size = wintypes.HANDLE(), wintypes.DWORD(), wintypes.DWORD()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)
+    ):
+        return False
+    try:
+        elevation_type, not_split = 18, 1
+        advapi32.GetTokenInformation(
+            token, elevation_type, ctypes.byref(kind), 4, ctypes.byref(size)
+        )
+        return is_process_elevated() and kind.value == not_split
+    finally:
+        kernel32.CloseHandle(token)
+
+
 def _process_info(pid: int) -> tuple[str, bool | None, str | None]:  # pragma: no cover
     """Return (lower-case image basename, elevated?, full image path) for a pid."""
     handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)
@@ -363,7 +387,7 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         proc, elevated, image_path = _process_info(pid.value)
         return WindowInfo(
             hwnd=int(hwnd),
-            title=tbuf.value,
+            title=whole(tbuf.value),
             class_name=cbuf.value,
             pid=int(pid.value),
             process_name=proc,
@@ -542,30 +566,13 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         # Absolute, allowlisted path; no shell, no PATH lookup. The only argument
         # ever passed is one pre-validated https:// URL (cannot start with "-").
         argv = [str(exe)] if url is None else [str(exe), url]
-        proc = subprocess.Popen(  # noqa: S603
-            argv,
-            shell=False,
-            cwd=str(exe.parent),
-            close_fds=True,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=CREATE_NEW_PROCESS_GROUP,
-        )
-        return proc.pid
+        return package.start(argv, cwd=exe.parent, flags=CREATE_NEW_PROCESS_GROUP)
 
     def launch_app(self, launch_id: str) -> None:
         # ``launch_id`` comes from Windows' own app list (installed_apps), never
         # from the model. Explorer is how the Start menu opens every kind of app.
         explorer = Path(os.environ["SYSTEMROOT"]) / "explorer.exe"
-        subprocess.Popen(  # noqa: S603
-            [str(explorer), f"shell:AppsFolder\\{launch_id}"],
-            shell=False,
-            close_fds=True,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        package.start([str(explorer), f"shell:AppsFolder\\{launch_id}"])
 
     def installed_apps(self) -> list[tuple[str, str, str]]:
         """(name, launch id, target path) of everything in the Start menu."""
@@ -612,6 +619,9 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
             raise DesktopError("SetCursorPos failed")
 
     def mouse_click(self, x: int, y: int, button: MouseButton = "left", count: int = 1) -> None:
+        # Windows swaps what is sent as well when the buttons are set for the left hand.
+        if user32.GetSystemMetrics(SM_SWAPBUTTON):
+            button = _OTHER_HAND.get(button, button)
         down, up = _BUTTON_FLAGS[button]
         self.mouse_move(x, y)
         for _ in range(count):
@@ -652,12 +662,12 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         ctypes.windll.kernel32.SetConsoleTitleW(title)
 
     def release_all(self) -> None:
-        ups = [vk_input(k, up=True) for k in ("ctrl", "shift", "alt")]
-        ups += [
-            mouse_input(MOUSEEVENTF_LEFTUP),
-            mouse_input(MOUSEEVENTF_RIGHTUP),
-            mouse_input(MOUSEEVENTF_MIDDLEUP),
-        ]
+        # Only what is down: letting go of an unpressed right button opens a menu.
+        def down(vk: int) -> bool:
+            return bool(user32.GetAsyncKeyState(vk) & 0x8000)
+
+        ups = [vk_input(k, up=True) for k in ("ctrl", "shift", "alt") if down(VK_CODES[k])]
+        ups += [mouse_input(_BUTTON_FLAGS[b][1]) for b, vk in _BUTTON_VK.items() if down(vk)]
         with contextlib.suppress(DesktopError):
             self._send(ups)
 

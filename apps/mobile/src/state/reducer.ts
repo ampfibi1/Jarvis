@@ -57,7 +57,6 @@ export type Action =
   | { kind: 'event'; event: AgentEvent }
   | { kind: 'tasks_loaded'; tasks: Task[] }
   | { kind: 'routines_loaded'; routines: Routine[] }
-  | { kind: 'set_current_task'; taskId: string | null }
   | { kind: 'clear_error' }
   | { kind: 'reset' };
 
@@ -75,8 +74,6 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case 'routines_loaded':
       return { ...state, routines: action.routines };
-    case 'set_current_task':
-      return { ...state, currentTaskId: action.taskId };
     case 'clear_error':
       return state.lastError ? { ...state, lastError: null } : state;
     case 'reset':
@@ -146,7 +143,9 @@ function applySnapshot(state: AppState, p: StatusPayload): AppState {
   let next = state;
   if (p.active_task) {
     next = upsertTask(next, p.active_task, true);
-    if (!next.currentTaskId && !isTerminal(p.active_task)) {
+    const followed = next.currentTaskId ? next.tasks[next.currentTaskId] : undefined;
+    // Also when another one started while the phone was away and the old one is over.
+    if ((!followed || isTerminal(followed)) && !isTerminal(p.active_task)) {
       next = { ...next, currentTaskId: p.active_task.task_id };
     }
   }

@@ -2,7 +2,7 @@ import { linkFetch, linkSocket } from '../src/services/link/api';
 import { CHUNK, Channel, pack, unpack } from '../src/services/link/channel';
 import { DIRECT_FIRST_MS, addresses, type RawSocket } from '../src/services/link/dial';
 import { Cipher, Initiator } from '../src/services/link/noise';
-import { directAddresses, linkTarget, type LinkTarget } from '../src/services/link/target';
+import { directAddresses, linkTarget, newDirect, type LinkTarget } from '../src/services/link/target';
 
 const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16));
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
@@ -116,6 +116,14 @@ class FakeSocket implements RawSocket {
 const deps = { open: (url: string) => new FakeSocket(url), random: () => hex(EPHEMERAL) };
 const [direct, relay] = [() => FakeSocket.all[0]!, () => FakeSocket.all[1]!];
 
+it('never forgets the only way to the PC', () => {
+  const link: LinkTarget = { key: 'k', direct: ['192.168.1.5:8766'] };
+  expect(newDirect(link, [])).toBeNull();
+  expect(newDirect(link, ['192.168.1.5:8766'])).toBeNull();
+  expect(newDirect(link, ['192.168.1.9:8766'])).toEqual(['192.168.1.9:8766']);
+  expect(newDirect({ ...link, relay: 'https://relay.example' }, [])).toEqual([]);
+});
+
 describe('connecting', () => {
   beforeEach(() => {
     FakeSocket.all = [];
@@ -172,5 +180,25 @@ describe('connecting', () => {
     relay().onclose?.({});
     await jest.advanceTimersByTimeAsync(0);
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+  it('stays closed when the answer of the PC comes after closing', async () => {
+    const session = start().finish(hex(REPLY));
+    jest.spyOn(Initiator.prototype, 'finish').mockReturnValueOnce(session);
+    const { key } = session.reading as unknown as { key: Uint8Array };
+    const answers = new Channel({ ...session, writing: new Cipher(key) }); // the PC's side
+    const connected = jest.fn();
+    const s = linkSocket(TARGET, connected, deps)('https://jarvis-pc/v1/ws', {});
+    const opened = jest.fn();
+    s.onopen = opened;
+    direct().onopen?.();
+    direct().onmessage?.({ data: hex(REPLY).buffer });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(direct().sent).toHaveLength(2); // the greeting and the request
+    s.close();
+    // React Native may still deliver what was on the way.
+    direct().onmessage?.({ data: answers.seal(pack({ status: 101 }))[0]!.slice().buffer });
+    expect(s.readyState).toBe(3);
+    expect(opened).not.toHaveBeenCalled();
+    expect(connected).not.toHaveBeenCalled();
   });
 });

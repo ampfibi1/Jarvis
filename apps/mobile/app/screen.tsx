@@ -7,14 +7,16 @@ import { PageHeader } from '../src/ui/Shell';
 import { StatusHero, StatusLine } from '../src/ui/StatusHero';
 import { space } from '../src/ui/theme';
 import { useLayout } from '../src/ui/useLayout';
+import { t, useLanguage } from '../src/i18n/language';
 
 export default function ScreenScreen() {
+  useLanguage();
   // While a finger is on the touchpad, the page must not scroll under it.
   const [padActive, setPadActive] = useState(false);
   const layout = useLayout();
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <PageHeader title="PC screen">
+      <PageHeader title={t('PC screen')}>
         {layout === 'tablet' ? (
           <View style={{ marginRight: space.sm }}>
             <StatusLine />

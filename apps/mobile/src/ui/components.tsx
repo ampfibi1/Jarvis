@@ -12,6 +12,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 
+import { atEnd, atStart, direction } from '../i18n/language';
 import { Glass } from './Glass';
 import { Icon, type IconName } from './Icon';
 import { Tap } from './Tap';
@@ -100,6 +101,7 @@ export function Input({ style, onFocus, onBlur, ...props }: TextInputProps & { r
     <TextInput
       placeholderTextColor={colors.muted}
       selectionColor={colors.accent}
+      {...(props.value ? {} : direction())}
       {...props}
       onFocus={(e) => {
         setFocused(true);
@@ -278,11 +280,11 @@ export function Row({
   return (
     <View style={[styles.line, first ? null : styles.lineBorder]}>
       <View style={{ flexShrink: 1, flexGrow: children ? 1 : 0, gap: 2 }}>
-        <Text style={[type.secondary, { color: detail ? colors.text : colors.secondary }]}>{label}</Text>
-        {detail ? <Text style={type.small}>{detail}</Text> : null}
+        <Text style={[type.secondary, { color: detail ? colors.text : colors.secondary }, atStart()]}>{label}</Text>
+        {detail ? <Text style={[type.small, atStart()]}>{detail}</Text> : null}
       </View>
       {value !== undefined ? (
-        <Text selectable style={[mono ? type.mono : type.secondary, styles.value]}>
+        <Text selectable style={[mono ? type.mono : type.secondary, styles.value, atEnd()]}>
           {value}
         </Text>
       ) : null}
@@ -358,7 +360,7 @@ export const styles = StyleSheet.create({
     paddingHorizontal: space.lg,
   },
   lineBorder: { borderTopWidth: 1, borderTopColor: colors.border },
-  value: { color: colors.text, flexShrink: 1, textAlign: 'right' },
+  value: { color: colors.text, flexShrink: 1 },
   button: {
     flexDirection: 'row',
     gap: 8,

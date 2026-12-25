@@ -72,3 +72,12 @@ export async function deleteFile(uri: string): Promise<void> {
     /* best effort */
   }
 }
+
+/** Recordings of an earlier run: from before they were deleted, or it was closed while listening. */
+export async function deleteOldRecordings(): Promise<void> {
+  for (const folder of ['Audio', 'ExpoAudio']) { // Android, iOS
+    const dir = `${FileSystem.cacheDirectory}${folder}/`;
+    const names = await FileSystem.readDirectoryAsync(dir).catch(() => []);
+    for (const name of names) if (name.startsWith('recording-')) await deleteFile(dir + name);
+  }
+}

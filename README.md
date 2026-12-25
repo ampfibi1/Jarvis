@@ -27,7 +27,8 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
   the screen as proof, and the agent checks the quote. If it can't be confirmed, JARVIS tells you so.
 - **It follows the conversation.** *"Now subtract 8 from that"* and *"do it again"* just work.
 - **It speaks your language.** Talk or type in any language the AI knows, mixed ones like Banglish too. JARVIS
-  answers in the same one. "Stop" is understood in about 40 languages.
+  answers in the same one. "Stop" is understood in about 40 languages. The app itself comes in English, Spanish,
+  Arabic and Hindi.
 - **No phone needed at the desk.** Press **Talk** in the JARVIS window or **Ctrl+Alt+J** in any program, and speak
   to the PC's own microphone. A phone can be connected at the same time, or later. The microphone is on only after
   you press, and a switch in the settings turns all of it off.
@@ -116,12 +117,14 @@ You need a Windows 10/11 PC, a phone or any device with a browser, and one free 
    irm https://raw.githubusercontent.com/ampfibi1/Jarvis/main/scripts/windows/install.ps1 | iex
    ```
 
-2. Scan the QR code with your phone's camera. JARVIS opens in the browser, on any phone, tablet or computer. For
-   Android there is also an [app](https://github.com/ampfibi1/Jarvis/releases/latest).
+2. Scan the QR code with your phone's camera. JARVIS opens in the browser, on any phone, tablet or computer.
+   Press **Install** there to keep it as an app, without a download or a warning ([iPhone: Home
+   Screen](docs/INSTALL.md#on-the-phone)).
 3. Tap once and talk.
 
 Step by step, with every screen explained: **[docs/INSTALL.md](docs/INSTALL.md)**. JARVIS has no paid certificate
-yet, so Windows warns about the downloaded file: [what that means](docs/INSTALL.md#about-the-warnings).
+yet, so Windows warns about the file from the browser, but not with the line above:
+[what that means](docs/INSTALL.md#about-the-warnings). [Privacy](docs/PRIVACY.md).
 
 No phone at hand? Choose **Use this PC** next to the QR code, add the free AI key and press **Talk**. Or type:
 

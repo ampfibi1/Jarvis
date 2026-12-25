@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
@@ -24,8 +26,12 @@ class ReplayGuard:
     booted are refused, so the cache does not need to survive restarts.
     """
 
-    def __init__(self, boot_time: datetime) -> None:
+    def __init__(
+        self, boot_time: datetime, monotonic: Callable[[], float] = time.monotonic
+    ) -> None:
         self._boot = boot_time
+        self._monotonic = monotonic
+        self._started = monotonic()
         self._seen: dict[str, datetime] = {}
         self._lock = threading.Lock()
 
@@ -36,7 +42,10 @@ class ReplayGuard:
             raise FreshnessError("EXPIRED", "expires_at must be within 60s after issued_at")
         if issued_at > now + CLOCK_SKEW:
             raise FreshnessError("CLOCK_SKEW", "issued_at is in the future")
-        if issued_at < self._boot - CLOCK_SKEW:
+        # The PC's clock may have been set back since the start; then the start was
+        # earlier, too, or every request would be refused until JARVIS starts again.
+        running = timedelta(seconds=self._monotonic() - self._started)
+        if issued_at < min(self._boot, now - running) - CLOCK_SKEW:
             raise FreshnessError("EXPIRED", "request predates agent start")
         if now > expires_at:
             raise FreshnessError("EXPIRED", "request has expired")

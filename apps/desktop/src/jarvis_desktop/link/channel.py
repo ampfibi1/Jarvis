@@ -109,7 +109,7 @@ def _request(head: dict[str, Any]) -> tuple[str, str, dict[str, str]] | None:
 
 
 async def serve(
-    pipe: Pipe, private: bytes, port: int, about: Callable[[], dict[str, Any]] = dict
+    pipe: Pipe, private: bytes, api: str, about: Callable[[], dict[str, Any]] = dict
 ) -> None:
     """Handle one connection from a phone, until it ends."""
     try:
@@ -127,20 +127,18 @@ async def serve(
             return
         method, path, headers = request
         if method == "WS":
-            await _websocket(channel, port, path, headers, about)
+            await _websocket(channel, api, path, headers, about)
         else:
-            await channel.send(await _http(port, method, path, headers, body))
+            await channel.send(await _http(api, method, path, headers, body))
     except (NoiseError, Closed, TimeoutError) as e:
         # Never the content: only that a connection ended early.
         log.info("connection ended", extra={"fields": {"reason": str(e) or type(e).__name__}})
 
 
-async def _http(port: int, method: str, path: str, headers: dict[str, str], body: bytes) -> bytes:
+async def _http(api: str, method: str, path: str, headers: dict[str, str], body: bytes) -> bytes:
     try:
         async with httpx.AsyncClient(trust_env=False, timeout=ANSWER_S) as client:
-            r = await client.request(
-                method, f"http://127.0.0.1:{port}{path}", headers=headers, content=body
-            )
+            r = await client.request(method, f"http://{api}{path}", headers=headers, content=body)
     except httpx.HTTPError:
         return pack({"status": 502, "type": "application/json"}, b"{}")
     return pack({"status": r.status_code, "type": r.headers.get("content-type", "")}, r.content)
@@ -148,7 +146,7 @@ async def _http(port: int, method: str, path: str, headers: dict[str, str], body
 
 async def _websocket(
     channel: Channel,
-    port: int,
+    api: str,
     path: str,
     headers: dict[str, str],
     about: Callable[[], dict[str, Any]],
@@ -156,7 +154,7 @@ async def _websocket(
     auth = {k: v for k, v in headers.items() if k == "authorization"}
     try:
         async with ws_connect(
-            f"ws://127.0.0.1:{port}{path}",
+            f"ws://{api}{path}",
             additional_headers=auth,
             proxy=None,
             max_size=None,  # our own API, and a screenshot is large

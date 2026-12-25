@@ -6,21 +6,26 @@ The window is never shown: it stays withdrawn, and nothing outside it is touched
 from __future__ import annotations
 
 import sys
+import threading
 import time
 import tkinter as tk
 from collections.abc import Iterator
 from concurrent.futures import Future
+from dataclasses import replace
 from pathlib import Path
+from tkinter import font as tkfont
+from tkinter import ttk
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from PIL import Image
 
-from jarvis_desktop import gui, water_ball
+from jarvis_desktop import gui, languages, water_ball
 from jarvis_desktop import window_kit as kit
 from jarvis_desktop.config import Settings
 from jarvis_desktop.controller import Controller, Pairing
+from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.water_ball import WaterBall
 
 
@@ -29,6 +34,9 @@ class _Agent:
 
     def __getattr__(self, _name: str) -> Any:
         return lambda *_a, **_k: (200, {"devices": []})
+
+
+SETTLE = gui.JarvisWindow.settle  # the window below does without
 
 
 @pytest.fixture(scope="module")
@@ -260,6 +268,23 @@ def test_the_water_ball_draws_and_ends_with_its_page(window: gui.JarvisWindow) -
     window.root.update()  # nothing is left that draws on it
 
 
+def test_the_water_ball_goes_on_after_a_picture_that_failed(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ball = WaterBall(window.root, 40, lambda: None)
+    try:
+        ball.after_cancel(ball._job)
+        ball._picture = Future()
+        ball._picture.set_exception(OSError("the graphics driver went away"))
+        later: list[int] = []
+        monkeypatch.setattr(ball, "after", lambda ms, _f: later.append(ms) or "after#0")
+        ball._tick()
+        assert later and later[0] >= 1000
+    finally:
+        monkeypatch.undo()
+        ball.destroy()
+
+
 @pytest.mark.parametrize(
     ("room", "shown"), [(20, "Google Gemini"), (13, "Google Gemini"), (8, "Google…"), (1, "…")]
 )
@@ -423,5 +448,264 @@ def test_the_buttons_of_the_note(window: gui.JarvisWindow, monkeypatch: pytest.M
     assert given == []
     window.answer_note("approve_task", "a1")
     assert given == [(asks, "approve_task")]
+    monkeypatch.setattr(window.c, "resume_task", lambda: given.append("on"))
+    window.answer_note("continue", None)
+    assert given[1:] == ["on"]
     window.answer_note("ai", None)
     assert window.page == "ai"
+
+
+def test_two_quick_clicks_on_direct_end_where_the_switch_stands(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before, running, calls = window.c.settings.direct, [0], []
+
+    def set_direct(on: bool) -> None:
+        running[0] += 1
+        assert running[0] == 1  # never two at once: the first connection would run on
+        time.sleep(0.1)
+        window.c.settings = replace(window.c.settings, direct=on)
+        calls.append(on)
+        running[0] -= 1
+
+    monkeypatch.setattr(window.c, "set_direct", set_direct)
+    paired(window)
+    window.go("settings")
+    try:
+        for _ in range(2):
+            window.direct_on.set(not window.direct_on.get())
+            window.toggle_direct()
+        end = time.monotonic() + 1
+        while time.monotonic() < end:
+            window.root.update()
+        assert window.c.settings.direct == window.direct_on.get() == before
+    finally:
+        window.c.settings = replace(window.c.settings, direct=before)
+
+
+def test_another_thread_never_waits_for_the_window(window: gui.JarvisWindow) -> None:
+    """Python tidies up in whichever thread runs; Tk makes any but the first one wait."""
+    root = window.root
+    holder: list[Any] = [
+        tk.BooleanVar(root),
+        tk.PhotoImage(master=root, width=1, height=1),
+        tkfont.Font(root, size=9),
+    ]
+    name = str(holder[0])
+    picture = str(holder[1])
+    waited: list[float] = []
+
+    def tidy() -> None:
+        start = time.monotonic()
+        holder.clear()
+        waited.append(time.monotonic() - start)
+
+    thread = threading.Thread(target=tidy)
+    thread.start()
+    thread.join()
+    assert waited[0] < 0.5
+    kit.tidy_up()
+    assert not root.tk.getboolean(root.tk.call("info", "exists", name))
+    assert picture not in root.image_names()
+
+
+def test_a_switch_that_cannot_be_saved_goes_back(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def full(*_a: Any) -> None:
+        raise OSError(28, "No space left on device")
+
+    said: list[str] = []
+    monkeypatch.setattr("jarvis_desktop.controller.write_setting", full)
+    monkeypatch.setattr(kit, "ask", lambda _root, _title, text, *_a: said.append(text))
+    paired(window)
+    window.go("settings")
+    before = window.ask_each.get()
+    switch = next(w for w in _all(window.body) if str(w).endswith("checkbutton"))
+    switch.invoke()  # type: ignore[attr-defined]
+    window.root.update()
+    assert window.ask_each.get() == before
+    assert len(said) == 1
+
+
+@pytest.mark.parametrize("answer", [False, OSError("no answer")])
+def test_what_did_not_work_is_said(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch, answer: Any
+) -> None:
+    said: list[str] = []
+    monkeypatch.setattr(kit, "ask", lambda _root, title, *_a: said.append(title))
+    monkeypatch.setattr(window, "sure", lambda *_a: True)
+    monkeypatch.setattr(window, "in_background", lambda _work, done: done(answer))
+    monkeypatch.setattr(window, "poll_once", lambda *_a: None)
+    window.stop()
+    window.revoke("d1", "Pixel")
+    assert said == ["JARVIS could not be stopped", "Pixel was not removed"]
+    answer = True
+    window.stop()
+    window.revoke("d1", "Pixel")
+    assert len(said) == 2
+
+
+def test_a_key_being_checked_leaves_the_next_one_alone(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    checks: list[Any] = []
+    monkeypatch.setattr(window, "in_background", lambda _work, done: checks.append(done))
+    first, second = list(KEY_HELP)[:2]
+    window.open_ai(first)
+    window.key_entry.insert(0, "first")
+    window.save_key()
+    window.choose_service(second)
+    window.key_entry.insert(0, "second")
+    window.save_key()  # one at a time, but not without a word
+    assert "Still checking" in str(window.key_msg.cget("text"))
+    checks[0](None)
+    assert window.key_entry.get() == "second"
+    window.save_key()
+    assert len(checks) == 2
+    checks[1](None)
+
+
+def test_one_error_does_not_end_what_repeats(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Else the keys for talking are dead, or the window stands still, until a restart."""
+
+    def broken(*_a: Any, **_k: Any) -> None:
+        raise tk.TclError("no more pictures")
+
+    later: list[int] = []
+    monkeypatch.setattr(window.root, "after", lambda ms, *_a: later.append(ms))
+    for name in ("update_note", "show", "_answer_ai_request", "render"):
+        monkeypatch.setattr(window, name, broken)
+    monkeypatch.setattr(window, "in_background", lambda work, done: done(work()))
+    window.follow_talk()
+    window.watch_show_requests(lambda: True)
+    window.watch_ai_requests()
+    assert later == [100, 400, 400]
+    window.poll_once(lambda: later.append(2000))
+    assert later[-1] == 2000
+
+
+def _all(parent: tk.Misc) -> Iterator[tk.Misc]:
+    for w in parent.winfo_children():
+        yield w
+        yield from _all(w)
+
+
+@pytest.fixture
+def back_to_english(window: gui.JarvisWindow) -> Iterator[None]:
+    yield
+    window.use_language("")
+
+
+@pytest.mark.usefixtures("back_to_english")
+@pytest.mark.parametrize("tag", ["es", "ar", "hi"])
+def test_the_whole_window_changes_its_language(window: gui.JarvisWindow, tag: str) -> None:
+    paired(window)
+    names = {"JARVIS", "Ctrl", "Alt", "Shift", "S", "J"}
+    pages: tuple[gui.Tab, ...] = ("home", "devices", "ai", "settings")
+
+    def everything() -> set[str]:
+        found: set[str] = set()
+        for page in pages:
+            window.go(page)
+            found |= {w.strip("\u202b") for w in (*words(window.body), *words(window.side))}
+        return {w for w in found if w and w not in names}
+
+    before = everything()
+    window.use_language(tag)
+    after = everything()
+    assert {w for w in before & after if w in languages.table()} == set()
+    assert window.c.settings.language == tag
+
+
+@pytest.mark.usefixtures("back_to_english")
+def test_in_arabic_the_menu_is_on_the_right(window: gui.JarvisWindow) -> None:
+    paired(window)
+    window.go("settings")
+    assert window.side.pack_info()["side"] == "left"
+    window.use_language("ar")
+    assert window.side.pack_info()["side"] == "right"
+    window.use_language("hi")
+    assert window.side.pack_info()["side"] == "left"
+
+
+@pytest.mark.usefixtures("back_to_english")
+def test_the_first_page_has_the_language_too(window: gui.JarvisWindow) -> None:
+    window.render(force=True)
+
+    def boxes(parent: tk.Misc) -> list[ttk.Combobox]:
+        found = [w for w in parent.winfo_children() if isinstance(w, ttk.Combobox)]
+        return found + [b for w in parent.winfo_children() for b in boxes(w)]
+
+    (box,) = boxes(window.body)
+    assert box["values"] == ("Automatic", "English", "Español", "العربية", "हिन्दी")
+    window.use_language("es")
+    assert "Código nuevo" in words(window.body)
+    assert boxes(window.body)[0].get() == "Español"
+
+
+def test_arabic_reads_from_the_right_in_every_line(window: gui.JarvisWindow) -> None:
+    text = "افتح JARVIS الآن من هاتفك"
+    lines = kit.lines_from_right(text, 12, len).split("\n")
+    assert [line[0] for line in lines] == ["\u202b"] * 3
+    assert [line[1:] for line in lines] == ["افتح JARVIS", "الآن من", "هاتفك"]
+    # Tk cuts a line after 200 bytes and would put the end first.
+    long = kit.lines_from_right(" ".join(["كلمة"] * 90), 0, len)
+    assert max(len(line.encode()) for line in long.split("\n")) <= 200
+    assert long.replace("\n\u202b", " ") == "\u202b" + " ".join(["كلمة"] * 90)
+
+    # An answer in Arabic, while the window is in English.
+    label = ttk.Label(window.root, text="Ready", style="Card.Muted.TLabel")
+    label.config(text=text)
+    assert label.cget("text") == f"\u202b{text}"
+    assert "Segoe UI" in str(label.cget("font"))
+    label.config(text="Ready")
+    assert (label.cget("text"), str(label.cget("font"))) == ("Ready", "")
+    label.destroy()
+
+
+# --- when something of this PC is in the way ---------------------------------------------
+
+
+def test_without_internet_the_first_page_says_so_and_offers_the_wifi(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = SimpleNamespace(online=False, relay="https://relay.example")
+    monkeypatch.setattr(window.c, "runtime", SimpleNamespace(link=link))
+    asked: list[bool] = []
+    monkeypatch.setattr(window.c, "set_direct", asked.append)
+    monkeypatch.setattr(window, "in_background", lambda work, done: done(work()))
+    monkeypatch.setattr(window, "_offline_since", None)
+    window.render(force=True)
+    assert window.qr is not None and "Connecting…" in words(window.body)
+    offer = "Use the same Wi-Fi instead"
+    assert offer not in words(window.body)
+    monkeypatch.setattr(window, "_offline_since", time.monotonic() - gui.OFFLINE_S - 1)
+    window.pair()
+    assert offer in words(window.body)
+    assert any("Check the internet" in w for w in words(window.body))
+    window.use_same_wifi()
+    assert asked == [True] and not window.qr.way_out.winfo_manager()
+    link.online = True  # over the Wi-Fi: only the app can use this code
+    code = Pairing("ABCD2345", time.monotonic() + 60, "https://relay.example/pair#c=A", False)
+    monkeypatch.setattr(window.c, "start_pairing", lambda: code)
+    window.pair()
+    assert "Install the JARVIS app on your phone" in words(window.body)
+
+
+def test_something_stays_on_the_screen_when_windows_refuses_the_ball(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done: list[str] = []
+    monkeypatch.setattr(window.root, "iconify", lambda: done.append("taskbar"))
+    ball = SimpleNamespace(works=True)
+    monkeypatch.setattr(window, "island", ball)
+    monkeypatch.setattr(window, "_hidden", True)
+    SETTLE(window)
+    assert not done
+    ball.works = False
+    SETTLE(window)
+    SETTLE(window)
+    assert done == ["taskbar"] and not window._hidden

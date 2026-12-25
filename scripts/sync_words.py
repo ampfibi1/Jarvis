@@ -4,16 +4,18 @@
 
 "Stop" in about 40 languages, the few sentences JARVIS says itself, and which voice reads
 which language are the same on the phone and on the PC. Change them only in the app
-(stopWords.ts and spoken.ts), then run this. A test fails when the two differ.
+(stopWords.ts, spoken.ts and words.json), then run this. A test fails when the two differ.
 """
 
 import json
 import re
+import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 STOP = ROOT / "apps/mobile/src/features/voice/stopWords.ts"
 SPOKEN = ROOT / "apps/mobile/src/i18n/spoken.ts"
+APP_WORDS = ROOT / "apps/mobile/src/i18n/words.json"
 COPY = ROOT / "apps/desktop/src/jarvis_desktop/assets/voice_words.json"
 
 _STRING = r"'((?:[^'\\]|\\.)*)'|\"((?:[^\"\\]|\\.)*)\""
@@ -53,3 +55,4 @@ def words() -> dict[str, object]:
 if __name__ == "__main__":
     text = json.dumps(words(), ensure_ascii=False, indent=1)
     COPY.write_text(text + "\n", encoding="utf-8", newline="\n")
+    shutil.copyfile(APP_WORDS, COPY.with_name("app_words.json"))

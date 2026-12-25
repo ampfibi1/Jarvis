@@ -1,10 +1,11 @@
 import type { Approval, Language, Task } from '../../protocol/types';
+import { said } from '../../i18n/language';
 import { spokenFor } from '../../i18n/spoken';
 
 /** What JARVIS says out loud when a task ends, in the user's language (pure, tested). */
 export function spokenReply(task: Task, lang: Language | null = null): string {
   const say = spokenFor(lang);
-  const msg = (task.message ?? '').trim();
+  const msg = said((task.message ?? '').trim());
   switch (task.state) {
     case 'completed':
       return msg || say.done;
@@ -20,5 +21,5 @@ export function spokenReply(task: Task, lang: Language | null = null): string {
 }
 
 export function approvalPrompt(a: Approval, lang: Language | null = null): string {
-  return `${spokenFor(lang).needOk} ${a.description.replace(/[.。।]$/, '')}.`;
+  return `${spokenFor(lang).needOk} ${said(a.description).replace(/[.。।]$/, '')}.`;
 }

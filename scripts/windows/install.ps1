@@ -12,6 +12,11 @@
 
     if (-not [Environment]::Is64BitOperatingSystem) { throw 'JARVIS needs a 64-bit Windows 10 or 11.' }
 
+    $me = [Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()
+    if ($me.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and -not $env:JARVIS_INSTALL_DRY_RUN) {
+        throw 'This window runs as administrator. JARVIS does not need that. Open PowerShell normally from the Start menu and paste the line again. If you see this again, this Windows account runs everything as administrator: use a normal account.'
+    }
+
     $name = 'JARVIS-Setup.exe'
     $from = if ($env:JARVIS_INSTALL_FROM) { $env:JARVIS_INSTALL_FROM } else { 'https://github.com/ampfibi1/Jarvis/releases/latest/download' }
     $folder = Join-Path ([IO.Path]::GetTempPath()) ('jarvis-' + [guid]::NewGuid().ToString('N'))
@@ -35,7 +40,10 @@
 
         Write-Host 'Installing...'
         if ($env:JARVIS_INSTALL_DRY_RUN) { Write-Host 'Checksum is right (dry run, nothing installed).'; return }
-        $p = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+        # Not -Wait: that also waits for JARVIS, which the installer opens at the end.
+        $p = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+        $null = $p.Handle  # keeps the exit code readable
+        $p.WaitForExit()
         if ($p.ExitCode -ne 0) { throw "The installer stopped with code $($p.ExitCode)." }
         Write-Host 'Done. JARVIS is open: follow the two steps in its window.'
     }

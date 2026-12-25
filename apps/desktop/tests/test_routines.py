@@ -21,7 +21,7 @@ from test_tasks import (  # noqa: F401  (fixtures)
 )
 
 from jarvis_desktop.ai.models import AgentDecision
-from jarvis_desktop.orchestration.routines import ASK_AI, named_in
+from jarvis_desktop.orchestration.routines import ASK_AI, named_in, ready_args
 from jarvis_desktop.orchestration.words import SAVE_AS_RE
 from jarvis_desktop.storage.database import Database
 from jarvis_desktop.storage.routines import MAX_ROUTINES, RoutineError, RoutineStore, tidy_name
@@ -387,3 +387,25 @@ def test_the_same_step_is_fine_while_the_screen_changes(ai, provider, adapter, w
     submit(ai)
     wait_until(ai, task_state("completed"))
     assert len(clicks(adapter)) == 6
+
+
+def test_reading_goes_on_after_a_step_that_was_not_run(ai, provider, adapter, window) -> None:
+    """The notes about earlier steps are sometimes words, not a result."""
+    adapter.texts[window] = "a long page"
+    provider.decisions = [act("keyboard_type", '{"text": "hello"}'), act("read_window"), NO]
+    ai.app.state.agent.tasks.click_approval = "app"
+    submit(ai)
+    a = wait_until(ai, lambda s: bool(s["pending_approvals"]))["pending_approvals"][0]
+    adapter.foreground = adapter.add_window("other.exe").hwnd  # the OK is out of date
+    adapter.texts[adapter.foreground] = "a long page"
+    answer = {k: a[k] for k in ("approval_id", "step_hash")}
+    cmd(ai, "approval.respond", {**answer, "decision": "approve"})
+    task = wait_until(ai, task_state("failed"))["active_task"]
+    assert [s["state"] for s in task["steps"]] == ["skipped", "succeeded"]
+    assert "a long page" in provider.prompts[2]
+
+
+def test_the_program_of_a_step_is_known_in_any_spelling(ctx, adapter) -> None:
+    adapter.foreground = adapter.add_window("chrome.exe").hwnd
+    args = {"text": "hello", "expected_process": "Chrome.exe"}
+    assert ready_args(ctx, {"tool": "keyboard_type", "args": args}) == args

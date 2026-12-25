@@ -9,10 +9,14 @@ import ipaddress
 import os
 import re
 import sys
+import threading
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
+
+from jarvis_desktop.languages import OWN_NAMES
 
 
 class ConfigError(ValueError):
@@ -52,6 +56,7 @@ FILE_KEYS = frozenset(
         "JARVIS_ISLAND",
         "JARVIS_PC_VOICE",
         "JARVIS_SPEAK",
+        "JARVIS_LANGUAGE",
         "JARVIS_ISLAND_PLACE",  # up to 0.8 the bar could be moved: still in some files, unused
         "JARVIS_RELAY_URL",
         "JARVIS_DIRECT",
@@ -59,13 +64,23 @@ FILE_KEYS = frozenset(
 )
 
 
+def read_text(path: Path) -> str:
+    """A file the user may have written, with or without Notepad's mark at the start."""
+    try:
+        return path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError:
+        raise ConfigError(f"{path} must be saved as UTF-8") from None
+    except OSError as e:
+        raise ConfigError(f"cannot read {path}: {e.strerror}") from None
+
+
 def read_settings_file(path: Path) -> dict[str, str]:
     """Parse KEY=VALUE lines (``#`` comments). Unknown keys are an error."""
     if not path.is_file():
         return {}
     values: dict[str, str] = {}
-    for n, raw in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), 1):
-        line = raw.strip()
+    for n, raw in enumerate(read_text(path).splitlines(), 1):
+        line = raw.strip().strip("\0")  # zeros: what a power cut can leave of a file
         if not line or line.startswith("#"):
             continue
         key, sep, value = line.partition("=")
@@ -76,18 +91,51 @@ def read_settings_file(path: Path) -> dict[str, str]:
     return values
 
 
+_writing = threading.Lock()
+
+
+def make_folder(path: Path) -> None:
+    """A file that is in its place is kept under another name."""
+    if path.is_file():
+        path.replace(path.with_name(path.name + ".file"))
+    path.mkdir(parents=True, exist_ok=True)
+
+
 def write_setting(data_dir: Path, key: str, value: str) -> Path:
     """Set one key in the settings file, keeping the other lines."""
-    if key not in FILE_KEYS:
-        raise ConfigError(f"unsupported setting {key!r}")
-    if "\n" in value or "\r" in value:
-        raise ConfigError("setting values must be one line")
+    return write_settings(data_dir, {key: value})
+
+
+def write_settings(data_dir: Path, values: Mapping[str, str]) -> Path:
+    """Set several keys, all of them or, if that fails, none."""
+    with _writing:  # two at once would lose one of them
+        return _write_settings(data_dir, values)
+
+
+def _write_settings(data_dir: Path, values: Mapping[str, str]) -> Path:
+    for key, value in values.items():
+        if key not in FILE_KEYS:
+            raise ConfigError(f"unsupported setting {key!r}")
+        if "\n" in value or "\r" in value:
+            raise ConfigError("setting values must be one line")
     path = data_dir / SETTINGS_FILE_NAME
     data_dir.mkdir(parents=True, exist_ok=True)
-    lines = path.read_text(encoding="utf-8-sig").splitlines() if path.is_file() else []
-    out = [ln for ln in lines if ln.partition("=")[0].strip() != key]
-    out.append(f"{key}={value}")
-    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    lines = read_text(path).replace("\0", "").splitlines() if path.is_file() else []
+    out = [ln for ln in lines if ln.partition("=")[0].strip() not in values]
+    out += [f"{key}={value}" for key, value in values.items()]
+    text = "\n".join(out) + "\n"
+    new = path.with_name(path.name + ".new")  # a full disk must not cost the old ones
+    for _ in range(10):
+        try:
+            with new.open("w", encoding="utf-8") as f:
+                f.write(text)
+                f.flush()
+                os.fsync(f.fileno())  # or a power cut leaves an empty file
+            os.replace(new, path)
+            return path
+        except PermissionError:  # a virus scanner has one of them open for a moment
+            time.sleep(0.05)
+    path.write_text(text, encoding="utf-8")
     return path
 
 
@@ -122,11 +170,15 @@ def validate_relay(raw: str) -> str:
     raw = raw.strip().rstrip("/")
     if raw.lower() in ("", "off"):
         return ""
-    parts = urlsplit(raw)
-    local = parts.hostname in ("127.0.0.1", "localhost")
+    try:
+        parts = urlsplit(raw)
+        host, _ = parts.hostname or "", parts.port
+    except ValueError:
+        host = ""
+    local = host in ("127.0.0.1", "localhost")
     if (
-        parts.scheme not in (("https", "http") if local else ("https",))
-        or not parts.hostname
+        not host
+        or parts.scheme not in (("https", "http") if local else ("https",))
         or f"{parts.scheme}://{parts.netloc}" != raw
         or "@" in parts.netloc
     ):
@@ -254,6 +306,13 @@ def _bool(env: Mapping[str, str], key: str, default: bool) -> bool:
     raise ConfigError(f"{key} must be true/false, got {raw!r}")
 
 
+def _language(env: Mapping[str, str]) -> str:
+    tag = env.get("JARVIS_LANGUAGE", "").strip().lower()
+    if tag not in ("", *OWN_NAMES):
+        raise ConfigError("JARVIS_LANGUAGE must be en, es, ar or hi, or empty for any language")
+    return tag
+
+
 def _int(env: Mapping[str, str], key: str, default: int, lo: int, hi: int) -> int:
     raw = env.get(key)
     if raw is None or raw == "":
@@ -300,6 +359,13 @@ class Settings:
     island: bool = True  # the water ball at the top of the screen
     pc_voice: bool = True  # talking with the microphone of the PC: the button and the keys
     speak: bool = True  # say the answers to that aloud
+    language: str = ""  # en, es, ar or hi; empty: any language, and the window is English
+
+    @property
+    def address(self) -> str:
+        """Where the API listens, as it is written in a URL."""
+        host = f"[{self.bind_host}]" if ":" in self.bind_host else self.bind_host
+        return f"{host}:{self.port}"
 
     @property
     def db_path(self) -> Path:
@@ -364,6 +430,7 @@ class Settings:
             island=_bool(env, "JARVIS_ISLAND", True),
             pc_voice=_bool(env, "JARVIS_PC_VOICE", True),
             speak=_bool(env, "JARVIS_SPEAK", True),
+            language=_language(env),
             bind_host=validate_bind_host(env.get("JARVIS_BIND_HOST", "127.0.0.1")),
             port=_int(env, "JARVIS_PORT", 8765, 1024, 65535),
             log_level=level,

@@ -13,13 +13,14 @@ import { StopButton } from './StopButton';
 import { Tap } from './Tap';
 import { colors, font, radius, space, type } from './theme';
 import { useLayout } from './useLayout';
+import { atStart, later, t, useLanguage } from '../i18n/language';
 
 export type Place = '/home' | '/screen' | '/history' | '/settings';
 const PLACES: ReadonlyArray<{ to: Place; label: string; icon: IconName; also?: string }> = [
-  { to: '/home', label: 'Assistant', icon: 'chat' },
-  { to: '/screen', label: 'PC screen', icon: 'monitor' },
-  { to: '/history', label: 'History', icon: 'history', also: '/task/' },
-  { to: '/settings', label: 'Settings', icon: 'settings' },
+  { to: '/home', label: later('Assistant'), icon: 'chat' },
+  { to: '/screen', label: later('PC screen'), icon: 'monitor' },
+  { to: '/history', label: later('History'), icon: 'history', also: '/task/' },
+  { to: '/settings', label: later('Settings'), icon: 'settings' },
 ];
 
 const NO_INSETS = { top: 0, bottom: 0, left: 0, right: 0 };
@@ -39,6 +40,7 @@ export function useGoTo(): (to: Place) => void {
 
 /** The places beside the page: names on a desktop, a narrow rail on a tablet, nothing on a phone. */
 export function Shell({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+  useLanguage();
   const layout = useLayout();
   return (
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: colors.bg }}>
@@ -66,14 +68,14 @@ function Sidebar() {
           return (
             <Tap
               key={p.to}
-              title={p.label}
+              title={t(p.label)}
               role="tab"
               selected={on}
               onPress={() => goTo(p.to)}
               look={({ hovered }) => [st.item, on || hovered ? { backgroundColor: on ? colors.cardHi : colors.card } : null]}
             >
               <Icon name={p.icon} color={on ? colors.text : colors.muted} />
-              <Text style={[st.itemText, on ? { color: colors.text } : null]}>{p.label}</Text>
+              <Text style={[st.itemText, on ? { color: colors.text } : null]}>{t(p.label)}</Text>
             </Tap>
           );
         })}
@@ -85,15 +87,15 @@ function Sidebar() {
             <Dot tone={s.inControl ? 'warn' : s.tone} />
           </View>
           <View style={{ flex: 1 }}>
-            <Text style={[type.secondary, font.medium, { color: colors.text }]} numberOfLines={1}>
+            <Text style={[type.secondary, font.medium, { color: colors.text }, atStart()]} numberOfLines={1}>
               {s.pc}
             </Text>
             <Text style={type.small} numberOfLines={1} accessibilityLiveRegion="polite">
-              {s.inControl ? 'You have control' : s.title}
+              {s.inControl ? t('You have control') : s.title}
             </Text>
           </View>
         </View>
-        {s.online && s.stopped ? <Button title="Resume JARVIS" onPress={resumeAgent} /> : <StopButton wide />}
+        {s.online && s.stopped ? <Button title={t('Resume JARVIS')} onPress={resumeAgent} /> : <StopButton wide />}
       </View>
     </View>
   );
@@ -111,22 +113,24 @@ function SidebarRoutines() {
       await runRoutine(id);
       goTo('/home');
     } catch (e) {
-      notify('The routine did not start', describeError(e));
+      notify(t('The routine did not start'), describeError(e));
     } finally {
       setStarting(false);
     }
   };
   return (
     <View style={{ flex: 1, minHeight: 0, marginTop: space.xl }}>
-      <Text style={[type.small, { paddingHorizontal: 10, marginBottom: space.sm }]}>Routines</Text>
+      <Text style={[type.small, { paddingHorizontal: 10, marginBottom: space.sm }]}>{t('Routines')}</Text>
       <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 2 }}>
         {routines.length === 0 ? (
-          <Text style={[type.small, { paddingHorizontal: 10 }]}>Save a finished task to run it again from here</Text>
+          <Text style={[type.small, { paddingHorizontal: 10 }]}>
+            {t('Save a finished task to run it again from here')}
+          </Text>
         ) : null}
         {routines.map((r) => (
           <Tap
             key={r.routine_id}
-            title={`Run ${r.name}`}
+            title={t('Run {name}', { name: r.name })}
             disabled={off}
             onPress={() => void run(r.routine_id)}
             look={({ hovered }) => [st.item, { opacity: off ? 0.5 : 1 }, hovered ? { backgroundColor: colors.card } : null]}
@@ -134,7 +138,7 @@ function SidebarRoutines() {
             {({ hovered }) => (
               <>
                 <Icon name="play" size={16} color={hovered ? colors.accent : colors.muted} />
-                <Text style={[st.itemText, { flex: 1 }]} numberOfLines={1}>
+                <Text style={[st.itemText, { flex: 1 }, atStart()]} numberOfLines={1}>
                   {r.name}
                 </Text>
               </>
@@ -159,7 +163,7 @@ function Rail() {
           return (
             <Tap
               key={p.to}
-              title={p.label}
+              title={t(p.label)}
               role="tab"
               selected={on}
               onPress={() => goTo(p.to)}
@@ -167,7 +171,7 @@ function Rail() {
             >
               <Icon name={p.icon} size={20} color={on ? colors.text : colors.muted} />
               <Text style={[type.small, { fontSize: 12, lineHeight: 16 }, on ? { color: colors.text } : null]}>
-                {p.label}
+                {t(p.label)}
               </Text>
             </Tap>
           );
@@ -197,8 +201,8 @@ export function PageHeader({
   return (
     <View style={[st.header, { paddingTop: insets.top, height: 60 + insets.top }]}>
       {back ? (
-        <View style={{ marginLeft: -space.sm }}>
-          <IconButton icon="back" title="Back" size={36} onPress={back} />
+        <View style={{ marginStart: -space.sm }}>
+          <IconButton icon="back" title={t('Back')} size={36} onPress={back} />
         </View>
       ) : null}
       <Text accessibilityRole="header" style={[type.heading, { fontSize: 16, flex: 1 }]} numberOfLines={1}>
@@ -215,8 +219,8 @@ const st = StyleSheet.create({
     width: 248,
     padding: space.md,
     backgroundColor: colors.deep,
-    borderRightWidth: 1,
-    borderRightColor: colors.border,
+    borderEndWidth: 1,
+    borderEndColor: colors.border,
   },
   brand: { flexDirection: 'row', alignItems: 'center', gap: 10, height: 36, paddingHorizontal: 10, marginBottom: space.lg },
   wordmark: { ...font.medium, color: colors.text, fontSize: 15, letterSpacing: 0.6 },
@@ -236,8 +240,8 @@ const st = StyleSheet.create({
     alignItems: 'center',
     paddingHorizontal: space.sm,
     backgroundColor: colors.deep,
-    borderRightWidth: 1,
-    borderRightColor: colors.border,
+    borderEndWidth: 1,
+    borderEndColor: colors.border,
   },
   railItem: { width: 72, height: 60, gap: space.xs, alignItems: 'center', justifyContent: 'center', borderRadius: radius.md },
   header: {

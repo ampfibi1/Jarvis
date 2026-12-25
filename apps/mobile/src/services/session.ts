@@ -1,3 +1,4 @@
+import { later, said, t } from '../i18n/language';
 import { AgentClient, AgentRequestError, toWsUrl } from './agentClient';
 import {
   authHeader,
@@ -8,7 +9,7 @@ import {
 } from './credentials';
 import { HttpError, httpStop, listRoutines, listTasks } from './http';
 import type { Route } from './link/dial';
-import { directAddresses } from './link/target';
+import { newDirect } from './link/target';
 import { apiOf, socketOf } from './reach';
 import { fastestStop } from './stopRace';
 import { skewOffset } from '../protocol/envelope';
@@ -46,13 +47,24 @@ export function clockOffset(): number {
   return clockOffsetMs;
 }
 
-export const REMOVED_NOTICE =
-  'This device is no longer paired with the PC (it was removed there, or JARVIS was reinstalled). Pair it again.';
+export const REMOVED_NOTICE = later(
+  'This device is no longer paired with the PC (it was removed there, or JARVIS was reinstalled). Pair it again.',
+);
 
-/** The PC refused our credential: forget it and go back to pairing. */
-async function onCredentialRejected(): Promise<void> {
-  await unpair();
-  setPairingNotice(REMOVED_NOTICE);
+const sameKey = (a: DeviceCredential | null, b: DeviceCredential) =>
+  a !== null && a.deviceId === b.deviceId && a.secret === b.secret;
+
+/** The PC refused this credential: forget it and go back to pairing. */
+async function onCredentialRejected(c: DeviceCredential): Promise<void> {
+  // Tabs of one browser share the storage. Another one may have paired again since.
+  const stored = await loadCredential().catch(() => null);
+  if (credential !== c) return;
+  if (stored && !sameKey(stored, c)) {
+    startSession(stored);
+    return;
+  }
+  await unpair().catch(() => undefined); // gone from memory at least
+  setPairingNotice(t(REMOVED_NOTICE));
   setPairingStatus('unpaired');
 }
 
@@ -66,9 +78,11 @@ function probeCredential(): void {
   if (!c || now - lastAuthProbe < 30_000) return;
   lastAuthProbe = now;
   listTasks(apiOf(c), 1)
-    .then((tasks) => store.dispatch({ kind: 'tasks_loaded', tasks }))
+    .then((tasks) => {
+      if (credential === c) store.dispatch({ kind: 'tasks_loaded', tasks });
+    })
     .catch((e) => {
-      if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
+      if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected(c);
     });
 }
 
@@ -109,17 +123,20 @@ let route: Route | null = null;
 /** The PC tells its address in the home network each time: it may have a new one. */
 function onConnected(c: DeviceCredential, r: Route, about: Record<string, unknown>): void {
   route = r;
-  const direct = directAddresses(about.direct);
-  if (!c.link || credential !== c || direct.join() === c.link.direct.join()) return;
+  if (!c.link || credential !== c) return;
+  const direct = newDirect(c.link, about.direct);
+  if (!direct) return;
   c.link.direct = direct;
-  void saveCredential(c);
+  void loadCredential()
+    .then((stored) => (sameKey(stored, c) ? saveCredential(c) : undefined))
+    .catch(() => undefined); // it is told again with the next connection
 }
 
 /** Shown in the settings. */
 export function describeRoute(): string {
   if (!credential?.link) return credential?.baseUrl ?? '—';
   if (store.getState().connection !== 'online') return '—';
-  return route === 'direct' ? 'Directly over your Wi-Fi' : 'Through the relay, which cannot read it';
+  return route === 'direct' ? t('Directly over your Wi-Fi') : t('Through the relay, which cannot read it');
 }
 
 export function endSession(): void {
@@ -149,15 +166,20 @@ function handleEvent(ev: AgentEvent): void {
   if (ev.type === 'resync_required') void refreshTasks();
 }
 
-export async function refreshTasks(limit = 20): Promise<void> {
+/** Whether the PC answered. */
+export async function refreshTasks(limit = 20): Promise<boolean> {
   const c = credential;
-  if (!c) return;
+  if (!c) return false;
   try {
     const tasks = await listTasks(apiOf(c), limit);
+    // Another PC may have been paired meanwhile.
+    if (credential !== c) return false;
     store.dispatch({ kind: 'tasks_loaded', tasks });
+    return true;
   } catch (e) {
     // Offline: the History screen shows what we have.
-    if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
+    if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected(c);
+    return false;
   }
 }
 
@@ -177,12 +199,21 @@ function requireClient(): AgentClient {
   return client;
 }
 
-export function send<T extends CommandType>(
+export async function send<T extends CommandType>(
   type: T,
   payload: CommandPayloads[T],
   taskId: string | null = null,
 ): Promise<AgentEvent> {
-  return requireClient().request(type, payload, taskId);
+  const c = requireClient();
+  try {
+    return await c.request(type, payload, taskId);
+  } catch (e) {
+    const clock = e instanceof AgentRequestError && (e.code === 'CLOCK_SKEW' || e.code === 'EXPIRED');
+    if (!clock || !e.event || client !== c) throw e;
+    // One of the clocks was corrected since we connected. The PC did nothing, so once more.
+    clockOffsetMs = skewOffset(Date.parse(e.event.ts), Date.now());
+    return c.request(type, payload, taskId);
+  }
 }
 
 export function submitTask(instruction: string, source: TaskSource, language: Language | null) {
@@ -249,28 +280,28 @@ export function describeError(e: unknown): string {
   if (e instanceof AgentRequestError) {
     switch (e.code) {
       case 'NOT_CONNECTED':
-        return 'Not connected to the PC.';
+        return t('Not connected to the PC.');
       case 'CONNECTION_LOST':
-        return 'Connection lost before the PC answered. Check the task list before retrying.';
+        return t('Connection lost before the PC answered. Check the task list before retrying.');
       case 'TIMEOUT':
-        return 'The PC did not answer in time.';
+        return t('The PC did not answer in time.');
       case 'NOT_IN_CONTROL':
-        return 'Take control first.';
+        return t('Take control first.');
       case 'CONTROL_HELD_BY_HUMAN':
-        return 'Someone has manual control of the PC. Open Remote control and press "Give back to AI" first.';
+        return t('Someone has manual control of the PC. Open Remote control and press "Give back to AI" first.');
       case 'AGENT_STOPPED':
-        return 'JARVIS is stopped. Press "Resume JARVIS" to use it again.';
+        return t('JARVIS is stopped. Press "Resume JARVIS" to use it again.');
       case 'PLANNER_UNAVAILABLE':
-        return 'No AI key is set up on the PC. Open the JARVIS window there and add a free one.';
+        return t('No AI key is set up on the PC. Open the JARVIS window there and add a free one.');
       case 'APPROVAL_MISMATCH':
-        return 'This approval expired or no longer matches the step.';
+        return t('This approval expired or no longer matches the step.');
       case 'CLOCK_SKEW':
       case 'EXPIRED':
-        return "The phone's and PC's clocks disagree. Turn on automatic date & time on both, then try again.";
+        return t("The phone's and PC's clocks disagree. Turn on automatic date & time on both, then try again.");
       default:
-        return `${e.code}: ${e.message}`;
+        return said(e.message) === e.message ? `${e.code}: ${e.message}` : said(e.message);
     }
   }
-  if (e instanceof Error) return e.message;
+  if (e instanceof Error) return said(e.message);
   return String(e);
 }

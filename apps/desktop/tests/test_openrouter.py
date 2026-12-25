@@ -348,3 +348,45 @@ def test_keys_are_kept_apart(monkeypatch: pytest.MonkeyPatch) -> None:
     assert secrets.get_api_keys() == {"gemini": "g-key", "openrouter": "o-key"}
     secrets.delete_api_key("gemini")
     assert secrets.get_api_keys() == {"openrouter": "o-key"}
+
+
+def test_a_key_that_is_set_in_windows_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
+    import keyring
+    from keyring.errors import PasswordDeleteError
+
+    from jarvis_desktop.config import Settings
+    from jarvis_desktop.controller import Controller
+
+    def nothing_there(_service: str, _name: str) -> None:
+        raise PasswordDeleteError("not found")
+
+    monkeypatch.setattr(keyring, "get_password", lambda _s, _n: None)
+    monkeypatch.setattr(keyring, "delete_password", nothing_there)
+    monkeypatch.setenv("GEMINI_API_KEY", "g" * 30)
+    problem = Controller(Settings()).remove_api_key("gemini")
+    assert problem is not None and "GEMINI_API_KEY" in problem
+
+
+INVISIBLE = "\u200b"  # web pages put it where a long word may be broken
+
+
+@pytest.mark.parametrize("start", ["sk-or-v1-", "AIza"])
+def test_a_key_copied_with_an_invisible_character(
+    start: str, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jarvis_desktop.controller import Controller
+
+    asked, saved = [], []
+    monkeypatch.setattr(Controller, "refused", lambda _c, _s, key: asked.append(key))
+    monkeypatch.setattr(secrets, "store_api_key", lambda key, service: saved.append(key))
+    key = start + "a" * 40
+    c = Controller(Settings(data_dir=tmp_path))
+    assert c.save_api_key(f"\ufeff{start}{INVISIBLE}{'a' * 40}{INVISIBLE}") is None
+    assert asked == saved == [key]
+    assert secrets.get_api_key({"GEMINI_API_KEY": INVISIBLE + key}) == key
+
+
+def test_a_key_has_no_letters_of_other_alphabets() -> None:
+    """They cannot be sent, so asking the service with them crashes."""
+    assert secrets.detect_service("sk-or-v1-\u043a\u043b\u044e\u0447" + "a" * 40) is None
+    assert secrets.detect_service("AIza" + "\u00fc" * 35) is None

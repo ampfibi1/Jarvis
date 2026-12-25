@@ -66,6 +66,9 @@ describe('speechVoice', () => {
     ['Abre', null, 'en-US'],
     ['Notepad oop', 'af', 'af'],
     ['', 'es', 'es-ES'],
+    ['Open Notes ユーザー', 'pl', 'ja-JP'], // four of 13 letters, with both ー
+    ['Open Notes, メモを', 'pl', 'ja-JP'], // both alphabets together are a quarter
+    ['Otvori sada ফাইল', 'hr', 'hr-HR'], // three letters; the vowel sign is none
   ])('%p spoken in %p is read by %p', (text, lang, voice) => {
     expect(speechVoice(text, lang)).toBe(voice);
   });

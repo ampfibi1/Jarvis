@@ -1,0 +1,30 @@
+# Privacy
+
+JARVIS is a free, open-source program. It has no accounts, no advertising, no tracking and no usage statistics. The people who make JARVIS receive nothing from your PC or your phone.
+
+## What stays on your PC
+
+- Your AI key, in the Windows Credential Manager.
+- The devices you paired, your recent tasks, what you asked JARVIS to remember, your routines, your settings, and a log of what JARVIS did. The log holds no pictures, and typed text only as its length.
+- On the phone or in its browser: the key of the pairing, your language and similar settings.
+
+**Remove** in the JARVIS window ends a pairing at once. Settings and history are in `%LOCALAPPDATA%\Jarvis`; the version from the Microsoft Store keeps them in the app's own folder, which Windows deletes together with the app.
+
+## What leaves your PC, and to whom
+
+- **The AI you chose** (Google Gemini or OpenRouter and the company behind the model). While a task runs, it gets your instruction, pictures of the screen and text from the windows. When you talk, it gets the recording of what you said. JARVIS sends this with your own key, under that company's terms: [Google](https://ai.google.dev/gemini-api/terms), [OpenRouter](https://openrouter.ai/privacy). On free plans the company may keep it and train on it, so close private things first. Before you add a key and start a task, nothing is sent. With an AI on your own PC it stays there; speech can still need one of the services above.
+- **Your paired devices.** They see the PC's screen and your tasks. What they exchange with the PC is encrypted from end to end.
+- **The relay**, a small server that connects the phone with the PC when they are not in the same place. It passes on encrypted messages, cannot read them, and stores neither messages nor logs. It runs at Cloudflare, which like any network company sees the internet addresses of both sides. You can run your own.
+- **The voice of your phone or browser.** Answers are read aloud by the device; some browsers send the text to their maker for that.
+
+## Microphone and camera
+
+The microphone is on only after you press the talk button or Ctrl+Alt+J, and off when the conversation ends. The camera is used only to scan the pairing code; its picture is not kept or sent.
+
+## Children
+
+JARVIS controls a PC and is not made for children.
+
+## Questions
+
+[Ask here](https://github.com/ampfibi1/Jarvis/issues). Changes to this page are visible in its [history](https://github.com/ampfibi1/Jarvis/commits/main/docs/PRIVACY.md). The technical details are in [SECURITY.md](SECURITY.md).

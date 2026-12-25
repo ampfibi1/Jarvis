@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from jarvis_desktop import __version__
 from jarvis_desktop.ai.provider import AgentProvider, ProviderError
 from jarvis_desktop.api.webapp import WebApp
+from jarvis_desktop.languages import english_name
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor, Origin
 from jarvis_desktop.orchestration.tasks import TaskManager, screenshot_payload
@@ -78,7 +79,7 @@ AUDIO_TYPES = frozenset(
 )
 HEARTBEAT_S = 15.0
 HELLO_TIMEOUT_S = 10.0
-MAX_CONNECTIONS_PER_PRINCIPAL = 3
+MAX_CONNECTIONS_PER_PRINCIPAL = 5
 
 
 class PairRequest(BaseModel):
@@ -116,7 +117,7 @@ class Connection:
 
 class Hub:
     def __init__(self) -> None:
-        self.connections: set[Connection] = set()
+        self.connections: dict[Connection, None] = {}  # in the order they came
 
     def broadcast(self, event: dict[str, Any]) -> None:
         for conn in list(self.connections):
@@ -128,11 +129,18 @@ class Hub:
     def close_device(self, device_id: str) -> None:
         for conn in list(self.connections):
             if conn.principal.device_id == device_id:
-                self.connections.discard(conn)  # no further broadcasts
+                self.connections.pop(conn, None)  # no further broadcasts
                 conn.close_soon(revoked=True)
 
-    def count_for(self, principal: Principal) -> int:
-        return sum(1 for c in self.connections if c.principal == principal)
+    def add(self, conn: Connection) -> None:
+        """The newest is the live one: a page that was reloaded, or a phone that changed
+        networks, leaves connections behind that look open for a while. So a device with
+        too many loses its oldest."""
+        self.connections[conn] = None
+        same = [c for c in self.connections if c.principal == conn.principal]
+        for old in same[:-MAX_CONNECTIONS_PER_PRINCIPAL]:
+            del self.connections[old]
+            old.close_soon(revoked=False)
 
 
 # --------------------------------------------------------------------------
@@ -151,6 +159,7 @@ class AgentState:
     executor: Executor
     db: Database | None = None
     provider_factory: Callable[[], AgentProvider | None] = field(default=lambda: None)
+    address: str = ""  # where the API listens, if not on 127.0.0.1
     public_hostnames: tuple[str, ...] = ()
     max_task_steps: int = 25
     send_screenshot: bool = True
@@ -159,6 +168,7 @@ class AgentState:
     ai_url_allowlist: tuple[str, ...] = ("www.google.com", "google.com")
     approval_timeout_s: float = 120
     boot_time: datetime = field(default_factory=lambda: datetime.now(UTC))
+    started: float = field(default_factory=time.monotonic)
     boot_id: uuid.UUID = field(default_factory=uuid.uuid4)
     seq: int = 0
     events: collections.deque[dict[str, Any]] = field(
@@ -204,6 +214,10 @@ class AgentState:
             settle_s=self.settle_s,
         )
 
+        self.executor.on_timeout = lambda: self.hub.broadcast(
+            self.event("stopped", status_payload(self))
+        )
+
     def set_voice(self, who: str, voice: str) -> None:
         self.voices.pop(who, None)
         if voice != "off":
@@ -237,6 +251,8 @@ class AgentState:
     # --- hosts / origins ------------------------------------------------------
     def allowed_hosts(self) -> set[str]:
         hosts = {f"{h}:{self.port}" for h in ("127.0.0.1", "localhost", "[::1]")}
+        if self.address:
+            hosts.add(self.address)
         for name in self.public_hostnames:
             hosts |= {name, f"{name}:443"}
         return hosts
@@ -326,12 +342,9 @@ def _err_event(
     message: str,
     request_id: Any = None,
     task_id: Any = None,
-    *,
-    record: bool = True,
 ) -> dict[str, Any]:
-    return state.event(
-        "error", {"code": code.value, "message": message}, request_id, task_id, record=record
-    )
+    """Only for who asked: never kept for phones that connect again."""
+    return state.event("error", {"code": code.value, "message": message}, request_id, task_id)
 
 
 def _error(
@@ -341,10 +354,9 @@ def _error(
     request_id: Any = None,
     task_id: Any = None,
     *,
-    record: bool = True,
     status: int | None = None,
 ) -> JSONResponse:
-    body = _err_event(state, code, message, request_id, task_id, record=record)
+    body = _err_event(state, code, message, request_id, task_id)
     return JSONResponse(body, status_code=status or HTTP_STATUS[code])
 
 
@@ -406,7 +418,9 @@ async def _run_command(
         return state.event("status", status_payload(state), rid, tid)
     if t == "resume":
         ex.resume()
-        return state.event("resumed", status_payload(state), rid, tid)
+        env = state.event("resumed", status_payload(state), rid, tid)
+        state.hub.broadcast({**env, "request_id": None})
+        return env
 
     if t in ("tool.invoke", "manual.input"):
         tool: str
@@ -423,15 +437,7 @@ async def _run_command(
 
     if t == "task.submit":
         sub = TaskSubmitPayload.model_validate(cmd.payload)
-        # The AI cannot act while a person has control, so the task would sit "paused"
-        # for ever. The person holding control asking for a task is handing control
-        # back (once the task is accepted); anyone else has to wait.
-        held = ex.control.owner == "human"
-        if held and ex.control.device_id != principal.device_id:
-            raise ToolError(
-                ErrorCode.CONTROL_HELD_BY_HUMAN,
-                f"{ex.control.by} has manual control; give it back to the AI first",
-            )
+        held = _hands_control_back(ex, principal)
         task = await tasks.submit(
             sub.instruction, sub.source, sub.language, principal.device_id, principal.name
         )
@@ -506,9 +512,10 @@ async def _run_command(
 
     if t == "routine.run":
         chosen = RoutineRefPayload.model_validate(cmd.payload)
-        if ex.control.owner == "human":
-            raise ToolError(ErrorCode.CONTROL_HELD_BY_HUMAN, "give control back to the AI first")
+        held = _hands_control_back(ex, principal)
         task = await tasks.run_routine(chosen.routine_id, principal.device_id, principal.name)
+        if held:
+            release_control(state, principal.name)
         return state.event("task_created", {"task": task.to_dict()}, rid, task.task_id)
     if t in ("routine.save", "routine.delete"):
         if t == "routine.save":
@@ -538,6 +545,24 @@ async def _run_command(
         return state.event("screenshot", screenshot_payload(shot), rid, tid)
 
     raise ToolError(ErrorCode.UNKNOWN_COMMAND, "unsupported command")
+
+
+def _hands_control_back(ex: Executor, principal: Principal) -> bool:
+    """Whether a person has control now, which ends once this new task is accepted.
+
+    The AI cannot act while a person has control, so the task would sit "paused" for
+    ever. The person holding control asking for a task is handing control back, and a
+    phone that is gone cannot do it itself; everyone else has to wait.
+    """
+    control = ex.control
+    if control.owner != "human":
+        return False
+    if control.device_id != principal.device_id and not control.lost:
+        raise ToolError(
+            ErrorCode.CONTROL_HELD_BY_HUMAN,
+            f"{control.by} has manual control; give it back to the AI first",
+        )
+    return True
 
 
 def release_control(state: AgentState, by: str) -> dict[str, Any]:
@@ -573,7 +598,7 @@ def status_payload(state: AgentState) -> dict[str, Any]:
         "state": "stopped" if kill.tripped else "ready",
         "stop_reason": kill.reason,
         "busy": ex.busy,
-        "uptime_s": round(time.time() - state.boot_time.timestamp()),
+        "uptime_s": round(time.monotonic() - state.started),
         "tools": sorted(TOOLS),
         "apps": ex.ctx.apps.ids(),
         "control_owner": ex.control.owner,
@@ -636,7 +661,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         bad = state.check_transport(request.headers)
         if bad is not None:
             code, message, status = bad
-            return _error(state, code, message, record=False, status=status)
+            return _error(state, code, message, status=status)
         path = request.url.path
         if web.handles(request.method, path):
             return web.respond(path, request.headers["host"].lower())
@@ -647,12 +672,8 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
             await asyncio.sleep(state.auth_failure_delay_s)  # slows guessing
             state.executor.audit.write("auth_failed", path=path[:64])
             if not state.auth_failures.try_take():
-                return _error(
-                    state, ErrorCode.RATE_LIMITED, "too many failed authentications", record=False
-                )
-            return _error(
-                state, ErrorCode.UNAUTHORIZED, "missing or invalid bearer token", record=False
-            )
+                return _error(state, ErrorCode.RATE_LIMITED, "too many failed authentications")
+            return _error(state, ErrorCode.UNAUTHORIZED, "missing or invalid bearer token")
         if path.startswith(LOCAL_ONLY_PATHS) and principal.kind != "local":
             return _error(state, ErrorCode.FORBIDDEN, "only available on the PC itself")
         request.state.principal = principal
@@ -676,9 +697,18 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
     def content_type(request: Request) -> str:
         return request.headers.get("content-type", "").split(";")[0].strip().lower()
 
+    def spoken_language(request: Request) -> str | None:
+        """The one the user chose, from "audio/mp4; language=es". It is not in the address,
+        because a PC with an older JARVIS would refuse that."""
+        for part in request.headers.get("content-type", "").split(";")[1:]:
+            name, _, value = part.strip().partition("=")
+            if name.lower() == "language" and english_name(value):
+                return value
+        return None
+
     @app.get("/v1/healthz")
     async def healthz() -> dict[str, Any]:
-        return {"ok": True}
+        return {"ok": True, "app": "JARVIS"}  # so that a second start knows who has the port
 
     @app.get("/v1/status")
     async def status() -> dict[str, Any]:
@@ -743,7 +773,6 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
                 state,
                 ErrorCode.INVALID_ENVELOPE,
                 "Content-Type must be application/json",
-                record=False,
             )
         body = await read_body(request, 4096)
         try:
@@ -752,7 +781,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         except (ValidationError, PairingError):
             await asyncio.sleep(state.auth_failure_delay_s)
             state.executor.audit.write("pairing_failed")
-            return _error(state, ErrorCode.PAIRING_FAILED, "pairing failed", record=False)
+            return _error(state, ErrorCode.PAIRING_FAILED, "pairing failed")
         state.executor.audit.write("device_paired", device_id=device_id, name=name)
         return JSONResponse(
             {"device_id": device_id, "device_secret": secret, "agent_name": "JARVIS desktop"},
@@ -805,7 +834,9 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         if provider is None:
             return _error(state, ErrorCode.PLANNER_UNAVAILABLE, "no AI key is set up on the PC")
         try:
-            result = await provider.transcribe(body, "audio/mp4" if mime == "audio/m4a" else mime)
+            result = await provider.transcribe(
+                body, "audio/mp4" if mime == "audio/m4a" else mime, spoken_language(request)
+            )
         except ProviderError as e:
             code = ErrorCode.PLANNER_UNAVAILABLE if e.unavailable else ErrorCode.PLANNER_ERROR
             log.warning("transcription failed", extra={"fields": {"error": str(e)}})
@@ -831,28 +862,37 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
                 state.executor.audit.write("auth_failed", path="/v1/ws")
             await ws.close(code=1008)
             return
-        if state.hub.count_for(principal) >= MAX_CONNECTIONS_PER_PRINCIPAL:
-            await ws.close(code=1008)
-            return
         await ws.accept(subprotocol=protocol)
         conn = Connection(ws, principal)
         try:
             hello = json.loads(await asyncio.wait_for(ws.receive_text(), HELLO_TIMEOUT_S))
             if not isinstance(hello, dict) or hello.get("type") != "hello":
                 raise ValueError
-        except (TimeoutError, ValueError, WebSocketDisconnect):
+        except (TimeoutError, ValueError, KeyError, WebSocketDisconnect):  # KeyError: no text
             with contextlib.suppress(Exception):
                 await ws.close(code=1002)
             return
-        await ws.send_json(state.event("hello_ok", status_payload(state), record=False))
+        # The hello may take seconds: the phone may be removed by now.
+        if principal.kind == "device" and not _still_valid(state, principal):
+            await ws.close(code=1008)
+            return
+        # Nothing is awaited here, so no event falls between the greeting and the rest.
+        conn.offer(state.event("hello_ok", status_payload(state), record=False))
         _replay(state, conn, hello)
-        state.hub.connections.add(conn)
+        state.hub.add(conn)
+        control = state.executor.control
+        if principal.device_id and control.device_id == principal.device_id:
+            control.lost = False
         state.executor.audit.write("ws_connected", actor=principal.name)
         writer = asyncio.create_task(_writer(conn))
         beat = asyncio.create_task(_heartbeat(state, conn))
         try:
             while True:
-                text = await ws.receive_text()
+                try:
+                    text = await ws.receive_text()
+                except KeyError:
+                    conn.offer(_err_event(state, ErrorCode.INVALID_ENVELOPE, "not a text frame"))
+                    continue
                 if len(text) > MAX_BODY_BYTES:
                     conn.offer(_err_event(state, ErrorCode.PAYLOAD_TOO_LARGE, "frame too large"))
                     continue
@@ -869,12 +909,14 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         except WebSocketDisconnect:
             pass
         finally:
-            state.hub.connections.discard(conn)
+            state.hub.connections.pop(conn, None)
             beat.cancel()
             # Before the wait below, which may be cut off or hang on a phone that is gone.
             state.executor.audit.write("ws_disconnected", actor=principal.name)
             if principal.device_id and not state.hub.device_connected(principal.device_id):
                 state.set_voice(principal.device_id, "off")
+                if control.device_id == principal.device_id:
+                    control.lost = True
                 state.tasks.on_device_disconnected(principal.device_id)
             conn.offer(None)
             with contextlib.suppress(Exception):
@@ -904,7 +946,9 @@ def _replay(state: AgentState, conn: Connection, hello: dict[str, Any]) -> None:
         conn.offer(state.event("resync_required", {}, record=False))
         return
     for e in buffered:
-        conn.offer(e)
+        # The greeting has every open question complete; the buffer keeps no texts of them.
+        if e["type"] != "approval_requested":
+            conn.offer(e)
 
 
 async def _writer(conn: Connection) -> None:

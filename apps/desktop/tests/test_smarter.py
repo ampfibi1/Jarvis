@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import json
+import re
 import threading
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -20,12 +23,14 @@ from test_tasks import (  # noqa: F401  (fixtures)
     wait_until,
 )
 
+from jarvis_desktop import runtime
 from jarvis_desktop.ai.models import AgentDecision
 from jarvis_desktop.security.catalog import build_catalog
 from jarvis_desktop.storage.database import Database
 from jarvis_desktop.storage.memory import MAX_MEMORIES, MemoryFullError, MemoryStore
 from jarvis_desktop.tools.com_worker import ComBusyError, ComWorker
 from jarvis_desktop.tools.desktop import Rect, UiElement
+from jarvis_desktop.tools.uia import document_text
 
 
 def button(ref: int, name: str, x: int = 0, **kw: Any) -> UiElement:
@@ -293,6 +298,23 @@ def test_recent_requests_are_given_as_context(ai, provider) -> None:  # noqa: F8
     assert prompt.count("</recent>") == 1  # an earlier result cannot close the fence
 
 
+def test_a_clock_set_back_does_not_put_earlier_requests_in_the_future(
+    ai,  # noqa: F811
+    ai_state,  # noqa: F811
+    provider,  # noqa: F811
+) -> None:
+    provider.decisions = [done()]
+    submit(ai, "open notepad")
+    wait_until(ai, task_state("completed"))
+    for task in ai_state.tasks.tasks.values():
+        task.updated_at = (datetime.now(UTC) + timedelta(hours=2)).isoformat()
+    provider.decisions = [done()]
+    submit(ai, "do that again")
+    wait_until(ai, lambda s: s["active_task"]["instruction"] == "do that again")
+    wait_until(ai, task_state("completed"))
+    assert re.search(r'"minutes_ago": ?0\b', provider.prompts[-1])
+
+
 def proof(evidence: str, summary: str = "It shows 400.") -> AgentDecision:
     return AgentDecision(status="done", summary=summary, evidence=evidence)
 
@@ -412,3 +434,86 @@ def test_every_quoted_line_must_be_there(ai, provider, adapter, window, quote, a
     provider.decisions = [proof(quote) for _ in range(8)]
     submit(ai)
     wait_until(ai, task_state("completed" if accepted else "failed"))
+
+
+def test_a_long_page_with_much_empty_space_is_read_to_the_end() -> None:
+    page = "word     \n\n\n\n" * 4000
+    asked: list[int] = []
+
+    def get(limit: int) -> str:
+        asked.append(limit)
+        return page[:limit]
+
+    text = document_text(get, 6001)
+    assert len(text) >= 6001 and text.startswith("word\nword")
+    assert len(asked) < 6
+    assert document_text(lambda n: "short"[:n], 6001) == "short"
+    assert document_text(lambda n: " " * n, 100) == ""  # and it comes to an end
+
+
+def test_apps_with_names_in_other_scripts_can_be_opened() -> None:
+    windows = r"C:\Windows\System32"
+    found = [
+        ("微信", "Auto.1", r"C:\Program Files\Tencent\WeChat\WeChat.exe"),
+        ("الحاسبة", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", ""),
+        ("Яндекс Музыка", "ru.yandex.desktop.music", r"C:\Apps\YandexMusic.exe"),
+        ("腾讯QQ", "Auto.2", r"C:\Tencent\QQNT\QQ.exe"),
+        # The words that say what these are cannot be read, so look at the program.
+        ("终端", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", ""),
+        ("命令提示符", r"{X}\cmd.exe", ""),
+        ("服务", r"{X}\services.msc", rf"{windows}\services.msc"),
+        ("注册表编辑器", "Auto.3", r"C:\Windows\regedit.exe"),
+        ("磁盘清理", "Auto.4", rf"{windows}\cleanmgr.exe"),
+        ("控制面板", "Microsoft.Windows.ControlPanel", ""),
+        ("Удалить Foo", "Auto.5", r"C:\Foo\unins000.exe"),
+        ("Удалить", "Auto.6", r"C:\Foo\uninstall.exe"),
+        ("Foo deinstallieren", "Auto.7", r"C:\Foo\unins000.exe"),
+    ]
+    apps = build_catalog(found)
+    assert set(apps) == {"wechat", "windowscalculator", "yandexmusic", "qq"}
+    assert apps["wechat"].name == "微信"
+
+
+_SETTINGS = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"
+
+
+@pytest.mark.parametrize(
+    ("name", "launch_id", "app_id"),
+    [
+        ("微信 WeChat", "Tencent.WeChat", "wechat"),  # a Latin word in the name is enough
+        ("Google Chrome 浏览器", "Chrome", "google-chrome"),
+        ("Settings", _SETTINGS, "settings"),
+        ("设置", _SETTINGS, "immersivecontrolpanel"),
+        ("微信", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Tencent\WeChat.exe", "wechat"),
+        ("磁盘清理", r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cleanmgr.exe", None),
+        ("微信", "Tencent", None),  # nothing tells what it is
+    ],
+)
+def test_the_id_of_an_app_in_another_script(name: str, launch_id: str, app_id: str | None) -> None:
+    assert list(build_catalog([(name, launch_id, "")])) == ([app_id] if app_id else [])
+
+
+def test_the_app_list_is_read_again_when_windows_was_too_busy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """JARVIS starts when the user signs in, which is when Windows is slowest."""
+    answers: list[Any] = [TimeoutError(), OSError("busy"), [("Spotify", "Spotify.App!x", "")]]
+
+    def installed_apps() -> Any:
+        now = answers.pop(0)
+        if isinstance(now, Exception):
+            raise now
+        return now
+
+    waits: list[float] = []
+    monkeypatch.setattr(runtime.time, "sleep", waits.append)
+    ctx = SimpleNamespace(catalog={})
+    adapter = SimpleNamespace(installed_apps=installed_apps)
+    me: Any = SimpleNamespace(ctx=ctx, adapter=adapter)
+    runtime.Runtime._find_apps(me)
+    assert list(ctx.catalog) == ["spotify"]
+    assert len(waits) == 2
+
+    ctx.catalog, answers[:] = {}, [OSError("never")] * 50
+    runtime.Runtime._find_apps(me)  # gives up some time
+    assert ctx.catalog == {} and answers

@@ -7,7 +7,9 @@ still goes through validation, policy, approvals and the executor.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
+import sqlite3
 import threading
 import time
 from collections.abc import Callable, Iterator
@@ -23,6 +25,7 @@ from jarvis_desktop.ai.provider import ProviderError
 from jarvis_desktop.api.app import AgentState, create_app
 from jarvis_desktop.orchestration.executor import Executor
 from jarvis_desktop.orchestration.tasks import TaskManager
+from jarvis_desktop.security.catalog import build_catalog
 from jarvis_desktop.storage.database import Database
 
 
@@ -608,3 +611,199 @@ def test_a_stop_just_before_the_approval_is_not_lost(
     go_on.set()
     wait_until(ai, task_state("cancelled"), timeout=2)
     assert tasks.approvals.pending() == []
+
+
+def test_two_requests_at_once_start_one_task(ai, ai_state, provider, monkeypatch) -> None:
+    provider.decisions = [done()]
+    look = ai_state.tasks._instant
+    both = threading.Barrier(2)
+
+    def slow(instruction: str) -> Any:
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait(1)  # the second request arrives while the first is looked at
+        return look(instruction)
+
+    monkeypatch.setattr(ai_state.tasks, "_instant", slow)
+
+    async def go() -> list[Any]:
+        ask = [ai_state.tasks.submit(t, "text", None, None, "x") for t in ("a", "b")]
+        return await asyncio.gather(*ask, return_exceptions=True)
+
+    got = ai.portal.call(go)
+    assert sorted(type(g).__name__ for g in got) == ["Task", "ToolError"]
+    assert len(ai_state.tasks.tasks) == 1
+
+
+def test_stop_while_a_request_is_looked_at_wins(ai, ai_state, monkeypatch) -> None:
+    monkeypatch.setattr(ai_state.tasks, "_instant", lambda _t: ai_state.executor.trip("test"))
+    r = cmd(ai, "task.submit", {"instruction": "open notepad", "source": "text"})
+    assert r.json()["payload"]["code"] == "AGENT_STOPPED"
+
+
+def test_a_cancelled_task_has_no_step_that_still_runs(ai, provider, adapter) -> None:
+    adapter.foreground = adapter.add_window("notepad.exe").hwnd
+    provider.decisions = [act("keyboard_type", '{"text": "hi"}')]
+    task_id = submit(ai)
+    wait_until(ai, lambda s: bool(s["pending_approvals"]))
+    cmd(ai, "task.cancel", {"task_id": task_id})
+    task = wait_until(ai, task_state("cancelled"))["active_task"]
+    assert [s["state"] for s in task["steps"]] == ["skipped"]
+    assert task["steps"][0]["finished_at"]
+
+
+def test_a_task_cut_off_by_a_restart_has_no_step_that_still_runs(executor) -> None:
+    db = Database(None)
+    step = {"step_id": "s", "index": 0, "state": "running", "finished_at": None}
+    old = {"task_id": "t", "state": "executing", "created_at": "2026-01-01", "steps": [step]}
+    db.save_task({**old, "updated_at": "2026-01-01", "instruction": "x"})
+    AgentState(token=TOKEN, port=PORT, executor=executor, db=db)
+    (task,) = db.recent_tasks(5)
+    assert task["state"] == "failed"
+    assert task["steps"][0]["state"] == "skipped" and task["steps"][0]["finished_at"]
+
+
+# --- half an emoji ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"status": "cannot_do", "summary": "cut \ud83d"},
+        {"status": "need_user_input", "question": "cut \ud83d"},
+        {
+            "status": "continue",
+            "notes": "cut \ud83d",
+            "action": {
+                "tool": "remember",
+                "args_json": '{"fact": "I like tea"}',
+                "description": "cut \ud83d",
+                "say": "cut \ud83d",
+            },
+        },
+    ],
+)
+def test_half_an_emoji_from_the_ai_breaks_nothing(ai, provider, answer) -> None:
+    """A text cut in the middle of one once made every status fail until a restart."""
+    provider.decisions = [AgentDecision.model_validate(answer)]
+    submit(ai)
+    ends = ("failed", "needs_user_input", "awaiting_approval")
+    s = wait_until(ai, lambda s: (s["active_task"] or {}).get("state") in ends)
+    assert "Internal error" not in (s["active_task"]["message"] or "")
+    assert "cut" in json.dumps(s["active_task"])
+
+
+# --- a Cancel or a pause at the last moment --------------------------------------------
+
+
+@pytest.mark.parametrize("command", ["task.cancel", "task.pause", "control.take"])
+@pytest.mark.parametrize("asks", [True, False])
+def test_nothing_runs_once_cancel_or_pause_was_accepted(
+    ai, ai_state, provider, adapter, monkeypatch, command: str, asks: bool
+) -> None:
+    """It may come while JARVIS looks at the screen for the last time before a step."""
+    window = adapter.add_window("notepad.exe", "Notes")
+    adapter.foreground = window.hwnd
+    if not asks:
+        ai_state.tasks.click_approval = "app"
+        name = "_scope_in_front"
+    else:
+        name = "_approval_context"
+    looks, going = threading.Event(), threading.Event()
+    armed = threading.Event()
+    real = getattr(ai_state.tasks, name)
+
+    def slow(*args: Any) -> Any:
+        if armed.is_set():
+            armed.clear()
+            looks.set()
+            assert going.wait(5)
+        return real(*args)
+
+    monkeypatch.setattr(ai_state.tasks, name, slow)
+    keys = act("keyboard_type", '{"text": "hello", "expected_process": "notepad.exe"}')
+    second = act("keyboard_type", '{"text": "again", "expected_process": "notepad.exe"}')
+    provider.decisions = [keys] if asks else [keys, second]
+    task_id = submit(ai)
+    a = wait_until(ai, lambda s: bool(s["pending_approvals"]))["pending_approvals"][0]
+    armed.set()  # after the OK; without a second question: before the second step
+    decision = "approve" if asks else "approve_task"
+    answer = {k: a[k] for k in ("approval_id", "step_hash")} | {"decision": decision}
+    assert cmd(ai, "approval.respond", answer).status_code == 200
+    assert looks.wait(5)
+    payload = {} if command == "control.take" else {"task_id": task_id}
+    assert cmd(ai, command, payload).status_code == 200
+    before = [c for c in adapter.calls if c[0] == "type_text"]
+    going.set()
+    wait_until(ai, task_state("cancelled" if command == "task.cancel" else "paused"))
+    assert [c for c in adapter.calls if c[0] == "type_text"] == before
+
+
+def test_an_instant_command_asks_again_when_the_screen_changed(ai, ai_state, adapter) -> None:
+    """Without an AI key there is nobody else who could finish it."""
+    ai_state.tasks._provider_factory = lambda: None
+    ai_state.executor.ctx.catalog = build_catalog([("Tea Timer", "tea-id", "C:\\Tea\\tea.exe")])
+    adapter.launch_creates["tea-id"] = "tea.exe"
+    adapter.foreground = adapter.add_window("chrome.exe", "News").hwnd
+    submit(ai, "open tea timer")
+    s = wait_until(ai, lambda s: bool(s["pending_approvals"]))
+    adapter.foreground = adapter.add_window("chrome.exe", "A new message").hwnd
+    allow(ai)
+    first = s["pending_approvals"][0]["approval_id"]
+    s = wait_until(
+        ai,
+        lambda s: (
+            s["active_task"]["state"] in ("failed", "completed")
+            or any(a["approval_id"] != first for a in s["pending_approvals"])
+        ),
+    )
+    assert s["active_task"]["state"] == "awaiting_approval", s["active_task"]["message"]
+    allow(ai)
+    wait_until(ai, task_state("completed"))
+    assert [c[0] for c in adapter.calls].count("launch_app") == 1
+
+
+def test_tasks_run_when_their_history_cannot_be_saved(ai, ai_state) -> None:
+    ai_state.db.execute("PRAGMA query_only=ON")
+    for _ in range(2):  # and the first does not block the second
+        submit(ai, "open notepad")
+        wait_until(ai, task_state("completed"))
+
+
+@pytest.mark.parametrize("damage", ["words", "zeros", "half", "inside"])
+def test_a_damaged_database_does_not_keep_jarvis_from_starting(tmp_path, damage: str) -> None:
+    path = tmp_path / "jarvis.db"
+    db = Database(path)
+    for n in range(200):
+        at = f"2026-01-01T00:00:{n:03}"
+        body = {"task_id": f"{n}", "created_at": at, "updated_at": at, "state": "completed"}
+        db.save_task({**body, "message": "x" * 200})
+    db.close()
+    good = path.read_bytes()
+    middle = len(good) // 2
+    path.write_bytes(
+        {
+            "words": b"not a database" * 100,
+            "zeros": b"\0" * 8192,
+            "half": good[:middle],
+            "inside": good[: middle - 4096] + b"\xff" * 8192 + good[middle + 4096 :],
+        }[damage]
+    )
+    broken = path.read_bytes()
+    (tmp_path / "jarvis.db-journal").write_bytes(b"old")
+    db = Database(path)
+    assert db.recent_tasks() == []
+    assert db.execute("SELECT * FROM devices") == []
+    db.close()
+    assert (tmp_path / "jarvis.db.damaged").read_bytes() == broken  # nothing is deleted
+    Database(path).close()
+
+
+def test_a_database_that_is_only_busy_is_not_put_aside(tmp_path) -> None:
+    path = tmp_path / "jarvis.db"
+    Database(path).close()
+    other = sqlite3.connect(path, isolation_level=None)
+    other.execute("BEGIN EXCLUSIVE")
+    with pytest.raises(sqlite3.OperationalError):
+        Database(path, wait_s=0.1)
+    other.close()
+    assert not (tmp_path / "jarvis.db.damaged").exists()

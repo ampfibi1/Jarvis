@@ -227,6 +227,7 @@ function stop() {
   run++;
   voice(0);
   $('send').classList.remove('asked');
+  for (const el of log.querySelectorAll('.now')) el.classList.remove('now');
   for (const el of log.querySelectorAll('.ask div, .talk > button')) el.remove();
   if ($('state').className === 'red') return;
   show('stopped');
@@ -296,8 +297,10 @@ const glideTabs = pill(document.querySelector('nav'), tabs, (a) => a.hasAttribut
 const parts = tabs.map((a) => document.querySelector(a.hash));
 let part = -1;
 function follow() {
-  // The last part whose beginning has passed the upper third of the window.
-  const now = Math.max(0, parts.findLastIndex((p) => p.getBoundingClientRect().top < innerHeight / 3));
+  // The last part whose beginning has passed the upper third of the window. On a tall
+  // window the last one never gets there: it counts at the end of the page.
+  const end = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
+  const now = end ? parts.length - 1 : Math.max(0, parts.findLastIndex((p) => p.getBoundingClientRect().top < innerHeight / 3));
   if (now === part) return;
   part = now;
   tabs.forEach((a, i) => (i === now ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));

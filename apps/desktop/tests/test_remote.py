@@ -3,6 +3,7 @@ transcription and remote-hostname handling (fake desktop, scripted model)."""
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import Iterator
 from typing import Any
@@ -14,7 +15,7 @@ from starlette.websockets import WebSocketDisconnect
 from conftest import PORT, TOKEN, envelope
 from jarvis_desktop.ai.fake import ScriptedProvider
 from jarvis_desktop.ai.models import Transcript
-from jarvis_desktop.api.app import AgentState, create_app
+from jarvis_desktop.api.app import MAX_CONNECTIONS_PER_PRINCIPAL, AgentState, create_app
 from jarvis_desktop.orchestration.executor import Executor
 from jarvis_desktop.security.devices import CODE_ALPHABET, DeviceRegistry, PairingError
 from jarvis_desktop.storage.database import Database
@@ -408,19 +409,40 @@ def test_revoke_closes_even_a_backlogged_socket(local, rstate) -> None:
                 ws.receive_json()
 
 
-def test_connection_limit_per_device(local) -> None:
+def test_a_phone_removed_before_its_hello_hears_nothing(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        local.post(f"/v1/devices/{device_id}/revoke")
+        ws.send_json({"type": "hello"})
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+    assert not rstate.hub.connections
+
+
+def test_the_newest_connection_replaces_the_oldest(local, rstate) -> None:
+    # A page that was reloaded, or a phone that changed networks, leaves dead ones behind.
     device_id, secret = pair_device(local)
     c = TestClient(local.app, base_url=f"https://{PUBLIC}")
     h = ws_headers(device_id, secret)
-    with c.websocket_connect(WS_URL, headers=h) as a, c.websocket_connect(WS_URL, headers=h) as b:
-        for ws in (a, b):
+    most = MAX_CONNECTIONS_PER_PRINCIPAL
+    with contextlib.ExitStack() as stack:
+        socks = [
+            stack.enter_context(c.websocket_connect(WS_URL, headers=h)) for _ in range(most + 1)
+        ]
+        first = None
+        for ws in socks:
             ws.send_json({"type": "hello"})
-            ws.receive_json()
-        with c.websocket_connect(WS_URL, headers=h) as third:
-            third.send_json({"type": "hello"})
-            third.receive_json()
-            with pytest.raises(WebSocketDisconnect), c.websocket_connect(WS_URL, headers=h) as w4:
-                w4.receive_json()
+            assert ws.receive_json()["type"] == "hello_ok"
+            first = first or next(iter(rstate.hub.connections))
+        assert len(rstate.hub.connections) == most and first not in rstate.hub.connections
+        with pytest.raises(WebSocketDisconnect):
+            for _ in range(5):
+                socks[0].receive_json()
+        rstate.publish("control_changed", {"owner": "ai", "by": "x"})
+        assert socks[-1].receive_json()["type"] == "control_changed"
+        # The phone is still there: nothing that depends on it was ended.
+        assert rstate.hub.device_connected(device_id)
 
 
 def test_deeply_nested_json_is_rejected_cleanly(local) -> None:
@@ -479,7 +501,7 @@ def test_live_screen_rate_allows_four_per_second(phone) -> None:
 def test_failed_transcription_is_reported_and_audited(phone, rstate, provider, monkeypatch) -> None:
     from jarvis_desktop.ai.provider import ProviderError
 
-    async def fail(_audio: bytes, _mime: str) -> Transcript:
+    async def fail(_audio: bytes, _mime: str, _language: str | None) -> Transcript:
         raise ProviderError("Gemini is overloaded right now", retryable=True)
 
     monkeypatch.setattr(provider, "transcribe", fail)
@@ -515,3 +537,125 @@ def test_a_silent_phone_is_not_believed_for_ever(rstate, monkeypatch) -> None:
     later = time.monotonic() + 121
     monkeypatch.setattr("jarvis_desktop.api.app.time.monotonic", lambda: later)
     assert rstate.voice is None
+
+
+SUBMIT = {"instruction": "x", "source": "text"}
+
+
+def test_every_phone_hears_that_jarvis_goes_on(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    rstate.executor.trip("test")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        assert ws.receive_json()["payload"]["state"] == "stopped"
+        assert local.post("/v1/commands", json=envelope("resume")).status_code == 200
+        local.post("/v1/commands", json=envelope("control.take"))  # so that something comes
+        told = ws.receive_json()
+        assert (told["type"], told["request_id"]) == ("resumed", None)
+        assert told["payload"]["state"] == "ready"
+
+
+def test_every_phone_hears_that_a_hanging_step_stopped_jarvis(local, rstate, monkeypatch) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    rstate.executor.timeout_s = 0.05
+    adapter = rstate.executor.ctx.adapter
+    monkeypatch.setattr(adapter, "list_windows", lambda: time.sleep(0.3) or [])
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        ws.receive_json()
+        r = local.post("/v1/commands", json=envelope(payload={"tool": "list_open_windows"}))
+        assert r.json()["payload"]["code"] == "TOOL_TIMEOUT"
+        local.post("/v1/commands", json=envelope("control.take"))
+        told = ws.receive_json()
+        assert told["type"] == "stopped" and told["payload"]["stop_reason"] == "tool_timeout"
+
+
+def test_after_a_reconnect_the_open_question_is_complete(local, rstate, provider, adapter) -> None:
+    from jarvis_desktop.ai.models import AgentDecision, ProposedAction
+
+    adapter.foreground = adapter.add_window("notepad.exe").hwnd
+    action = ProposedAction(tool="keyboard_type", args_json='{"text": "hello"}', description="Type")
+    provider.decisions = [AgentDecision(status="continue", action=action)]
+    before = rstate.seq
+    local.post("/v1/commands", json=envelope("task.submit", SUBMIT))
+    end = time.monotonic() + 5
+    while not rstate.approvals.pending():
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": before, "boot_id": str(rstate.boot_id)})
+        (asked,) = ws.receive_json()["payload"]["pending_approvals"]
+        assert asked["args"] == {"text": "hello"}
+        local.post("/v1/commands", json=envelope("control.take"))  # comes after the replay
+        came = []
+        while not came or came[-1]["type"] != "control_changed":
+            came.append(ws.receive_json())
+        # What is replayed has no texts and no picture: it must not replace the question.
+        assert "task_created" in [m["type"] for m in came]
+        assert "approval_requested" not in [m["type"] for m in came]
+
+
+def test_nothing_is_lost_while_the_greeting_is_sent(local, rstate, monkeypatch) -> None:
+    from starlette.websockets import WebSocket
+
+    send = WebSocket.send_json
+
+    async def during(self: WebSocket, data: Any, mode: str = "text") -> None:
+        if data["type"] == "hello_ok":
+            rstate.publish("control_changed", {"owner": "ai", "by": "in between"})
+        await send(self, data, mode)
+
+    monkeypatch.setattr(WebSocket, "send_json", during)
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        assert ws.receive_json()["type"] == "hello_ok"
+        rstate.tell_status()
+        assert ws.receive_json()["type"] == "control_changed"
+
+
+def test_a_phone_that_is_gone_does_not_keep_control(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        ws.receive_json()
+        ws.send_json(envelope("control.take"))
+        recv_until(ws, "control_changed")
+        r = local.post("/v1/commands", json=envelope("task.submit", SUBMIT))
+        assert r.json()["payload"]["code"] == "CONTROL_HELD_BY_HUMAN"  # it is still there
+    r = local.post("/v1/commands", json=envelope("task.submit", SUBMIT))
+    assert r.json()["type"] == "task_created"
+    assert rstate.executor.control.owner == "ai"
+
+
+def test_ws_answers_a_frame_that_is_not_text(local) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": None})
+        assert ws.receive_json()["type"] == "hello_ok"
+        ws.send_bytes(b"\x00\x01")
+        assert recv_until(ws, "error")["payload"]["code"] == "INVALID_ENVELOPE"
+        ws.send_json(envelope("status.get"))
+        recv_until(ws, "status")
+
+
+def test_stop_works_when_nothing_can_be_saved(phone, rstate: AgentState) -> None:
+    """The disk is full, or another program has the database open."""
+    c, _device = phone
+    rstate.db.execute("PRAGMA query_only=ON")  # type: ignore[union-attr]
+    assert c.post("/v1/stop").status_code == 200
+    assert rstate.executor.kill.tripped
+
+
+def test_a_refused_command_is_told_only_to_who_sent_it(phone, rstate: AgentState) -> None:
+    """Not to every phone that connects again later."""
+    c, _device = phone
+    assert c.post("/v1/commands", json=envelope("task.cancel", {"task_id": "x"})).status_code != 200
+    assert [e for e in rstate.events if e["type"] == "error"] == []

@@ -15,13 +15,19 @@ from typing import Any
 
 from pydantic import ValidationError
 
+from jarvis_desktop import proxy
 from jarvis_desktop.ai.models import (
     DECISION_RESPONSE_SCHEMA,
     TRANSCRIPT_RESPONSE_SCHEMA,
     AgentDecision,
     Transcript,
 )
-from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION, TRANSCRIBE_INSTRUCTION
+from jarvis_desktop.ai.openrouter import parse_decision
+from jarvis_desktop.ai.prompts import (
+    SYSTEM_INSTRUCTION,
+    TRANSCRIBE_INSTRUCTION,
+    transcribe_request,
+)
 from jarvis_desktop.ai.provider import ProviderError
 
 log = logging.getLogger(__name__)
@@ -62,7 +68,13 @@ class GeminiProvider:
         from google import genai
 
         # The key is held only by the SDK client in memory; never logged.
-        self._client = genai.Client(api_key=api_key)
+        without: Any = {"trust_env": False}
+        self._client = genai.Client(
+            api_key=api_key,
+            http_options=None
+            if proxy.usable()
+            else genai.types.HttpOptions(client_args=without, async_client_args=without),
+        )
         self.text_model = text_model
         self.transcribe_model = transcribe_model
         self.fallback_models = fallback_models
@@ -263,18 +275,20 @@ class GeminiProvider:
                 "LOW",
                 self.decide_budget_s,
             )
-            try:
-                return AgentDecision.model_validate_json(raw)
-            except ValidationError:
-                log.warning("gemini returned an invalid decision")
+            decision = parse_decision(raw)
+            if decision is not None:
+                return decision
+            log.warning("gemini returned an invalid decision")
         raise ProviderError("model returned an invalid decision")
 
-    async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
+    async def transcribe(
+        self, audio: bytes, mime_type: str, language: str | None = None
+    ) -> Transcript:
         from google.genai import types
 
         contents: list[Any] = [
             types.Part.from_bytes(data=audio, mime_type=mime_type),
-            "Transcribe this audio.",
+            transcribe_request(language),
         ]
         raw = await self._generate(
             self.transcribe_model,

@@ -101,3 +101,43 @@ def test_the_water_covers_the_window_then_leaves_only_the_border() -> None:
 def test_without_a_graphics_chip_there_is_no_animation() -> None:
     s = shape("open", 0, BALL, BOX)
     assert door.draw(None, s, LOOKS["idle"], 0, 0, 1, lambda _w, _h: (0, 0)) is None
+
+
+class _OneColour:
+    """A driver that miscalculates and reports no error."""
+
+    plain = False
+
+    def __init__(self, colour: bytes) -> None:
+        self.colour = colour
+
+    def paint(self, width: int, height: int, _v: object, _f: int, into: tuple[int, int]) -> None:
+        line = b"\0" * 32 + self.colour * (width - 16) + b"\0" * 32
+        for y in range(8, height - 8):
+            ctypes.memmove(into[0] + 4 * y * into[1], line, len(line))
+
+
+@pytest.mark.parametrize("colour", [b"\xff\xff\xff\xff", b"\0\0\0\xff"])
+def test_a_white_or_black_sheet_is_never_shown(colour: bytes) -> None:
+    memory = ctypes.create_string_buffer(1200 * 800 * 4)
+    here = (ctypes.addressof(memory), 1200)
+    s = shape("open", SWAP["open"], BALL, BOX)
+    with pytest.raises(OSError, match="wrong"):
+        door.draw(_OneColour(colour), s, LOOKS["idle"], 1, 1, 1, lambda _w, _h: here)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("way", ["open", "close"])
+def test_real_water_is_never_taken_for_a_mistake(way: Way) -> None:
+    try:
+        painter = Painter(door.program())
+    except OSError:
+        pytest.skip("no OpenGL here")
+    memory = ctypes.create_string_buffer(1300 * 900 * 4)
+    here = (ctypes.addressof(memory), 1300)
+    try:
+        for look in LOOKS.values():
+            for t in times(way, 12):
+                s = shape(way, t, BALL, BOX)
+                assert door.draw(painter, s, look, t, t, 1, lambda _w, _h: here)
+    finally:
+        painter.close()

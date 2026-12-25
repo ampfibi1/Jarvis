@@ -11,9 +11,19 @@
 # Credential Manager, the session token is created at runtime.
 # ruff: noqa
 import os
+import re
 
 import comtypes.client
 from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+from PyInstaller.utils.win32.versioninfo import (
+    FixedFileInfo,
+    StringFileInfo,
+    StringStruct,
+    StringTable,
+    VarFileInfo,
+    VarStruct,
+    VSVersionInfo,
+)
 
 # Generates comtypes.gen.UIAutomationClient now, so the packaged app has it.
 comtypes.client.GetModule("UIAutomationCore.dll")
@@ -39,6 +49,34 @@ WEB = "../apps/desktop/src/jarvis_desktop/web"
 if not os.path.isfile(os.path.join(SPECPATH, WEB, "index.html")):
     raise SystemExit("browser app missing: run 'npm ci && npm run build:web' in apps/mobile")
 datas += [(WEB, "jarvis_desktop/web")]
+
+
+def about(file, what):
+    """What Windows shows in the file's properties and in Task Manager. Programs that say
+    nothing about themselves are also what virus scanners distrust first."""
+    init = os.path.join(SPECPATH, "../apps/desktop/src/jarvis_desktop/__init__.py")
+    with open(init, encoding="utf8") as f:
+        version = re.search(r'__version__ = "([\d.]+)"', f.read())[1]
+    numbers = (*map(int, version.split(".")), 0)
+    texts = {
+        "CompanyName": "JARVIS (open source)",
+        "FileDescription": what,
+        "FileVersion": version,
+        "InternalName": file,
+        "LegalCopyright": "MIT licence, github.com/ampfibi1/Jarvis",
+        "OriginalFilename": file,
+        "ProductName": "JARVIS",
+        "ProductVersion": version,
+    }
+    return VSVersionInfo(
+        ffi=FixedFileInfo(filevers=numbers, prodvers=numbers),
+        kids=[
+            StringFileInfo([StringTable("040904B0", [StringStruct(*t) for t in texts.items()])]),
+            VarFileInfo([VarStruct("Translation", [1033, 1200])]),
+        ],
+    )
+
+
 ICON = "windows/jarvis.ico"  # made by scripts/make_icon.py
 common = dict(
     pathex=["../apps/desktop/src"],
@@ -58,6 +96,8 @@ cli_exe = EXE(
     name="jarvis-desktop",
     console=True,
     icon=ICON,
+    upx=False,  # packed programs look like hidden ones to virus scanners
+    version=about("jarvis-desktop.exe", "JARVIS command line"),
     uac_admin=False,  # never request elevation
 )
 gui_exe = EXE(
@@ -68,6 +108,8 @@ gui_exe = EXE(
     name="JARVIS",
     console=False,
     icon=ICON,
+    upx=False,
+    version=about("JARVIS.exe", "JARVIS"),
     uac_admin=False,
 )
 coll = COLLECT(
@@ -77,5 +119,6 @@ coll = COLLECT(
     gui_exe,
     gui.binaries,
     gui.datas,
+    upx=False,
     name="jarvis-desktop",
 )

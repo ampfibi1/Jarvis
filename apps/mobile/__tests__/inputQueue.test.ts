@@ -159,3 +159,33 @@ test('a send that throws synchronously is reported and does not jam the queue', 
   expect(errors).toHaveLength(1);
   expect(sent).toEqual([scroll(-1)]);
 });
+
+it('control given back: a click the PC had refused is not tried again, and is no error', async () => {
+  let calls = 0;
+  let refuse: (e: unknown) => void = () => undefined;
+  const timers = new FakeTimers();
+  const errors: unknown[] = [];
+  const q = new InputQueue(
+    () => {
+      calls += 1;
+      return new Promise((_ok, no) => (refuse = no));
+    },
+    (e) => errors.push(e),
+    () => {},
+    timers,
+  );
+  q.push({ tool: 'mouse_click', args: { x: 1, y: 1, button: 'left', count: 1 } });
+  q.clear();
+  refuse(Object.assign(new Error('BUSY'), { code: 'BUSY' }));
+  await flush();
+  await timers.advance(RETRY_MS * 10);
+  expect(calls).toBe(1);
+  // Also one that failed for good: nobody waits for it any more.
+  q.push({ tool: 'mouse_click', args: { x: 1, y: 1, button: 'left', count: 1 } });
+  await timers.advance(MIN_GAP_MS);
+  expect(calls).toBe(2);
+  q.clear();
+  refuse(Object.assign(new Error('NOT_IN_CONTROL'), { code: 'NOT_IN_CONTROL' }));
+  await flush();
+  expect(errors).toEqual([]);
+});

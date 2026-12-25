@@ -52,7 +52,7 @@ class Ball:
     scale, place, home, water = 1.0, (960, 44, 38), (960, 44, 38), (LOOKS["idle"], 1.0, 1.0)
 
     def __init__(self) -> None:
-        self.here = True
+        self.here = self.works = True
 
     def leave(self) -> None:
         self.here = False
@@ -67,11 +67,15 @@ class Studio:
 
     def __init__(self) -> None:
         self.count, self.fails, self.chip = 0, 10**9, True
+        self.hangs, self.no_chip = 10**9, False
+        self.late: list[Future[Any]] = []
 
     def ask(self, _draw: Any, *_how: Any) -> Future[Any]:
         self.count += 1
         ready: Future[Any] = Future()
-        if self.count >= self.fails:
+        if self.count >= self.hangs:
+            self.late.append(ready)
+        elif self.count >= self.fails:
             ready.set_exception(OSError("the graphics driver went away"))
         else:
             ready.set_result((0, 0, 10, 10) if self.chip else None)
@@ -113,6 +117,8 @@ def door(monkeypatch: pytest.MonkeyPatch, studio: Studio) -> WaterDoor:
         "_through_until": 0.0,
         "_is_through": False,
         "_job": None,
+        "_late": None,
+        "_asked": 0.0,
         "top": Top(),
         "hwnd": 1,
         "cloak": cloak,
@@ -181,6 +187,42 @@ def test_a_broken_graphics_driver_never_leaves_it_under_water(
     door.close(lambda: None)
     run(door)
     assert resting(door)
+
+
+@pytest.mark.parametrize("hangs", [1, 10, 30])
+def test_a_driver_that_hangs_does_not_keep_the_window(
+    door: Any, studio: Studio, monkeypatch: pytest.MonkeyPatch, hangs: int
+) -> None:
+    closed: list[bool] = []
+    close = water_door._Canvas.close
+
+    def closes(canvas: Any) -> None:
+        closed.append(True)
+        close(canvas)
+
+    monkeypatch.setattr(water_door._Canvas, "close", closes)
+    monkeypatch.setattr(water_door, "animations_on", lambda: True)
+    monkeypatch.setattr(water_door, "studio", lambda: studio)
+    studio.hangs = hangs
+    assert door.possible()
+    door.open(lambda: None)
+    run(door)
+    assert usable(door) and not closed  # the driver may still write into that memory
+    assert not door.possible()
+    studio.late[0].set_result((0, 0, 10, 10))
+    assert closed == [True] and door.possible()
+
+
+def test_no_water_between_when_the_ball_has_none(
+    door: Any, studio: Studio, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The same driver draws both; what is wrong in the ball would fill the screen here."""
+    monkeypatch.setattr(water_door, "animations_on", lambda: True)
+    monkeypatch.setattr(water_door, "studio", lambda: studio)
+    studio.no_chip = True
+    assert not door.possible()
+    studio.no_chip, door._island.works = False, False
+    assert not door.possible()
 
 
 def test_without_a_graphics_chip_the_window_just_opens(door: Any, studio: Studio) -> None:

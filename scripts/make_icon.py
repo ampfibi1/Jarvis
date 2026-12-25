@@ -89,6 +89,8 @@ def main() -> None:
     # Browsers. Phones cut their own corners, so Apple's fills the whole square.
     draw(192).save(mobile / "public" / "icon-192.png")
     draw(512).save(mobile / "public" / "icon-512.png")
+    # Android cuts this one to its own shape: the logo stays in the middle.
+    draw(512, rounded=False, part=0.56).save(mobile / "public" / "icon-maskable.png")
     draw(180, rounded=False).convert("RGB").save(mobile / "public" / "apple-touch-icon.png")
     draw(192).save(ROOT / "site" / "icon.png")
     print("wrote", ico)

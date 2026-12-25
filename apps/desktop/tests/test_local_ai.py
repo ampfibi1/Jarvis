@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -191,3 +194,79 @@ def test_choosing_and_removing_it(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
     assert Settings.from_env(env).local_ai == (URL, "gemma3:12b")
     assert c.set_local_ai(None) is None
     assert Settings.from_env(env).local_ai is None and build_provider(c.settings, {}) is None
+
+
+def test_a_passing_problem_does_not_make_it_blind_for_ever() -> None:
+    down = httpx.Response(503, json={"error": "loading model"})
+    server = Server(down, down, down, answer(DONE))
+    p = server.provider()
+    with pytest.raises(ProviderError, match="503"):
+        decide(p, b"screen")
+    assert decide(p, b"screen").status == "done"
+    assert server.pictures()[-1] == 1 and "response_format" in server.bodies[-1]
+
+
+def test_step_text_in_the_users_language_is_kept() -> None:
+    action = {"tool": "read_window", "args_json": None, "description": "Read", "say": "পড়ছি"}
+    text = json.dumps({"status": "continue", "summary": "", "action": action})
+    got = decide(Server(answer(text)).provider()).action
+    assert (got.say, got.args) == ("পড়ছি", {})
+
+
+class _Web(BaseHTTPRequestHandler):
+    def do_GET(self) -> None:
+        self.send_response(200)
+        self.end_headers()
+        self.wfile.write(b'{"data": [{"id": "gemma3:12b"}]}')
+
+    def log_message(self, *_: Any) -> None:
+        pass
+
+
+def test_a_proxy_is_never_between_jarvis_and_this_pc(tmp_path, monkeypatch) -> None:
+    """Offices set one for everything: nothing would work, and it would see the token."""
+    from jarvis_desktop.client import AgentClient
+    from jarvis_desktop.gui import _port_owner
+
+    for name in ("http_proxy", "HTTP_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    server = HTTPServer(("127.0.0.1", 0), _Web)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        port = server.server_port
+        settings = Settings(data_dir=tmp_path, port=port)
+        assert AgentClient(settings, "t").status()[0] == 200
+        assert _port_owner(settings) == "other"  # it answered, and it is not JARVIS
+        own = LocalProvider(f"http://127.0.0.1:{port}/v1", "gemma3:12b")
+        assert asyncio.run(own.check())["gemma3:12b"]["ok"]
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+@pytest.mark.parametrize("data", [5, True, 1.5, "text", {"id": "x"}, [None, 3]])
+def test_another_program_on_the_port_of_an_ai(data: Any) -> None:
+    assert chat_models({"data": data}) == []
+
+
+@pytest.mark.parametrize("choice", [("http://127.0.0.1:1234/v1", "other"), None])
+def test_a_choice_is_saved_whole_or_not_at_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choice: tuple[str, str] | None
+) -> None:
+    """An address without its model would keep JARVIS from starting again."""
+    monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", dict)
+    c = Controller(Settings(data_dir=tmp_path))
+    assert c.set_local_ai((URL, "gemma3:12b")) is None
+    real, times = os.fsync, iter([True])
+
+    def filling_up(file: int) -> None:
+        if next(times, None) is None:
+            raise OSError(28, "No space left on device")
+        real(file)
+
+    monkeypatch.setattr(os, "fsync", filling_up)
+    problem = c.set_local_ai(choice)
+    saved = Settings.from_env({"JARVIS_DATA_DIR": str(tmp_path)}).local_ai
+    assert saved == ((URL, "gemma3:12b") if problem else choice)

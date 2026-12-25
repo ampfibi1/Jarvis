@@ -57,7 +57,8 @@ class Approval:
     args: dict[str, Any]
     step_hash: str
     reason: str
-    expires_at: datetime
+    expires_at: datetime  # to show
+    deadline: float  # on the clock of the event loop, which nobody sets
     context: dict[str, Any]
     future: asyncio.Future[str] = field(repr=False)
     # {"kind", "name", "opens"}: what the user may allow for the whole task, if anything.
@@ -65,7 +66,15 @@ class Approval:
     decided_by: str | None = None
     device_id: str | None = None
 
+    def _follow_clock(self) -> None:
+        """The clock of the PC may have been changed since: then the time to show, too."""
+        left = self.deadline - self.future.get_loop().time()
+        ends = datetime.now(UTC) + timedelta(seconds=left)
+        if abs(ends - self.expires_at) > timedelta(seconds=1):
+            self.expires_at = ends
+
     def to_dict(self) -> dict[str, Any]:
+        self._follow_clock()
         return {
             "approval_id": self.approval_id,
             "task_id": self.task_id,
@@ -117,6 +126,7 @@ class ApprovalManager:
             scope=scope,
             reason=reason,
             expires_at=datetime.now(UTC) + timedelta(seconds=self.timeout_s),
+            deadline=loop.time() + self.timeout_s,
             context=context or {},
             future=loop.create_future(),
         )
@@ -156,7 +166,7 @@ class ApprovalManager:
             raise ToolError(ErrorCode.APPROVAL_NOT_FOUND, "no pending approval with this id")
         if presented_hash != approval.step_hash:
             raise ToolError(ErrorCode.APPROVAL_MISMATCH, "approval does not match this step")
-        if datetime.now(UTC) > approval.expires_at:
+        if approval.future.get_loop().time() > approval.deadline:
             raise ToolError(ErrorCode.APPROVAL_MISMATCH, "approval expired")
         if decision == "approve_task" and approval.scope is None:
             raise ToolError(ErrorCode.APPROVAL_MISMATCH, "only this one step can be approved")

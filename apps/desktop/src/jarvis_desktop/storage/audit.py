@@ -9,10 +9,13 @@ from __future__ import annotations
 import json
 import logging
 import logging.handlers
+import os
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+
+from jarvis_desktop.config import make_folder
 
 TITLE_MAX = 40
 
@@ -60,6 +63,21 @@ def truncate_title(title: str | None) -> str | None:
     return title if len(title) <= TITLE_MAX else title[: TITLE_MAX - 1] + "…"
 
 
+class _Rotating(logging.handlers.RotatingFileHandler):
+    """Goes on in the same file while another program has it open. Windows refuses to
+    rename it then: the entry would be lost, and one of the old files with each try."""
+
+    def doRollover(self) -> None:
+        if self.stream:
+            self.stream.close()
+            self.stream = None  # the next entry opens it
+        try:
+            os.rename(self.baseFilename, self.baseFilename)  # changes nothing, only asks
+        except OSError:
+            return
+        super().doRollover()
+
+
 class AuditLog:
     def __init__(self, path: Path | None, verbose: bool = False) -> None:
         self.verbose = verbose
@@ -70,10 +88,8 @@ class AuditLog:
         self.path = path
         self._handler: logging.Handler | None = None
         if path is not None:
-            path.parent.mkdir(parents=True, exist_ok=True)
-            self._handler = logging.handlers.RotatingFileHandler(
-                path, maxBytes=5_000_000, backupCount=5, encoding="utf-8"
-            )
+            make_folder(path.parent)
+            self._handler = _Rotating(path, maxBytes=5_000_000, backupCount=5, encoding="utf-8")
             self._handler.setFormatter(logging.Formatter("%(message)s"))
             self._logger.addHandler(self._handler)
         self.records: list[dict[str, Any]] = []  # in-memory tail for tests/status

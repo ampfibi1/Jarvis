@@ -104,7 +104,9 @@ def test_serve_end_to_end_with_fake_desktop(tmp_path: Path) -> None:
                         "agent did not start: " + (proc.stderr.read() if proc.stderr else "")
                     )
                 time.sleep(0.1)
-        assert token_file.exists()
+        while not token_file.exists():  # written after the port is taken, on purpose
+            assert time.monotonic() < deadline and proc.poll() is None, "no token file"
+            time.sleep(0.05)
         token = token_file.read_text()
 
         # Not reachable on a non-loopback address of this host.

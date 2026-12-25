@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import logging.handlers
 import os
 import stat
 import sys
@@ -22,7 +23,7 @@ from jarvis_desktop.security.auth import (
 )
 from jarvis_desktop.security.ratelimit import TokenBucket
 from jarvis_desktop.security.replay import FreshnessError, ReplayGuard
-from jarvis_desktop.storage.audit import redact_args, truncate_title
+from jarvis_desktop.storage.audit import AuditLog, redact_args, truncate_title
 
 
 def test_token_is_random_and_long() -> None:
@@ -145,3 +146,52 @@ def test_json_formatter_scrubs_extra_fields() -> None:
     rec = logging.LogRecord("x", logging.INFO, "f", 1, "hello", None, None)
     rec.fields = {"leak": "tok-zzz-123"}
     assert "tok-zzz-123" not in JsonFormatter().format(rec)
+
+
+def test_a_clock_that_is_set_back_does_not_lock_everybody_out() -> None:
+    """The PC started with a wrong time, as after Linux on the same PC, and Windows
+    corrected it a minute later."""
+    seconds = [100.0]
+    g = ReplayGuard(T0, monotonic=lambda: seconds[0])
+    seconds[0] += 10
+    now = T0 - timedelta(hours=6)
+    _check(g, "r1", now, 30, now)
+    with pytest.raises(FreshnessError):  # still nothing from before the start
+        _check(g, "r2", now - timedelta(seconds=50), 60, now)
+
+
+def test_the_log_of_actions_survives_a_program_that_has_it_open(tmp_path: Path) -> None:
+    """Windows does not rename an open file. New entries and old files must both stay."""
+    path = tmp_path / "audit.jsonl"
+    path.write_text("x" * 200)
+    for i in range(1, 6):
+        path.with_name(f"audit.jsonl.{i}").write_text(f"old {i}")
+    log = AuditLog(path)
+    assert isinstance(log._handler, logging.handlers.RotatingFileHandler)
+    log._handler.maxBytes = 100
+
+    def in_use(*_a: object) -> None:
+        raise PermissionError(13, "used by another process")
+
+    with pytest.MonkeyPatch.context() as m:
+        m.setattr(os, "rename", in_use)
+        for i in range(8):
+            log.write("test", n=i)
+    assert [f'"n": {i}' in path.read_text() for i in range(8)] == [True] * 8
+    assert [path.with_name(f"audit.jsonl.{i}").read_text() for i in range(1, 6)] == [
+        f"old {i}" for i in range(1, 6)
+    ]
+    log.write("test", n=8)  # free again: it moves on to a new file
+    log.close()
+    assert path.read_text().count("\n") == 1
+    assert '"n": 7' in path.with_name("audit.jsonl.1").read_text()
+    assert path.with_name("audit.jsonl.5").read_text() == "old 4"
+
+
+def test_a_file_where_the_logs_belong_is_moved_aside(tmp_path: Path) -> None:
+    (tmp_path / "logs").write_text("mine")
+    log = AuditLog(tmp_path / "logs" / "audit.jsonl")
+    log.write("test")
+    log.close()
+    assert (tmp_path / "logs" / "audit.jsonl").read_text()
+    assert (tmp_path / "logs.file").read_text() == "mine"

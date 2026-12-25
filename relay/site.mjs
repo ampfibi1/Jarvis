@@ -12,7 +12,7 @@ rmSync(to, { recursive: true, force: true });
 cpSync(from, to, { recursive: true });
 const policy = [
   "default-src 'none'",
-  "script-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'", // the QR reader is WebAssembly, no eval()
   "style-src 'self' 'unsafe-inline'", // react-native-web writes style elements
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
@@ -32,7 +32,7 @@ writeFileSync(
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
   Referrer-Policy: no-referrer
-  Permissions-Policy: microphone=(self), camera=(), geolocation=()
+  Permissions-Policy: microphone=(self), camera=(self), geolocation=()
   Strict-Transport-Security: max-age=31536000
 `,
 );

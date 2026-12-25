@@ -6,8 +6,12 @@ Exercises the full request pipeline in-process. No real desktop input occurs.
 from __future__ import annotations
 
 import json
+import threading
 import uuid
+from pathlib import Path
+from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from conftest import PORT, TOKEN, envelope
@@ -25,7 +29,7 @@ def code(resp) -> str:
 
 def test_healthz_needs_no_auth(state: AgentState) -> None:
     c = TestClient(create_app(state), base_url=f"http://127.0.0.1:{PORT}")
-    assert c.get("/v1/healthz").json() == {"ok": True}
+    assert c.get("/v1/healthz").json() == {"ok": True, "app": "JARVIS"}
 
 
 def test_missing_and_wrong_token(state: AgentState) -> None:
@@ -516,3 +520,46 @@ def test_open_url_in_allowlisted_browser_only(invoke, adapter) -> None:
         adapter.calls
     )
     assert code(invoke("open_url", {"app": "notepad", "url": "https://x.com"})) == "APP_NOT_ALLOWED"
+
+
+def test_a_new_window_is_waited_for_when_one_is_open_already(invoke, adapter, monkeypatch) -> None:
+    """Otherwise JARVIS types into the letter that was open, not into the new one."""
+    old = adapter.add_window("notepad.exe", "My letter", image_path=_notepad(adapter)).hwnd
+    launch = adapter.launch
+
+    def slow(exe: Any, url: str | None = None) -> int:
+        threading.Timer(0.15, launch, (exe, url)).start()
+        return 1
+
+    monkeypatch.setattr(adapter, "launch", slow)
+    result = invoke("open_application", {"app": "notepad"}).json()["payload"]["result"]
+    assert result["new_window"] and result["focused"]["hwnd"] != old
+
+
+def test_an_app_that_has_only_one_window_is_brought_to_the_front(
+    invoke, adapter, monkeypatch
+) -> None:
+    old = adapter.add_window("notepad.exe", "My letter", image_path=_notepad(adapter)).hwnd
+    monkeypatch.setattr(adapter, "launch", lambda _exe, _url=None: 1)
+    result = invoke("open_application", {"app": "notepad"}).json()["payload"]["result"]
+    assert not result["new_window"] and result["focused"]["hwnd"] == old
+
+
+def _notepad(adapter: Any) -> str:
+    return str(Path(adapter.image_root).parent / "Windows" / "System32" / "notepad.exe")
+
+
+def test_uptime_does_not_follow_the_clock_of_the_pc(
+    state: AgentState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from jarvis_desktop.api import app as app_module
+
+    real = app_module.time
+    monkeypatch.setattr(
+        app_module,
+        "time",
+        SimpleNamespace(monotonic=real.monotonic, time=lambda: real.time() - 86_400),
+    )
+    assert 0 <= app_module.status_payload(state)["uptime_s"] < 3600

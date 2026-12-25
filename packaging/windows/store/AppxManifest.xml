@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- JARVIS for the Microsoft Store. make_msix.py fills in the words with a dollar sign. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap5 uap10 desktop desktop4 rescap">
+  <Identity Name="$identity" Publisher="$publisher" Version="$version" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>$name</DisplayName>
+    <PublisherDisplayName>$publisher_name</PublisherDisplayName>
+    <Description>Control your PC by voice and from your phone</Description>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-US" />
+    <Resource Language="es" />
+    <Resource Language="ar" />
+    <Resource Language="hi" />
+  </Resources>
+  <Applications>
+    <!-- "Multiple instances" is what the command line needs; a second JARVIS.exe only shows
+         the window of the first. -->
+    <Application Id="JARVIS" Executable="JARVIS.exe" EntryPoint="Windows.FullTrustApplication"
+      desktop4:SupportsMultipleInstances="true">
+      <uap:VisualElements
+        DisplayName="$name"
+        Description="Control your PC by voice and from your phone"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- At sign-in, only the water ball. Windows asks nothing, and lists it in
+             Settings > Apps > Startup, where it can be turned off. -->
+        <desktop:Extension Category="windows.startupTask" Executable="JARVIS.exe"
+          EntryPoint="Windows.FullTrustApplication" uap10:Parameters="--minimized">
+          <desktop:StartupTask TaskId="JARVIS" Enabled="true" DisplayName="$name" />
+        </desktop:Extension>
+        <!-- The command line, from any folder: jarvis-desktop doctor -->
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="jarvis-desktop.exe"
+          EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="jarvis-desktop.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <rescap:Capability Name="runFullTrust" />
+    <DeviceCapability Name="microphone" />
+  </Capabilities>
+</Package>

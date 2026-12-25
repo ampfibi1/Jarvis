@@ -29,6 +29,7 @@ _TYPES = {
     ".png": "image/png",
     ".ico": "image/x-icon",
     ".ttf": "font/ttf",
+    ".wasm": "application/wasm",
 }
 
 
@@ -38,7 +39,7 @@ def _policy(host: str) -> str:
     return "; ".join(
         (
             "default-src 'none'",
-            "script-src 'self'",
+            "script-src 'self' 'wasm-unsafe-eval'",  # the QR reader is WebAssembly, no eval()
             "style-src 'self' 'unsafe-inline'",  # react-native-web writes style elements
             "img-src 'self' data: blob:",
             "font-src 'self' data:",
@@ -88,6 +89,6 @@ class WebApp:
                 "X-Content-Type-Options": "nosniff",
                 "X-Frame-Options": "DENY",
                 "Referrer-Policy": "no-referrer",
-                "Permissions-Policy": "microphone=(self), camera=(), geolocation=()",
+                "Permissions-Policy": "microphone=(self), camera=(self), geolocation=()",
             },
         )

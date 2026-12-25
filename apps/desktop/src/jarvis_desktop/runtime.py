@@ -6,9 +6,12 @@ setup window (server on a background thread, window on the main thread).
 
 from __future__ import annotations
 
+import contextlib
 import logging
+import socket
 import sys
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import replace
 from typing import Any
@@ -18,6 +21,10 @@ from jarvis_desktop.logging_setup import REDACTOR
 from jarvis_desktop.security.scope import own_pages
 
 log = logging.getLogger("jarvis_desktop")
+
+
+# At sign-in, when JARVIS starts, Windows may be too busy to list the Start menu.
+APPS_AGAIN_S = (20, 60, 300)
 
 
 class AdminRefusedError(ConfigError):
@@ -91,6 +98,39 @@ def online_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
     return MultiProvider(providers)
 
 
+class PortTakenError(RuntimeError):
+    """JARVIS runs already, or another program uses its port."""
+
+
+def address_family(host: str) -> socket.AddressFamily:
+    return socket.AF_INET6 if ":" in host else socket.AF_INET
+
+
+def claim_port(host: str, port: int) -> socket.socket:
+    """Listen at once. Whoever starts second must notice it before it touches the token
+    file and the tasks of the first."""
+    sock = socket.socket(address_family(host))
+    try:
+        if sys.platform != "win32":  # Windows would let two programs share the port
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        sock.listen()
+    except OSError as e:
+        sock.close()
+        raise PortTakenError(f"port {port} is taken") from e
+    return sock
+
+
+def free_port(host: str) -> int:
+    """For a PC where another program has ours. The next one must be free too (direct_port)."""
+    for port in (8785, 8805, 18765, 28765, 38765, 48765):
+        with contextlib.suppress(PortTakenError):
+            claim_port(host, port).close()
+            claim_port(host, port + 1).close()
+            return port
+    raise PortTakenError("no free port")
+
+
 def direct_port(settings: Settings) -> int:
     """Next to the API's own port, which stays on the loopback address. 0: off."""
     return settings.port + 1 if settings.direct and settings.port < 65535 else 0
@@ -124,6 +164,7 @@ class Runtime:
             if win32.is_process_elevated():
                 raise AdminRefusedError("refusing to run as Administrator; start JARVIS normally")
 
+        self._socket = claim_port(settings.bind_host, settings.port)  # a loopback address
         kill = KillSwitch()
         apps = AppResolver(load_apps(settings.apps_file))
         self.adapter = build_adapter(use_fake, kill.event, apps)
@@ -144,6 +185,7 @@ class Runtime:
         self.state = AgentState(
             token=token,
             port=settings.port,
+            address=settings.address,
             executor=self.executor,
             db=self.db,
             provider_factory=lambda: self.provider,
@@ -152,7 +194,9 @@ class Runtime:
             send_screenshot=settings.planner_send_screenshot,
             click_approval=settings.ai_click_approval,
             ai_url_allowlist=settings.ai_url_allowlist,
-            own_pages=own_pages(settings.relay, settings.port, settings.public_hostnames),
+            own_pages=own_pages(
+                settings.relay, settings.port, settings.public_hostnames, settings.address
+            ),
             approval_timeout_s=settings.approval_timeout_s,
         )
         self._log_startup()
@@ -170,7 +214,7 @@ class Runtime:
         self.server = uvicorn.Server(config)
         self.link = LinkService(
             load_identity(settings.data_dir),
-            settings.port,
+            settings.address,
             relay=settings.relay,
             direct_port=direct_port(settings),
         )
@@ -181,12 +225,16 @@ class Runtime:
         """List the Start menu in the background; it takes a few seconds."""
         from jarvis_desktop.security.catalog import build_catalog
 
-        try:
-            self.ctx.catalog = build_catalog(self.adapter.installed_apps())
-        except Exception as e:  # JARVIS still works with the built-in apps
-            log.warning("app list unavailable", extra={"fields": {"error": type(e).__name__}})
+        for wait in (*APPS_AGAIN_S, None):
+            try:
+                self.ctx.catalog = build_catalog(self.adapter.installed_apps())
+            except Exception as e:  # JARVIS still works with the built-in apps
+                log.warning("app list unavailable", extra={"fields": {"error": type(e).__name__}})
+                if wait is not None:
+                    time.sleep(wait)
+                continue
+            log.info("installed apps found", extra={"fields": {"count": len(self.ctx.catalog)}})
             return
-        log.info("installed apps found", extra={"fields": {"count": len(self.ctx.catalog)}})
 
     def _log_startup(self) -> None:
         s = self.settings
@@ -235,7 +283,7 @@ class Runtime:
         self.settings = replace(self.settings, direct=on)
         old = self.link
         self.link = LinkService(
-            old.identity, old.api_port, relay=old.relay, direct_port=direct_port(self.settings)
+            old.identity, old.api, relay=old.relay, direct_port=direct_port(self.settings)
         )
         old.stop()
         self.link.start()
@@ -279,7 +327,7 @@ class Runtime:
         try:
             # uvicorn re-raises the captured Ctrl+C after its own shutdown.
             with contextlib.suppress(KeyboardInterrupt):
-                self.server.run()
+                self.server.run(sockets=[self._socket])
         finally:
             self.close()
 
@@ -294,6 +342,7 @@ class Runtime:
         from jarvis_desktop.security.auth import remove_token_file
 
         self.executor.trip("shutdown")
+        self._socket.close()
         self.link.stop()
         if self.hotkey is not None:
             self.hotkey.close()

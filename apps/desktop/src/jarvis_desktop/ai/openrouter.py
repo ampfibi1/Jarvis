@@ -23,13 +23,18 @@ from typing import Any
 import httpx
 from pydantic import ValidationError
 
+from jarvis_desktop import proxy
 from jarvis_desktop.ai.models import (
     DECISION_RESPONSE_SCHEMA,
     TRANSCRIPT_RESPONSE_SCHEMA,
     AgentDecision,
     Transcript,
 )
-from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION, TRANSCRIBE_INSTRUCTION
+from jarvis_desktop.ai.prompts import (
+    SYSTEM_INSTRUCTION,
+    TRANSCRIBE_INSTRUCTION,
+    transcribe_request,
+)
 from jarvis_desktop.ai.provider import ProviderError
 
 log = logging.getLogger(__name__)
@@ -168,11 +173,13 @@ def parse_decision(text: str) -> AgentDecision | None:
         if not action.get("tool"):
             raw.pop("action")
         else:
-            args = action.get("args_json", action.get("args", {}))
+            args = action.get("args_json") or action.get("args") or {}
+            say = action.get("say")
             raw["action"] = {
                 "tool": action["tool"],
                 "args_json": args if isinstance(args, str) else json.dumps(args),
                 "description": action.get("description") or raw.get("summary") or "Next step",
+                "say": say if isinstance(say, str) else "",
             }
     elif "action" in raw:
         raw.pop("action")
@@ -216,7 +223,9 @@ class OpenRouterProvider:
         self, method: str, path: str, timeout_s: float, body: dict[str, Any] | None = None
     ) -> tuple[int, Any]:
         try:
-            async with httpx.AsyncClient(transport=self._transport, timeout=timeout_s) as client:
+            async with httpx.AsyncClient(
+                transport=self._transport, timeout=timeout_s, trust_env=proxy.usable()
+            ) as client:
                 r = await asyncio.wait_for(
                     client.request(
                         method,
@@ -421,7 +430,9 @@ class OpenRouterProvider:
             await self._available(), ask, parse_decision, self.decide_budget_s
         )
 
-    async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
+    async def transcribe(
+        self, audio: bytes, mime_type: str, language: str | None = None
+    ) -> Transcript:
         models = [m for m in await self._available() if m.audio]
         if not models:
             raise ProviderError(
@@ -429,7 +440,7 @@ class OpenRouterProvider:
                 "or add a free Gemini key in the JARVIS window."
             )
         content: list[dict[str, Any]] = [
-            {"type": "text", "text": "Transcribe this audio."},
+            {"type": "text", "text": transcribe_request(language)},
             {
                 "type": "input_audio",
                 "input_audio": {

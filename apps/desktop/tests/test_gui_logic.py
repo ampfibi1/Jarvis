@@ -93,6 +93,16 @@ def test_without_ai_the_window_promises_only_what_works() -> None:
     assert without == "Your phone can see and control this PC."
 
 
+def test_a_paused_task_does_not_show_as_working() -> None:
+    def view(state: str, device: str) -> tuple[str, str, str]:
+        task = {"state": state, "origin_device": device}
+        return gui.status_view({"state": "ready", "active_task": task})
+
+    assert view("paused", "this PC")[0] == "Paused"
+    assert "top of the screen" in view("paused", "this PC")[2]
+    assert "phone" in view("connection_lost", "Pixel")[2]
+
+
 @pytest.mark.parametrize("ended", ["completed", "failed", "cancelled"])
 def test_finished_task_does_not_show_as_working(ended: str) -> None:
     # The agent keeps the last task in its status after it ends.

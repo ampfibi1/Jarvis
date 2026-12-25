@@ -10,11 +10,12 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
 
 from jarvis_desktop.protocol.envelopes import LANGUAGE_PATTERN
+from jarvis_desktop.text import whole
 
 
 def _clip(limit: int) -> BeforeValidator:
     """Shorten over-long display text instead of rejecting the whole answer."""
-    return BeforeValidator(lambda v: v[:limit] if isinstance(v, str) else v)
+    return BeforeValidator(lambda v: whole(v)[:limit] if isinstance(v, str) else v)
 
 
 def _language(value: object) -> str:
@@ -112,7 +113,11 @@ class Transcript(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     has_speech: bool = True
-    text: Annotated[str, Field(max_length=4000)]
+    text: Annotated[
+        str,
+        BeforeValidator(lambda v: whole(v) if isinstance(v, str) else v),
+        Field(max_length=4000),
+    ]
     language: Annotated[str, BeforeValidator(_language)] = "mixed"
 
 

@@ -28,6 +28,7 @@ import { approvalPrompt, spokenReply } from './reply';
 import { isStopCommand } from './stopWords';
 import { VOICE_RECORDING } from './useVoiceRecorder';
 import { SilenceDetector, isAlreadyPrepared } from './vad';
+import { chosenLanguage, t } from '../../i18n/language';
 
 /**
  * Hands-free conversation: tap once, then just talk.
@@ -49,6 +50,15 @@ export type TalkPhase =
 
 const RECORDING: RecordingOptions = { ...VOICE_RECORDING, isMeteringEnabled: true };
 const POLL_MS = 150;
+
+/**
+ * Not every device tells when it has spoken: one without voices, the browser inside
+ * another app, or Chrome after a long text. Without these limits JARVIS would wait for
+ * ever. The second one is slower than any voice.
+ */
+const SPEECH_BEGINS_MS = 5_000;
+const speechEndsMs = (text: string) => 5_000 + text.length * 250;
+const quiet = () => void Speech.stop().catch(() => undefined);
 
 export function useConversation() {
   const recorder = useAudioRecorder(RECORDING);
@@ -123,22 +133,37 @@ export function useConversation() {
     setReply(text);
     const gen = genRef.current;
     const utterance = ++utteranceRef.current;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let over = false;
     const next = () => {
-      if (gen === genRef.current && utterance === utteranceRef.current) then();
+      clearTimeout(timer);
+      if (over || gen !== genRef.current || utterance !== utteranceRef.current) return;
+      over = true;
+      then();
+    };
+    const waitFor = (ms: number) => {
+      clearTimeout(timer);
+      if (over) return;
+      timer = setTimeout(() => {
+        if (gen === genRef.current && utterance === utteranceRef.current) quiet();
+        next();
+      }, ms);
     };
     if (!text) {
       next();
       return;
     }
     setPhase('speaking');
-    void Speech.stop(); // a newer message replaces one still being read out
+    quiet(); // a newer message replaces one still being read out
     void setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true })
       .catch(() => undefined)
       .then(() => {
         if (gen !== genRef.current || utterance !== utteranceRef.current) return;
-        Speech.speak(text, {
+        waitFor(SPEECH_BEGINS_MS);
+        Speech.speak(text.slice(0, Speech.maxSpeechInputLength), {
           language: speechVoice(text, langRef.current),
           rate: 1.05,
+          onStart: () => waitFor(speechEndsMs(text)),
           onDone: next,
           onStopped: () => undefined,
           onError: next,
@@ -163,15 +188,11 @@ export function useConversation() {
     setError(null);
     const cred = currentCredential();
     try {
-      if (!uri) throw new Error('Nothing was recorded.');
-      if (!cred) throw new Error('Not paired with a PC.');
+      if (!uri) throw new Error(t('Nothing was recorded.'));
+      if (!cred) throw new Error(t('Not paired with a PC.'));
       const size = await fileSize(uri);
-      const r = await transcribe(
-        apiOf(cred),
-        uri,
-        size,
-        uploaderOf(cred),
-      );
+      const r = await transcribe(apiOf(cred), uri, size, uploaderOf(cred), chosenLanguage());
+      const language = chosenLanguage() ?? r.language;
       const text = r.text.trim();
       if (!live()) return;
       if (!text) {
@@ -179,18 +200,19 @@ export function useConversation() {
         return;
       }
       setHeard(text);
-      langRef.current = r.language;
+      setReply(null); // it belongs to the request before
+      langRef.current = language;
       if (isStopCommand(text)) {
         await emergencyStop();
         // Nothing runs until Resume is pressed, so don't keep listening.
-        if (live()) say(phrasesFor(r.language).stopped, () => void endRef.current());
+        if (live()) say(phrasesFor(language).stopped, () => void endRef.current());
         return;
       }
       const pending = taskRef.current ? store.getState().tasks[taskRef.current] : undefined;
       if (pending && pending.state === 'needs_user_input') {
         await answerTask(pending.task_id, text);
       } else {
-        const ev = await submitTask(text, 'voice', r.language);
+        const ev = await submitTask(text, 'voice', language);
         if (ev.type === 'task_created') taskRef.current = ev.payload.task.task_id;
       }
       if (live()) setPhase('working');
@@ -242,6 +264,7 @@ export function useConversation() {
     if (activeRef.current) return;
     activeRef.current = true;
     const gen = ++genRef.current;
+    langRef.current = chosenLanguage();
     // Safari only lets a page talk later if it first spoke during a tap.
     if (Platform.OS === 'web') Speech.speak(' ', { volume: 0 });
     setError(null);
@@ -255,10 +278,10 @@ export function useConversation() {
     if (gen !== genRef.current) return;
     if (!granted) {
       activeRef.current = false;
-      setError('Microphone permission is needed to talk to JARVIS.');
+      setError(t('Microphone permission is needed to talk to JARVIS.'));
       return;
     }
-    void Speech.stop();
+    quiet();
     await listen();
   }, [listen]);
 
@@ -266,15 +289,19 @@ export function useConversation() {
     activeRef.current = false;
     genRef.current += 1;
     setPhase('off');
-    void Speech.stop();
+    quiet();
     const ending = (async () => {
       // A microphone that is still starting can only be stopped once it runs.
       await startingRef.current?.catch(() => undefined);
+      const unused = recordingRef.current;
       await stopRecorder();
+      // Every recording is a new file. This one goes nowhere, so it must not stay here.
+      const uri = unused ? recorder.uri : null;
+      if (uri) void deleteFile(uri);
     })();
     endingRef.current = ending;
     await ending;
-  }, [stopRecorder]);
+  }, [recorder, stopRecorder]);
   endRef.current = end;
 
   // Follow the task JARVIS is working on: speak approvals, questions, results.
@@ -306,12 +333,25 @@ export function useConversation() {
     }
   }, [task, approvals, say]);
 
+  // What was said belongs to the spoken task. It goes away when another one starts
+  // (typed, a routine, from the PC), and the answer when the task went on without it.
+  const currentId = useAppState((s) => s.currentTaskId);
+  const currentState = useAppState((s) => (s.currentTaskId ? s.tasks[s.currentTaskId]?.state : undefined));
+  const shownId = useRef(currentId);
+  useEffect(() => {
+    const now = currentId ? store.getState().tasks[currentId] : undefined;
+    const mine = activeRef.current && now?.source === 'voice';
+    if (currentId !== shownId.current && !mine) setHeard(null);
+    if (!mine) setReply(null);
+    shownId.current = currentId;
+  }, [currentId, currentState]);
+
   useEffect(
     () => () => {
       activeRef.current = false;
       genRef.current += 1;
       clearPoll();
-      void Speech.stop();
+      quiet();
     },
     [],
   );

@@ -12,15 +12,20 @@ import base64
 import contextlib
 import io
 import math
+import re
 import sys
+import threading
 import tkinter as tk
+from collections import deque
 from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from tkinter import font as tkfont
 from tkinter import ttk
-from typing import Any
+from typing import Any, Literal
 
 from PIL import Image, ImageDraw
+
+from jarvis_desktop.languages import right_to_left, tr
 
 CHROME = "#070809"  # the frame around the page: title bar and menu
 BG = "#0c0d0f"
@@ -54,6 +59,7 @@ class _Look:
     scale = 1.0
     sans = "Segoe UI"
     medium = "Segoe UI Semibold"
+    own = (sans, medium)  # for a window that reads from the left
     mono = "Consolas"
 
 
@@ -73,6 +79,35 @@ def mono(size: int = 10) -> Font:
     return (_Look.mono, size)
 
 
+# Python deletes what nobody holds any more in whichever thread is running. For these, Tk
+# makes any thread but its own wait until the window has time: JARVIS stood still for
+# seconds, and forever if the window was waiting for that thread. So they are kept until
+# the window's own thread comes by.
+_left: deque[Callable[[], None]] = deque()
+
+
+def _delete_here(kind: Any) -> None:
+    delete = kind.__del__
+    if getattr(delete, "kept_apart", False):
+        return
+
+    def __del__(self: Any) -> None:
+        if threading.current_thread() is threading.main_thread():
+            delete(self)
+        else:
+            _left.append(lambda: delete(self))
+
+    __del__.kept_apart = True  # type: ignore[attr-defined]
+    kind.__del__ = __del__
+
+
+def tidy_up() -> None:
+    """Delete what other threads left. Only in the window's own thread."""
+    while _left:
+        with contextlib.suppress(tk.TclError, RuntimeError):  # the window is gone already
+            _left.popleft()()
+
+
 def _load_fonts(root: tk.Misc) -> None:
     """Geist for this program only; nothing is installed. Segoe UI where that fails."""
     if sys.platform != "win32":
@@ -84,7 +119,7 @@ def _load_fonts(root: tk.Misc) -> None:
         add(str(ASSETS / f"{name}.ttf"), 0x10, None)  # FR_PRIVATE
     known = set(root.tk.splitlist(root.tk.call("font", "families")))
     if {"Geist", "Geist Medium"} <= known:
-        _Look.sans, _Look.medium = "Geist", "Geist Medium"
+        _Look.own = ("Geist", "Geist Medium")
     if "Geist Mono" in known:
         _Look.mono = "Geist Mono"
 
@@ -126,6 +161,7 @@ def rounded(
 _LINES: dict[str, tuple[tuple[tuple[float, float], ...], ...]] = {
     "check": (((5, 12.5), (10, 17.5), (19, 7)),),
     "back": (((15, 6), (9, 12), (15, 18)),),
+    "forward": (((9, 6), (15, 12), (9, 18)),),
     "down": (((6, 9), (12, 15), (18, 9)),),
     "home": (((4, 11), (12, 4), (20, 11)), ((6, 9.5), (6, 20), (18, 20), (18, 9.5))),
     "devices": (
@@ -204,9 +240,17 @@ def _switch(on: bool, line: str | None = None) -> Image.Image:
 def setup(root: tk.Tk) -> ttk.Style:
     _Look.scale = max(1.0, round(root.winfo_fpixels("1i") / 96, 2))
     _load_fonts(root)
+    for kind in (tk.Variable, tk.Image, tkfont.Font):
+        _delete_here(kind)
+
+    def tidy() -> None:
+        tidy_up()
+        root.after(1000, tidy)
+
+    tidy()
     style = ttk.Style(root)
     style.theme_use("clam")
-    style.configure(".", background=BG, foreground=TEXT, font=font(), borderwidth=0)
+    style.configure(".", background=BG, foreground=TEXT, borderwidth=0)
 
     def body(
         name: str,
@@ -266,25 +310,18 @@ def setup(root: tk.Tk) -> ttk.Style:
     style.configure("Line.TFrame", background=BORDER)
 
     for name, back in (("", BG), ("Card.", CARD), ("Side.", CHROME)):
-        style.configure(f"{name}TLabel", background=back, foreground=TEXT, font=font())
-        style.configure(f"{name}Muted.TLabel", background=back, foreground=MUTED, font=font(9))
-        style.configure(f"{name}Text.TLabel", background=back, foreground=SECONDARY, font=font())
-        style.configure(f"{name}Name.TLabel", background=back, foreground=TEXT, font=font(10, True))
-        style.configure(f"{name}Head.TLabel", background=back, foreground=TEXT, font=font(14, True))
-        style.configure(
-            f"{name}Title.TLabel", background=back, foreground=TEXT, font=font(19, True)
-        )
+        for role, colour in (
+            *(("", TEXT), ("Name.", TEXT), ("Head.", TEXT), ("Title.", TEXT)),
+            *(("Text.", SECONDARY), ("Muted.", MUTED)),
+        ):
+            style.configure(f"{name}{role}TLabel", background=back, foreground=colour)
         style.configure(f"{name}Mono.TLabel", background=back, foreground=SECONDARY, font=mono(9))
     body("Key.body", 5, (CARD_HI, BORDER_HI), on=CHROME)
     style.layout("Key.TLabel", layers("Key.body", "Label.padding", "Label.label"))
-    style.configure(
-        "Key.TLabel", background=CHROME, foreground=SECONDARY, font=font(8), padding=(px(6), px(2))
-    )
+    style.configure("Key.TLabel", background=CHROME, foreground=SECONDARY, padding=(px(6), px(2)))
     body("Card.Key.body", 5, (CARD_HI, BORDER_HI))
     style.layout("Card.Key.TLabel", layers("Card.Key.body", "Label.padding", "Label.label"))
-    style.configure(
-        "Card.Key.TLabel", background=CARD, foreground=MUTED, font=font(8), padding=(px(6), px(2))
-    )
+    style.configure("Card.Key.TLabel", background=CARD, foreground=MUTED, padding=(px(6), px(2)))
 
     # Buttons. The name says what for, the page they lie on is a card.
     for name, fill, line, hover, ink in (  # STOP lies on the frame, the others on cards
@@ -312,7 +349,6 @@ def setup(root: tk.Tk) -> ttk.Style:
             f"{name}TButton",
             background=ground,
             foreground=ink,
-            font=font(10, True),
             padding=(px(14), px(8)),
             anchor="center",
         )
@@ -336,7 +372,6 @@ def setup(root: tk.Tk) -> ttk.Style:
         "Page.TButton",
         background=BG,
         foreground=SECONDARY,
-        font=font(10, True),
         padding=(px(8), px(6)),
         width=0,
     )
@@ -358,7 +393,6 @@ def setup(root: tk.Tk) -> ttk.Style:
         "Nav.TRadiobutton",
         background=CHROME,
         foreground=SECONDARY,
-        font=font(10, True),
         padding=(px(12), px(8)),
         space=px(12),
     )
@@ -406,6 +440,7 @@ def setup(root: tk.Tk) -> ttk.Style:
         ],
     )
     style.configure("TCombobox", background=CARD, foreground=TEXT, padding=(px(10), px(9)))
+    root.unbind_class("TCombobox", "<MouseWheel>")  # scrolling the page must not choose
     style.map(
         "TCombobox",
         foreground=[("disabled", MUTED)],
@@ -419,7 +454,6 @@ def setup(root: tk.Tk) -> ttk.Style:
         ("selectForeground", TEXT),
     ):
         root.option_add(f"*TCombobox*Listbox.{part}", colour)
-    root.option_add("*TCombobox*Listbox.font", font())
     root.option_add("*TCombobox*Listbox.borderWidth", 0)
 
     picture(
@@ -436,19 +470,149 @@ def setup(root: tk.Tk) -> ttk.Style:
     style.layout("Switch.TCheckbutton", [("Switch.body", {"sticky": ""})])
     style.configure("Switch.TCheckbutton", background=CARD)
     style.map("Switch.TCheckbutton", background=[("active", CARD)])
+    letters(root)
     return style
+
+
+def letters(root: tk.Misc) -> None:
+    """The letters of every style, for the language the window is in now."""
+    _Look.sans, _Look.medium = _WITH_ARABIC if right_to_left() else _Look.own
+    style = ttk.Style(root)
+    style.configure(".", font=font())
+    for place in ("", "Card.", "Side."):
+        for kind, size, medium in (
+            *(("", 10, False), ("Text.", 10, False), ("Muted.", 9, False)),
+            *(("Name.", 10, True), ("Head.", 14, True), ("Title.", 19, True)),
+        ):
+            style.configure(f"{place}{kind}TLabel", font=font(size, medium))
+    for name in ("Key.TLabel", "Card.Key.TLabel"):
+        style.configure(name, font=font(8))
+    for name in ("", "Primary.", "Stop.", "Danger.", "Ghost.", "Page."):
+        style.configure(f"{name}TButton", font=font(10, True))
+    style.configure("Nav.TRadiobutton", font=font(10, True))
+    root.option_add("*TCombobox*Listbox.font", font())
+
+
+# --- right to left ----------------------------------------------------------------
+# The code says left and right as for English. For Arabic every ``pack`` swaps them.
+_pack = tk.Pack.pack_configure
+_OTHER = {"left": "right", "right": "left", "w": "e", "e": "w", "nw": "ne", "sw": "se"}
+
+
+def mirrored(options: dict[str, Any]) -> dict[str, Any]:
+    turned = dict(options)
+    for name in ("side", "anchor"):
+        if name in turned:
+            turned[name] = _OTHER.get(turned[name], turned[name])
+    if isinstance(turned.get("padx"), tuple):
+        turned["padx"] = turned["padx"][::-1]
+    return turned
+
+
+def _pack_for_language(self: Any, cnf: Any = {}, **options: Any) -> None:  # noqa: B006
+    if right_to_left() and not getattr(self.master, "keeps_order", False):
+        cnf, options = mirrored(dict(cnf)), mirrored(options)
+    _pack(self, cnf, **options)
+
+
+for _name in ("pack", "pack_configure"):
+    setattr(tk.Pack, _name, _pack_for_language)
+
+
+def keep_order(row: Any) -> None:
+    """What is in here goes from left to right in every language, like Ctrl + Alt + J."""
+    row.keeps_order = True
+
+
+def start() -> Literal["left", "right"]:
+    """Where a line begins."""
+    return "right" if right_to_left() else "left"
+
+
+def back() -> str:
+    return "forward" if right_to_left() else "back"
+
+
+# Tk knows no reading direction. It draws a letter that the font lacks in another font, and
+# such pieces from left to right, so an Arabic sentence came out word by word in the wrong
+# order. Therefore text with Arabic letters gets a font that has them all, and this mark in
+# front of every line: "read from the right".
+_FROM_RIGHT = "\u202b"
+_PIECE = 190  # Tk cuts a line after 200 bytes, and draws the two parts from left to right
+_WITH_ARABIC = ("Segoe UI", "Segoe UI Semibold")
+_ARABIC = re.compile("[\u0590-\u08ff\ufb1d-\ufefc]")  # and Hebrew
+
+
+def lines_from_right(text: str, room: int, measure: Callable[[str], int]) -> str:
+    """The text with a mark in front of each line. ``room`` is the longest, 0 for any."""
+    lines = []
+    for part in text.split("\n"):
+        line = ""
+        for word in part.split(" "):
+            longer = f"{line} {word}" if line else word
+            too_long = len(longer.encode()) > _PIECE or bool(room and measure(longer) > room)
+            if line and too_long:
+                lines.append(line)
+                line = word
+            else:
+                line = longer
+        lines.append(line)
+    return "\n".join(_FROM_RIGHT + line for line in lines)
+
+
+_Label: Any = ttk.Label
+_label_init, _label_configure = _Label.__init__, _Label.configure
+
+
+def _readable(self: Any, options: dict[str, Any]) -> dict[str, Any]:
+    if not {"text", "wraplength", "font"} & options.keys():
+        return options
+    self.said = str(options.get("text", self.said))
+    self.room = int(options.get("wraplength", self.room))
+    self.look = options.get("font", self.look)
+    if not _ARABIC.search(self.said):
+        return {**options, "text": self.said, "wraplength": self.room, "font": self.look}
+    look = self.look or ttk.Style(self).lookup(self.kind, "font")
+    family, size, *more = self.tk.splitlist(look)
+    family = _WITH_ARABIC[family == _Look.medium or family == _WITH_ARABIC[1]]
+    letters = (family, int(size), *more)
+    measure = tkfont.Font(self, letters).measure if self.room else len
+    text = lines_from_right(self.said, self.room, measure)
+    return {**options, "text": text, "wraplength": 0, "font": letters}
+
+
+def _new_label(self: Any, master: Any = None, **options: Any) -> None:
+    self.said, self.room, self.look = "", 0, ""
+    self.kind = options.get("style") or "TLabel"
+    first = {name: options.pop(name) for name in ("text", "wraplength", "font") if name in options}
+    _label_init(self, master, **options)
+    if first:
+        _change_label(self, **first)
+
+
+def _change_label(self: Any, cnf: Any = None, **options: Any) -> Any:
+    if isinstance(cnf, str) or not (cnf or options):
+        return _label_configure(self, cnf)
+    return _label_configure(self, **_readable(self, {**(cnf or {}), **options}))
+
+
+_Label.__init__ = _new_label
+_Label.configure = _Label.config = _change_label
 
 
 # --- parts ------------------------------------------------------------------------
 class Words(ttk.Label):
     """A label whose lines break where its own width ends."""
 
+    room: int
+
     def __init__(self, parent: tk.Misc, text: str = "", style: str = "Card.Text.TLabel") -> None:
-        super().__init__(parent, text=text, style=style, justify="left")
+        anchor: Literal["e", "w"] = "e" if right_to_left() else "w"
+        super().__init__(parent, text=text, style=style, justify=start(), anchor=anchor)
         self.bind("<Configure>", self._wrap)
 
     def _wrap(self, event: Any) -> None:
-        if event.width > 1 and str(self.cget("wraplength")) != str(event.width):
+        if event.width > 1 and self.room != event.width:
             self.config(wraplength=event.width)
 
 
@@ -538,7 +702,25 @@ def button(
     parent: tk.Misc, text: str, command: Callable[[], object], style: str = "", **more: Any
 ) -> ttk.Button:
     name = f"{style}.TButton" if style else "TButton"
+    if _ARABIC.search(text):
+        text = _FROM_RIGHT + text
     return ttk.Button(parent, text=text, command=command, style=name, cursor="hand2", **more)
+
+
+def choice(
+    parent: tk.Misc, names: Sequence[str], chosen: int, command: Callable[[int], object]
+) -> ttk.Combobox:
+    """One of a few. ``command`` gets the number of the new one."""
+    box = ttk.Combobox(parent, state="readonly", values=list(names), width=12, font=font())
+    box.current(chosen)
+
+    def picked(_event: Any) -> None:
+        box.selection_clear()
+        n = box.current()
+        box.after_idle(lambda: command(n))  # it may throw this box away
+
+    box.bind("<<ComboboxSelected>>", picked)
+    return box
 
 
 class Scroller(ttk.Frame):
@@ -664,7 +846,7 @@ def ask(
     frame = ttk.Frame(win, style="Card.TFrame", padding=px(24))
     frame.pack()
     ttk.Label(frame, text=title, style="Card.Name.TLabel", font=font(12, True)).pack(anchor="w")
-    ttk.Label(frame, text=text, style="Card.Text.TLabel", wraplength=px(380), justify="left").pack(
+    ttk.Label(frame, text=text, style="Card.Text.TLabel", wraplength=px(380), justify=start()).pack(
         anchor="w", pady=(px(8), px(24))
     )
     row = ttk.Frame(frame, style="Card.TFrame")
@@ -676,7 +858,7 @@ def ask(
 
     buttons = []
     for n, (words, style) in enumerate(answers):
-        b = button(row, words, lambda n=n: answer(n), style)  # type: ignore[misc]
+        b = button(row, tr(words), lambda n=n: answer(n), style)  # type: ignore[misc]
         b.pack(side="left", padx=(px(8) if n else 0, 0))
         b.bind("<Return>", lambda _e, n=n: answer(n))  # type: ignore[misc]
         buttons.append(b)

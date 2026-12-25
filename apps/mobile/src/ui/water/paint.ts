@@ -5,7 +5,26 @@ const VERTEX = 'attribute vec2 at; void main() { gl_Position = vec4(at, 0.0, 1.0
 
 export type Paint = (ball: Ball, width: number, height: number, unit: number) => void;
 
-/** Prepares a WebGL context to draw water. Throws where the graphics chip cannot do it. */
+/**
+ * Is this water? Some graphics chips miscalculate and report no error: all white, all black,
+ * or a box with corners. Four numbers a dot, rows one after the other.
+ */
+export function looksWrong(dots: Uint8Array, width: number, height: number): boolean {
+  const solid = (x: number, y: number) => dots[(y * width + x) * 4 + 3]! > 250;
+  const [right, end] = [width - 1, height - 1];
+  if (solid(0, 0) && solid(right, 0) && solid(0, end) && solid(right, end)) return true;
+  let [seen, white, black] = [0, 0, 0];
+  for (let i = 0; i < width * height * 4; i += 4) {
+    if (dots[i + 3]! < 128) continue;
+    seen += 1;
+    if (Math.min(dots[i]!, dots[i + 1]!, dots[i + 2]!) >= 245) white += 1;
+    if (Math.max(dots[i]!, dots[i + 1]!, dots[i + 2]!) <= 2) black += 1;
+  }
+  return seen === 0 || Math.max(white, black) > seen / 2;
+}
+
+/** Prepares a WebGL context to draw water. Throws where the graphics chip cannot do it;
+ * the first picture throws where it does it wrong. */
 export function painter(gl: WebGLRenderingContext): Paint {
   const program = gl.createProgram();
   for (const [kind, text] of [
@@ -35,6 +54,7 @@ export function painter(gl: WebGLRenderingContext): Paint {
     (typeof names)[number],
     WebGLUniformLocation | null
   >;
+  let checked = false;
   return ({ now, x, y, radius, clock, flow, voice, stir }, width, height, unit) => {
     gl.viewport(0, 0, width, height);
     gl.uniform2f(at.size, width / unit, height / unit);
@@ -53,5 +73,10 @@ export function painter(gl: WebGLRenderingContext): Paint {
     gl.uniform3f(at.lit, ...now.lit);
     gl.uniform3f(at.deep, ...now.deep);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if (checked) return;
+    checked = true;
+    const dots = new Uint8Array(width * height * 4);
+    gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, dots);
+    if (looksWrong(dots, width, height)) throw new Error('the graphics chip draws the water wrong');
   };
 }

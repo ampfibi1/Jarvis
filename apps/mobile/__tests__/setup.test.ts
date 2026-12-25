@@ -2,7 +2,7 @@ import { explain } from '../src/features/pairing/usePair';
 import { checkReachable, HttpError } from '../src/services/http';
 
 const ok = (status = 200) =>
-  jest.fn(async () => ({ ok: status < 300, status, json: async () => ({ ok: true }) }) as unknown as Response);
+  jest.fn(async () => new Response(JSON.stringify({ ok: true }), { status }));
 
 describe('checkReachable', () => {
   it('is true when the PC answers healthz', async () => {

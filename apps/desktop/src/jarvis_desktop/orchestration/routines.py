@@ -87,7 +87,7 @@ def ready_args(ctx: ToolContext, step: dict[str, Any]) -> dict[str, Any] | None:
     window = ctx.adapter.active_window()
     args = dict(step["args"])
     wanted = args.get("expected_process")
-    if wanted and (window is None or window.process_name != wanted):
+    if wanted and (window is None or window.process_name != wanted.lower()):
         return None
     if step["tool"] == "mouse_scroll":
         if window is None:

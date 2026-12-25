@@ -81,8 +81,8 @@ vec4 ball(vec2 q, float grain) {
   vec3 up = vec3(sea(p + vec3(e, 0, 0)) - h, sea(p + vec3(0, e, 0)) - h, sea(p + vec3(0, 0, e)) - h) / e;
   vec3 n = normalize(p - 0.16 * (up - p * dot(up, p)));
   vec4 col = look(n, p, h, sea(vec3(p.xy, -z)), z);
-  col.rgb = mix(col.rgb, u_deep * 0.5, u_dense * smoothstep(0.85, 0.35, l));
-  col.a = mix(col.a, 0.96, u_dense * smoothstep(0.95, 0.45, l));
+  col.rgb = mix(col.rgb, u_deep * 0.5, u_dense * (1.0 - smoothstep(0.35, 0.85, l)));
+  col.a = mix(col.a, 0.96, u_dense * (1.0 - smoothstep(0.45, 0.95, l)));
   // Amber water at the edge, with the same waves in it
   float amber = u_asks * smoothstep(0.30, 0.90, l), light = 0.38 + 0.75 * dot(col.rgb, vec3(0.3, 0.4, 0.3));
   col = mix(col, vec4(vec3(1.0, 0.68, 0.20) * light, max(col.a, 0.85)), amber);
