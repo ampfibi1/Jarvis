@@ -100,6 +100,8 @@ def status_view(status: dict[str, Any] | None) -> tuple[str, str, str]:
     task = status.get("active_task")
     if task and task.get("state") not in ("completed", "failed", "cancelled"):
         return "Working", ACCENT, "Doing a task from your phone. Press STOP to cancel it."
+    if status.get("planner") == "not_configured":
+        return "Ready", GREEN, "Your phone can see and control this PC."
     return "Ready", GREEN, "Your phone can give instructions."
 
 

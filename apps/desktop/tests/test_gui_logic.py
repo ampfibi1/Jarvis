@@ -31,6 +31,12 @@ def test_status_view() -> None:
     assert gui.status_view({"state": "running", "active_task": None})[0] == "Ready"
 
 
+def test_without_ai_the_window_promises_only_what_works() -> None:
+    assert "instructions" in gui.status_view({"state": "ready", "planner": "configured"})[2]
+    without = gui.status_view({"state": "ready", "planner": "not_configured"})[2]
+    assert without == "Your phone can see and control this PC."
+
+
 @pytest.mark.parametrize("ended", ["completed", "failed", "cancelled"])
 def test_finished_task_does_not_show_as_working(ended: str) -> None:
     # The agent keeps the last task in its status after it ends.

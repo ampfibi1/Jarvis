@@ -2,6 +2,7 @@ import { act, createElement } from 'react';
 import { createRoot, type TestInstance } from 'test-renderer';
 
 import HomeScreen from '../app/home';
+import { AgentRequestError } from '../src/services/agentClient';
 import { store } from '../src/state/store';
 import { approval, ev, task } from './helpers/fixtures';
 
@@ -9,6 +10,8 @@ const mockAnswer = jest.fn((_id: string, _text: string) => Promise.resolve());
 const mockSubmit = jest.fn(() => Promise.resolve());
 const mockSave = jest.fn((_id: string, _name: string) => Promise.resolve());
 const mockRun = jest.fn((_id: number) => Promise.resolve());
+const mockTalk = jest.fn(() => Promise.resolve());
+const mockSetup = jest.fn(() => Promise.resolve());
 const mockTask = jest.fn((_type: string, _id: string) => Promise.resolve());
 
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/home' }));
@@ -16,7 +19,7 @@ jest.mock('../src/features/screen/useLiveScreen', () => ({ useLiveScreen: () => 
 jest.mock('../src/features/voice/useConversation', () => ({
   useConversation: () => {
     const { Animated } = jest.requireActual<typeof import('react-native')>('react-native');
-    return { phase: 'off', heard: null, reply: null, error: null, active: false, level: new Animated.Value(0) };
+    return { phase: 'off', heard: null, reply: null, error: null, active: false, start: () => mockTalk(), level: new Animated.Value(0) };
   },
 }));
 jest.mock('../src/services/session', () => ({
@@ -31,6 +34,7 @@ jest.mock('../src/services/session', () => ({
   send: jest.fn(),
   saveRoutine: (id: string, name: string) => mockSave(id, name),
   runRoutine: (id: number) => mockRun(id),
+  openAiSetup: () => mockSetup(),
 }));
 
 let root: ReturnType<typeof createRoot>;
@@ -109,4 +113,69 @@ it('runs a saved routine with one tap, but not while a task is running', async (
     store.dispatch({ kind: 'event', event: ev('task_updated', { task: task({ state: 'executing' }) }) }),
   );
   expect(screen()).not.toContain('Morning start');
+});
+
+describe('without AI on the PC', () => {
+  const ASK = 'To talk to JARVIS, turn on free AI. It takes about 2 minutes on your PC.';
+  const status = (more: object) =>
+    act(async () => store.dispatch({ kind: 'event', event: ev('status', { control_owner: 'ai', ...more }) }));
+  const type = async (text: string) => {
+    await press('Type instead');
+    const input = all((i) => typeof i.props.onChangeText === 'function')[0]!;
+    await act(async () => input.props.onChangeText(text));
+    await press('Send to PC');
+  };
+
+  it('offers to turn it on instead of listening, and says when it is on', async () => {
+    await show({ state: 'completed' });
+    await status({ planner: 'not_configured', can_listen: false });
+    expect(screen()).not.toContain(ASK);
+    await press('Talk to JARVIS');
+    expect(mockTalk).not.toHaveBeenCalled();
+    expect(screen()).toContain(ASK);
+    await press('Turn on');
+    expect(mockSetup).toHaveBeenCalledTimes(1);
+    expect(screen()).toContain('Go on at your PC. This closes by itself.');
+
+    await status({ planner: 'configured', can_listen: true });
+    expect(screen()).not.toContain(ASK);
+    expect(screen()).toContain('You can talk now');
+    await press('Talk to JARVIS');
+    expect(mockTalk).toHaveBeenCalledTimes(1);
+    expect(screen()).not.toContain('You can talk now');
+  });
+
+  it('can be put away', async () => {
+    await show({ state: 'completed' });
+    await status({ planner: 'not_configured', can_listen: false });
+    await press('Talk to JARVIS');
+    await press('Not now');
+    expect(screen()).not.toContain(ASK);
+  });
+
+  it('shows the same card for a typed request that needs AI, and keeps the words', async () => {
+    await show({ state: 'completed' });
+    await status({ planner: 'not_configured', can_listen: false });
+    mockSubmit.mockRejectedValueOnce(new AgentRequestError('PLANNER_UNAVAILABLE', 'no key'));
+    await type('write a poem');
+    expect(screen()).toContain(ASK);
+    expect(all((i) => typeof i.props.onChangeText === 'function')[0]!.props.value).toBe('write a poem');
+  });
+
+  it('just runs a typed request that needs none', async () => {
+    await show({ state: 'completed' });
+    await status({ planner: 'not_configured', can_listen: false });
+    await type('open notepad');
+    expect(mockSubmit).toHaveBeenCalledTimes(1);
+    expect(screen()).not.toContain(ASK);
+  });
+
+  it('says what to do when the PC cannot open the page', async () => {
+    await show({ state: 'completed' });
+    await status({ planner: 'not_configured', can_listen: false });
+    await press('Talk to JARVIS');
+    mockSetup.mockRejectedValueOnce(new AgentRequestError('INVALID_ARGS', 'unknown', ev('error', { code: 'INVALID_ARGS', message: '' })));
+    await press('Turn on');
+    expect(screen()).toContain('Open the JARVIS window on your PC');
+  });
 });

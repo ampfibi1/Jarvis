@@ -146,6 +146,8 @@ export interface CommandPayloads {
   'control.release': Record<string, never>;
   /** What the microphone is doing, for the water ball on the PC. */
   'voice.state': { state: VoiceState };
+  /** Opens the page on the PC where AI is turned on. */
+  'ai.setup': Record<string, never>;
   'manual.input': ManualInputPayload;
   'screen.capture': { monitor: number; max_width: number };
   'routine.save': { task_id: string; name: string };
@@ -286,6 +288,9 @@ export interface StatusPayload {
   tools?: string[];
   apps?: string[];
   control_owner?: ControlOwner;
+  planner?: 'configured' | 'not_configured' | string;
+  /** Whether the AI on the PC understands speech (since 0.9). */
+  can_listen?: boolean;
   /** The current task, or the last one after it ended (check its state). */
   active_task?: Task | null;
   pending_approvals?: Approval[];
@@ -362,6 +367,7 @@ export const RESPONSE_EVENT: { [K in CommandType]: EventType } = {
   'control.take': 'control_changed',
   'control.release': 'control_changed',
   'voice.state': 'status',
+  'ai.setup': 'status',
   'manual.input': 'tool_result',
   'screen.capture': 'screenshot',
   'routine.save': 'routines_changed',

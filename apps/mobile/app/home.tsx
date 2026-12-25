@@ -11,6 +11,8 @@ import {
   View,
 } from 'react-native';
 
+import { cannotListen, needsAi } from '../src/features/ai/needsAi';
+import { TurnOnAi } from '../src/features/ai/TurnOnAi';
 import { ApprovalCard } from '../src/features/approvals/ApprovalCard';
 import { RoutineRow } from '../src/features/routines/RoutineRow';
 import { SaveRoutine } from '../src/features/routines/SaveRoutine';
@@ -72,6 +74,7 @@ export default function HomeScreen() {
   const online = useAppState((s) => s.connection === 'online');
   const stopped = useAppState((s) => s.status?.state === 'stopped');
   const current = useAppState((s) => (s.currentTaskId ? s.tasks[s.currentTaskId] : undefined));
+  const deaf = useAppState((s) => cannotListen(s.status));
   const approvalsMap = useAppState((s) => s.approvals);
   const approvals = useMemo(() => Object.values(approvalsMap), [approvalsMap]);
 
@@ -84,6 +87,9 @@ export default function HomeScreen() {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Asked for something that needs AI. Stays set until the next request, so that
+  // turning AI on changes the card into a short notice.
+  const [aiCard, setAiCard] = useState(false);
 
   const running = current && !['completed', 'failed', 'cancelled'].includes(current.state);
   const asking = running && current.state === 'needs_user_input';
@@ -97,12 +103,12 @@ export default function HomeScreen() {
       : null;
   const you = talk.heard ?? (current?.source === 'text' && (running || typedResult) ? current.instruction : null);
   const reply = talk.reply ?? typedResult;
-  const empty = !you && !reply && !running && approvals.length === 0;
+  const empty = !you && !reply && !running && approvals.length === 0 && !aiCard;
 
   // The newest words, and the buttons of an approval, are at the end.
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const follow = () => {
-    if (!empty && (desktop || approvals.length > 0)) scroller.current?.scrollToEnd({ animated: true });
+    if (!empty && (desktop || approvals.length > 0 || aiCard)) scroller.current?.scrollToEnd({ animated: true });
   };
 
   const write = () => {
@@ -124,6 +130,7 @@ export default function HomeScreen() {
       return;
     }
     setBusy(true);
+    setAiCard(false);
     try {
       // While JARVIS waits for an answer, what you type is that answer.
       if (asking) await answerTask(current.task_id, d.instruction.slice(0, MAX_ANSWER_LEN));
@@ -131,10 +138,17 @@ export default function HomeScreen() {
       setText('');
       setTyping(false);
     } catch (e) {
-      setError(describeError(e));
+      if (deaf && needsAi(e)) setAiCard(true);
+      else setError(describeError(e));
     } finally {
       setBusy(false);
     }
+  };
+
+  const onTalk = () => {
+    if (talk.active) return void talk.end();
+    setAiCard(deaf);
+    if (!deaf) void talk.start();
   };
 
   const onTask = (command: 'task.resume' | 'task.cancel') => {
@@ -238,6 +252,19 @@ export default function HomeScreen() {
       ) : current && !running ? (
         <SaveRoutine key={current.task_id} task={current} />
       ) : null}
+      {aiCard ? (
+        <FadeIn key={deaf ? 'off' : 'on'}>
+          {deaf ? (
+            <TurnOnAi onClose={() => setAiCard(false)} />
+          ) : (
+            <Said>
+              <Text style={type.body} accessibilityLiveRegion="polite">
+                You can talk now
+              </Text>
+            </Said>
+          )}
+        </FadeIn>
+      ) : null}
       <ErrorText>{error ?? talk.error}</ErrorText>
     </View>
   );
@@ -289,7 +316,7 @@ export default function HomeScreen() {
         look={now}
         level={talk.level}
         disabled={!online}
-        onPress={() => void (talk.active ? talk.end() : talk.start())}
+        onPress={onTalk}
       />
       <Text style={type.small} accessibilityLiveRegion="polite">
         {online ? TALK[talk.phase].label : 'Connect to your PC first'}

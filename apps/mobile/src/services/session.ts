@@ -235,6 +235,9 @@ export function showVoice(state: VoiceState): void {
   if (client) void client.request('voice.state', { state }).catch(() => undefined);
 }
 
+/** The PC opens the page where AI is turned on. */
+export const openAiSetup = () => send('ai.setup', {});
+
 export const takeControl = () => send('control.take', {});
 export const releaseControl = () => send('control.release', {});
 export const manualInput = (p: ManualInputPayload) => send('manual.input', p);
