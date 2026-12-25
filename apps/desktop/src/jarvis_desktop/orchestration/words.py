@@ -12,12 +12,17 @@ import re
 # Words in a click's description, or on the button itself, that suggest an
 # irreversible or outward-facing effect. The program names its buttons in the
 # language of the PC, so this is not only about the language the user speaks. A
-# word too many only asks once more; set JARVIS_AI_CLICK_APPROVAL=always for
-# maximum safety.
+# word too many only asks once more; "Ask before every click" is for maximum safety.
 _RISKY_WORDS = (
     # English
     r"send|submit|post|publish|reply|tweet|share|pay|payment|buy|purchase|order|checkout|"
     r"delete|remove|erase|discard|confirm|transfer|install|uninstall|accept|agree|sign|"
+    r"allow|permit|grant|authori[sz]e|download|run|withdraw|donate|subscribe|unsubscribe|"
+    r"reset|overwrite|unlock|invite|call|"
+    # The same for what browsers and Windows ask: allow, download
+    r"permitir|permite|descargar|baixar|autoriser|télécharger|erlauben|zulassen|herunterladen|"
+    r"toestaan|downloaden|consenti|scarica|zezwól|pobierz|izin ver|indir|izinkan|unduh|cho phép|"
+    r"tải xuống|разрешить|скачать|дозволити|завантажити|"
     # Banglish, Hinglish
     r"pathao|pathai|muche|kino|kinbo|bhejo|bhej|kharido|hatao|mitao|"
     # Spanish, Portuguese
@@ -92,7 +97,10 @@ _RISKY_ANYWHERE = (
     r"제거|확인|송금|이체|설치|동의|수락|답장|"
     # Thai, Khmer, Lao, Burmese, Amharic
     r"ส่ง|โพสต์|เผยแพร่|แชร์|จ่าย|ชำระ|ซื้อ|สั่งซื้อ|ลบ|ยืนยัน|โอน|ติดตั้ง|ยอมรับ|ផ្ញើ|លុប|ទិញ|"
-    r"ສົ່ງ|ລຶບ|ຊື້|ပို့|ဖျက်|ဝယ်|ላክ|ሰርዝ|ግዛ"
+    r"ສົ່ງ|ລຶບ|ຊື້|ပို့|ဖျက်|ဝယ်|ላክ|ሰርዝ|ግዛ|"
+    # Allow, download
+    r"允许|允許|下载|下載|許可|ダウンロード|허용|다운로드|السماح|تنزيل|अनुमति|डाउनलोड|অনুমতি|ডাউনলোড|"
+    r"อนุญาต|ดาวน์โหลด"
 )
 RISKY_CLICK_RE = re.compile(rf"\b(?:{_RISKY_WORDS})\b|{_RISKY_ANYWHERE}", re.IGNORECASE)
 

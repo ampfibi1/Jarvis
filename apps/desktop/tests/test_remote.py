@@ -348,8 +348,14 @@ def test_ws_task_events_stream(local, rstate, provider, adapter) -> None:
         for _ in range(40):
             msg = ws.receive_json()
             seen.append(msg["type"])
+            if msg["type"] == "approval_requested":
+                a = msg["payload"]["approval"]
+                answer = {k: a[k] for k in ("approval_id", "step_hash")}
+                ws.send_json(envelope("approval.respond", {**answer, "decision": "approve_task"}))
             if msg["type"] == "task_updated" and msg["payload"]["task"]["state"] == "completed":
                 break
+        # The OK is remembered with the phone it came from, and ends when that is lost.
+        assert list(rstate.tasks.active.allowed.values()) == [device_id]
         assert "task_created" in seen and "step_updated" in seen
         assert seen[-1] == "task_updated"
     # The phone disconnected after completion: nothing to pause.

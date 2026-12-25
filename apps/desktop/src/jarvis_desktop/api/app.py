@@ -154,7 +154,7 @@ class AgentState:
     public_hostnames: tuple[str, ...] = ()
     max_task_steps: int = 25
     send_screenshot: bool = True
-    click_approval: str = "always"
+    click_approval: str = "app"
     ai_url_allowlist: tuple[str, ...] = ("www.google.com", "google.com")
     approval_timeout_s: float = 120
     boot_time: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -453,20 +453,25 @@ async def _run_command(
         return state.event("task_updated", {"task": task.to_dict()}, rid, str(ans.task_id))
     if t == "approval.respond":
         resp = ApprovalRespondPayload.model_validate(cmd.payload)
-        if ex.control.owner == "human" and resp.decision == "approve":
+        if ex.control.owner == "human" and resp.decision != "reject":
             raise ToolError(
                 ErrorCode.CONTROL_HELD_BY_HUMAN, "give control back before approving an AI step"
             )
-        state.approvals.respond(
-            str(resp.approval_id), resp.decision, resp.step_hash, principal.name
+        answered = state.approvals.respond(
+            str(resp.approval_id),
+            resp.decision,
+            resp.step_hash,
+            principal.name,
+            principal.device_id,
         )
         ex.audit.write(
             "approval",
             approval_id=str(resp.approval_id),
             decision=resp.decision,
+            scope=answered.scope["name"] if answered.scope else None,
             actor=principal.name,
         )
-        decision = "approved" if resp.decision == "approve" else "rejected"
+        decision = "rejected" if resp.decision == "reject" else "approved"
         return state.event(
             "approval_resolved",
             {"approval_id": str(resp.approval_id), "decision": decision},

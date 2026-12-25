@@ -182,7 +182,9 @@ class TaskAnswerPayload(_Strict):
 
 class ApprovalRespondPayload(_Strict):
     approval_id: UUID
-    decision: Literal["approve", "reject"]
+    # approve_task: also everything harmless in the offered app or website, until the
+    # task ends.
+    decision: Literal["approve", "approve_task", "reject"]
     step_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 

@@ -1,6 +1,7 @@
 """Approval requests: the user must approve one exact tool call.
 
-An approval is bound to a hash of (task, step, tool, validated args). The
+An approval is bound to a hash of (task, step, tool, validated args). Some also offer
+to allow one app or website until the task ends; that offer is part of the hash. The
 phone must echo that hash, so an approval can never be applied to a different
 action, and it expires after a timeout (treated as a rejection).
 """
@@ -14,7 +15,7 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, NamedTuple
 
 from jarvis_desktop.protocol.envelopes import ErrorCode
 from jarvis_desktop.tools.registry import ToolError
@@ -22,9 +23,23 @@ from jarvis_desktop.tools.registry import ToolError
 Publish = Callable[[str, dict[str, Any], str | None], None]
 
 
-def step_hash(task_id: str, step_id: str, tool: str, args: dict[str, Any]) -> str:
+class Answer(NamedTuple):
+    approved: bool
+    decided_by: str | None  # empty after a timeout
+    for_task: bool = False  # the offered app or website, until the task ends
+    device_id: str | None = None
+
+
+def step_hash(
+    task_id: str,
+    step_id: str,
+    tool: str,
+    args: dict[str, Any],
+    scope: dict[str, Any] | None = None,
+) -> str:
     canonical = json.dumps(
-        {"task_id": task_id, "step_id": step_id, "tool": tool, "args": args},
+        {"task_id": task_id, "step_id": step_id, "tool": tool, "args": args}
+        | ({"scope": scope} if scope else {}),
         sort_keys=True,
         ensure_ascii=False,
         separators=(",", ":"),
@@ -45,7 +60,10 @@ class Approval:
     expires_at: datetime
     context: dict[str, Any]
     future: asyncio.Future[str] = field(repr=False)
+    # {"kind", "name", "opens"}: what the user may allow for the whole task, if anything.
+    scope: dict[str, Any] | None = None
     decided_by: str | None = None
+    device_id: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -57,6 +75,7 @@ class Approval:
             "args": self.args,
             "step_hash": self.step_hash,
             "reason": self.reason,
+            "scope": self.scope,
             "expires_at": self.expires_at.isoformat(),
             # Captured by the agent, not the model: the window that will
             # receive the action and (for clicks) a crop around the point.
@@ -83,8 +102,9 @@ class ApprovalManager:
         args: dict[str, Any],
         reason: str,
         context: dict[str, Any] | None = None,
-    ) -> tuple[bool, str | None]:
-        """Wait for a decision. Returns (approved, decided_by)."""
+        scope: dict[str, Any] | None = None,
+    ) -> Answer:
+        """Wait for a decision."""
         loop = asyncio.get_running_loop()
         approval = Approval(
             approval_id=str(uuid.uuid4()),
@@ -93,7 +113,8 @@ class ApprovalManager:
             description=description,
             tool=tool,
             args=args,
-            step_hash=step_hash(task_id, step_id, tool, args),
+            step_hash=step_hash(task_id, step_id, tool, args, scope),
+            scope=scope,
             reason=reason,
             expires_at=datetime.now(UTC) + timedelta(seconds=self.timeout_s),
             context=context or {},
@@ -109,12 +130,27 @@ class ApprovalManager:
             self._pending.pop(approval.approval_id, None)
         self._publish(
             "approval_resolved",
-            {"approval_id": approval.approval_id, "decision": decision},
+            {
+                "approval_id": approval.approval_id,
+                "decision": "approved" if decision == "approved_task" else decision,
+            },
             task_id,
         )
-        return decision == "approved", approval.decided_by
+        return Answer(
+            decision in ("approved", "approved_task"),
+            approval.decided_by,
+            decision == "approved_task",
+            approval.device_id,
+        )
 
-    def respond(self, approval_id: str, decision: str, presented_hash: str, actor: str) -> None:
+    def respond(
+        self,
+        approval_id: str,
+        decision: str,
+        presented_hash: str,
+        actor: str,
+        device_id: str | None = None,
+    ) -> Approval:
         approval = self._pending.get(approval_id)
         if approval is None or approval.future.done():
             raise ToolError(ErrorCode.APPROVAL_NOT_FOUND, "no pending approval with this id")
@@ -122,8 +158,12 @@ class ApprovalManager:
             raise ToolError(ErrorCode.APPROVAL_MISMATCH, "approval does not match this step")
         if datetime.now(UTC) > approval.expires_at:
             raise ToolError(ErrorCode.APPROVAL_MISMATCH, "approval expired")
-        approval.decided_by = actor
-        approval.future.set_result("approved" if decision == "approve" else "rejected")
+        if decision == "approve_task" and approval.scope is None:
+            raise ToolError(ErrorCode.APPROVAL_MISMATCH, "only this one step can be approved")
+        approval.decided_by, approval.device_id = actor, device_id
+        outcome = {"approve": "approved", "approve_task": "approved_task"}
+        approval.future.set_result(outcome.get(decision, "rejected"))
+        return approval
 
     def cancel_for_task(self, task_id: str) -> None:
         for approval in list(self._pending.values()):

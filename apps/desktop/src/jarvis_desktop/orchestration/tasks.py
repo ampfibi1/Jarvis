@@ -44,6 +44,7 @@ from jarvis_desktop.orchestration.words import REMEMBER_RE, RISKY_CLICK_RE, SAVE
 from jarvis_desktop.protocol.envelopes import ErrorCode
 from jarvis_desktop.security.apps import BROWSER_PROCESSES
 from jarvis_desktop.security.policy import Verdict, decide
+from jarvis_desktop.security.scope import Scope, scope_of
 from jarvis_desktop.storage.audit import redact_args, truncate_title
 from jarvis_desktop.storage.database import Database
 from jarvis_desktop.storage.routines import MAX_NAME, RoutineError, RoutineStore
@@ -67,6 +68,18 @@ MAX_SAME_STEP = 4
 OLD_TEXT = 400
 ROUTINE_WAIT_S = 8.0
 ROUTINES_SHOWN = 20
+
+# Clicking and typing: needs the user's OK for the app or website in front.
+WORKS_IN_APP = frozenset(
+    {
+        "click_element",
+        "click_sequence",
+        "type_into",
+        "keyboard_type",
+        "keyboard_press",
+        "keyboard_hotkey",
+    }
+)
 
 Publish = Callable[[str, dict[str, Any], str | None], None]
 
@@ -114,6 +127,8 @@ class Task:
     notes: str = ""  # what the model wrote down for its own later steps
     recording: list[dict[str, Any]] = field(default_factory=list)
     routine: dict[str, Any] | None = None  # the saved steps this task repeats
+    # Apps and websites the user allowed for this task -> the phone the OK came from.
+    allowed: dict[Scope, str | None] = field(default_factory=dict)
     # control flags
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     cancel_requested: bool = False
@@ -152,7 +167,7 @@ class TaskManager:
         *,
         max_steps: int = 25,
         send_screenshot: bool = True,
-        click_approval: str = "always",
+        click_approval: str = "app",
         url_allowlist: tuple[str, ...] = (),
         settle_s: float = 0.4,
         verify_done: bool = True,
@@ -360,6 +375,7 @@ class TaskManager:
 
     def on_control_taken(self, by: str) -> None:
         if self.active is not None and self.active.state not in TERMINAL:
+            self.active.allowed.clear()
             self.pause(self.active.task_id, "paused", f"Paused: {by} took manual control.")
         self._indicator()
 
@@ -368,6 +384,9 @@ class TaskManager:
 
     def on_device_disconnected(self, device_id: str) -> None:
         task = self.active
+        if task is not None:
+            for scope in [s for s, phone in task.allowed.items() if phone == device_id]:
+                del task.allowed[scope]
         if task is not None and task.origin_device == device_id and task.state not in TERMINAL:
             self.pause(
                 task.task_id,
@@ -709,8 +728,27 @@ class TaskManager:
         extra = self._ai_extra_approval(tool, clean, f"{english} {step.description}")
         if extra is not None:
             needs_approval, reason = True, extra
+        scope: Scope | None = None
+        offer: dict[str, Any] | None = None  # what one OK could cover until the task ends
+        if tool == "open_application" and extra is not None and self.click_approval == "app":
+            opened = self.executor.ctx.app_from_catalog(str(clean["app"]))
+            if opened is not None:
+                offer = {"kind": "app", "name": opened.name, "opens": True}
+        # A fixed phrase is the user's own words for exactly this action.
+        elif not needs_approval and tool in WORKS_IN_APP and actor != "instant":
+            if self.click_approval != "risky":
+                scope = await asyncio.to_thread(self._scope_in_front)
+                needs_approval = scope is None or scope not in task.allowed
+            if needs_approval and scope is None:
+                reason = "JARVIS asks before every step in this window"
+            elif needs_approval and scope is not None:
+                offer = {"kind": scope.kind, "name": scope.name, "opens": False}
+                where = "on" if scope.kind == "website" else "in"
+                reason = f"JARVIS has not worked {where} {scope.name} in this task yet"
 
         approved_by: str | None = None
+        opener: str | None = None  # the phone that also allowed the app being opened
+        opens = False
         if needs_approval:
             context = await asyncio.to_thread(self._approval_context, tool, clean)
             while await self._checkpoint(task):  # stopped or paused during the picture
@@ -721,12 +759,13 @@ class TaskManager:
             self._step_event(task, step)
             self._update(task, "awaiting_approval")
             fg_before = context.get("target_window")
-            approved, approved_by = await self.approvals.request(
-                task.task_id, step.step_id, step.description, tool, clean, reason, context
+            answer = await self.approvals.request(
+                task.task_id, step.step_id, step.description, tool, clean, reason, context, offer
             )
+            approved_by = answer.decided_by
             if task.cancel_requested:
                 raise TaskCancelledError
-            if not approved:
+            if not answer.approved:
                 step.state = "rejected"
                 step.finished_at = _now()
                 self._step_event(task, step)
@@ -734,6 +773,12 @@ class TaskManager:
                 # Only a person's answer sets approved_by; a timeout leaves it empty.
                 return False, "APPROVAL_REJECTED" if approved_by else "APPROVAL_EXPIRED"
             waited = await self._checkpoint(task)
+            if answer.for_task and not waited:
+                if scope is not None:
+                    self._allow(task, scope, answer.device_id)
+                    approved_by = None  # it runs because the app is allowed
+                else:
+                    opens, opener = True, answer.device_id
             fg_now = (await asyncio.to_thread(self._approval_context, "", {})).get("target_window")
             if waited or fg_now != fg_before:
                 # The screen may have changed since the user looked: never run
@@ -766,6 +811,7 @@ class TaskManager:
                 approved_by=approved_by,
                 actor=actor,
                 task_id=task.task_id,
+                within=scope,
             )
         except ToolError as e:
             if e.code in (ErrorCode.AGENT_STOPPED,):
@@ -775,6 +821,8 @@ class TaskManager:
                 self._step_event(task, step)
                 return True, None
             return self._fail_step(task, step, e.code.value, e.message)
+        if opens and offer is not None:
+            await self._allow_opened(task, str(offer["name"]), result, opener)
         step.state = "succeeded"
         step.finished_at = _now()
         self._step_event(task, step)
@@ -785,6 +833,28 @@ class TaskManager:
         summary = result if tool == "read_window" else _summarize_result(result)
         task.history.append({"step": step.description, "tool": tool, "result": summary})
         return True, None
+
+    def _scope_in_front(self) -> Scope | None:
+        adapter = self.executor.ctx.adapter
+        return scope_of(adapter, adapter.active_window())
+
+    def _allow(self, task: Task, scope: Scope, device_id: str | None) -> None:
+        """Nothing lasts when somebody took control or the phone was lost meanwhile."""
+        if task.pause_requested is None and self.executor.control.owner != "human":
+            task.allowed[scope] = device_id
+
+    async def _allow_opened(
+        self, task: Task, name: str, result: dict[str, Any], device_id: str | None
+    ) -> None:
+        """The OK to open an app covers the work in it, if it really is the one in front."""
+        window = await asyncio.to_thread(self.executor.ctx.adapter.active_window)
+        scope = await asyncio.to_thread(scope_of, self.executor.ctx.adapter, window)
+        focused = result.get("focused") or {}
+        if scope is None or window is None or focused.get("hwnd") != window.hwnd:
+            return
+        wanted, found = name.casefold(), scope.name.casefold()
+        if scope.kind == "app" and (wanted in found or (len(found) > 3 and found in wanted)):
+            self._allow(task, scope, device_id)
 
     def _record(self, task: Task, action: ProposedAction, window: WindowInfo | None) -> None:
         """Keep a step that worked, in case the user wants this task as a routine."""
@@ -817,6 +887,8 @@ class TaskManager:
         if tool == "mouse_click":
             if self.click_approval == "always":
                 return "AI clicks need your approval (JARVIS_AI_CLICK_APPROVAL=always)"
+            if self.click_approval == "app":
+                return "clicks by place always need your approval: only the AI says what is there"
             if RISKY_CLICK_RE.search(description):
                 return "this click may send, submit, buy or delete something"
         if tool == "type_into" and self.click_approval == "always":

@@ -291,7 +291,9 @@ class Settings:
     planner_send_screenshot: bool = True
     max_task_steps: int = 25
     approval_timeout_s: int = 120
-    ai_click_approval: str = "always"  # "always" | "risky"
+    # "app": once per app or website in a task, and before every risky step.
+    # "always": also before every click. "risky": only before risky steps.
+    ai_click_approval: str = "app"
     ai_url_allowlist: tuple[str, ...] = DEFAULT_AI_URL_HOSTS
     island: bool = True  # the water ball at the top of the screen
 
@@ -330,14 +332,14 @@ class Settings:
             for h in env.get("JARVIS_PUBLIC_HOSTNAMES", "").split(",")
             if h.strip()
         )
-        click_mode = env.get("JARVIS_AI_CLICK_APPROVAL", "always").lower()
+        click_mode = env.get("JARVIS_AI_CLICK_APPROVAL", "app").lower()
         url_hosts = tuple(
             validate_public_hostname(h)
             for h in env.get("JARVIS_AI_URL_ALLOWLIST", ",".join(DEFAULT_AI_URL_HOSTS)).split(",")
             if h.strip()
         )
-        if click_mode not in {"risky", "always"}:
-            raise ConfigError("JARVIS_AI_CLICK_APPROVAL must be 'risky' or 'always'")
+        if click_mode not in {"app", "always", "risky"}:
+            raise ConfigError("JARVIS_AI_CLICK_APPROVAL must be 'app', 'always' or 'risky'")
         relay = validate_relay(env.get("JARVIS_RELAY_URL", DEFAULT_RELAY))
         return cls(
             relay=relay,

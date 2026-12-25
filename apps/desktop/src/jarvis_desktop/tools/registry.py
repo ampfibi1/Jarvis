@@ -18,6 +18,7 @@ from jarvis_desktop.orchestration.killswitch import KillSwitch
 from jarvis_desktop.protocol.envelopes import ErrorCode
 from jarvis_desktop.security.apps import AppNotAllowedError, AppNotFoundError, AppResolver
 from jarvis_desktop.security.catalog import InstalledApp
+from jarvis_desktop.security.scope import Scope, scope_of
 from jarvis_desktop.storage.memory import MemoryFullError, MemoryStore
 from jarvis_desktop.storage.routines import RoutineError, RoutineStore
 from jarvis_desktop.tools.desktop import (
@@ -77,6 +78,8 @@ class ToolContext:
     may_read_screen: bool = True
     # The part of the screen the model wants enlarged in its next picture.
     closeup: Rect | None = None
+    # The app or website the running action was allowed for (None: this exact action).
+    within: Scope | None = None
     # What the model was last shown: (window handle, its controls).
     seen: tuple[int, list[UiElement]] | None = None
 
@@ -140,6 +143,11 @@ def _check_input_target(ctx: ToolContext, args: InputTargetArgs) -> None:
         # front, and fail closed when elevation could not be determined.
         raise ToolError(
             ErrorCode.TARGET_ELEVATED, "foreground window is elevated or could not be verified"
+        )
+    if ctx.within is not None and scope_of(ctx.adapter, win) != ctx.within:
+        raise ToolError(
+            ErrorCode.FOCUS_MISMATCH,
+            f"{ctx.within.name} is not in front any more; look again",
         )
 
 
