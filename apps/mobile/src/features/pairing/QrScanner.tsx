@@ -4,14 +4,14 @@ import { Linking, Text, View } from 'react-native';
 
 import { Button, Muted } from '../../ui/components';
 import { colors, radius, space, type } from '../../ui/theme';
-import { PairTarget, parsePairLink } from './pairLink';
+import { parsePairLink, type PairTarget } from './pairLink';
 
 /** Full-width camera that reports the first valid JARVIS pairing QR code. */
 export function QrScanner({
   onFound,
   onCancel,
 }: {
-  onFound: (t: PairTarget) => void;
+  onFound: (t: PairTarget | 'old') => void;
   onCancel: () => void;
 }) {
   const [permission, requestPermission] = useCameraPermissions();

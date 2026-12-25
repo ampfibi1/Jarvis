@@ -3,8 +3,8 @@
 Request pipeline: Host/Origin check -> credential (local token or paired
 device) -> size/content-type -> envelope schema -> freshness/replay ->
 dispatch. Every desktop action then goes through the Executor (validation +
-policy + guards). The phone reaches this API only through a private tunnel
-(Tailscale Serve) that forwards to 127.0.0.1.
+policy + guards). The phone reaches this API only through the
+end-to-end encrypted channel of jarvis_desktop.link, which forwards to 127.0.0.1.
 """
 
 from __future__ import annotations
@@ -37,6 +37,7 @@ from jarvis_desktop.protocol.envelopes import (
     PROTOCOL_VERSION,
     ApprovalRespondPayload,
     CommandEnvelope,
+    EmptyPayload,
     ErrorCode,
     EventEnvelope,
     EventType,
@@ -48,6 +49,7 @@ from jarvis_desktop.protocol.envelopes import (
     TaskRefPayload,
     TaskSubmitPayload,
     ToolInvokePayload,
+    VoiceStatePayload,
 )
 from jarvis_desktop.security.auth import token_matches
 from jarvis_desktop.security.devices import LOCAL, DeviceRegistry, PairingError, Principal
@@ -138,6 +140,10 @@ class Hub:
 # --------------------------------------------------------------------------
 
 
+# A phone that goes silent without saying so is not believed for ever.
+VOICE_SECONDS = {"listening": 120.0, "thinking": 45.0}
+
+
 @dataclass
 class AgentState:
     token: str
@@ -148,7 +154,8 @@ class AgentState:
     public_hostnames: tuple[str, ...] = ()
     max_task_steps: int = 25
     send_screenshot: bool = True
-    click_approval: str = "always"
+    click_approval: str = "app"
+    own_pages: frozenset[str] = frozenset()
     ai_url_allowlist: tuple[str, ...] = ("www.google.com", "google.com")
     approval_timeout_s: float = 120
     boot_time: datetime = field(default_factory=lambda: datetime.now(UTC))
@@ -171,6 +178,10 @@ class AgentState:
     # Event loop serving the API; set at startup so OS threads (the global stop
     # hotkey) can hand work to it safely.
     loop: asyncio.AbstractEventLoop | None = field(default=None, init=False)
+    # Opens the AI page of the JARVIS window, if there is one. Called from the event loop.
+    open_ai_setup: Callable[[], None] | None = field(default=None, init=False)
+    # Phones that listen or think right now, and until when that is believed.
+    voices: dict[str, tuple[str, float]] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
         self.replay = ReplayGuard(self.boot_time)
@@ -189,8 +200,20 @@ class AgentState:
             send_screenshot=self.send_screenshot,
             click_approval=self.click_approval,
             url_allowlist=self.ai_url_allowlist,
+            own_pages=self.own_pages,
             settle_s=self.settle_s,
         )
+
+    def set_voice(self, who: str, voice: str) -> None:
+        self.voices.pop(who, None)
+        if voice != "off":
+            self.voices[who] = (voice, time.monotonic() + VOICE_SECONDS[voice])
+
+    @property
+    def voice(self) -> str | None:
+        now = time.monotonic()
+        said = [voice for voice, until in list(self.voices.values()) if until > now]
+        return said[-1] if said else None
 
     def stop_from_thread(self, source: str) -> None:
         """Emergency stop requested from a non-async thread (e.g. a hotkey).
@@ -202,6 +225,14 @@ class AgentState:
         loop = self.loop
         if loop is not None and not loop.is_closed():
             loop.call_soon_threadsafe(do_stop, self, source, None)
+
+    def tell_status(self) -> None:
+        """Send the status to every phone, from any thread (e.g. after an AI key changed)."""
+        loop = self.loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(
+                lambda: self.hub.broadcast(self.event("status", status_payload(self)))
+            )
 
     # --- hosts / origins ------------------------------------------------------
     def allowed_hosts(self) -> set[str]:
@@ -424,20 +455,25 @@ async def _run_command(
         return state.event("task_updated", {"task": task.to_dict()}, rid, str(ans.task_id))
     if t == "approval.respond":
         resp = ApprovalRespondPayload.model_validate(cmd.payload)
-        if ex.control.owner == "human" and resp.decision == "approve":
+        if ex.control.owner == "human" and resp.decision != "reject":
             raise ToolError(
                 ErrorCode.CONTROL_HELD_BY_HUMAN, "give control back before approving an AI step"
             )
-        state.approvals.respond(
-            str(resp.approval_id), resp.decision, resp.step_hash, principal.name
+        answered = state.approvals.respond(
+            str(resp.approval_id),
+            resp.decision,
+            resp.step_hash,
+            principal.name,
+            principal.device_id,
         )
         ex.audit.write(
             "approval",
             approval_id=str(resp.approval_id),
             decision=resp.decision,
+            scope=answered.scope["name"] if answered.scope else None,
             actor=principal.name,
         )
-        decision = "approved" if resp.decision == "approve" else "rejected"
+        decision = "rejected" if resp.decision == "reject" else "approved"
         return state.event(
             "approval_resolved",
             {"approval_id": str(resp.approval_id), "decision": decision},
@@ -455,6 +491,18 @@ async def _run_command(
         return state.event("control_changed", payload, rid, tid)
     if t == "control.release":
         return state.event("control_changed", release_control(state, principal.name), rid, tid)
+
+    if t == "voice.state":
+        said = VoiceStatePayload.model_validate(cmd.payload)
+        state.set_voice(principal.device_id or principal.name, said.state)
+        return state.event("status", status_payload(state), rid, tid)
+
+    if t == "ai.setup":
+        EmptyPayload.model_validate(cmd.payload)
+        if state.open_ai_setup is None:
+            raise ToolError(ErrorCode.PLANNER_UNAVAILABLE, "the JARVIS window is not open")
+        state.open_ai_setup()
+        return state.event("status", status_payload(state), rid, tid)
 
     if t == "routine.run":
         chosen = RoutineRefPayload.model_validate(cmd.payload)
@@ -517,6 +565,7 @@ def status_payload(state: AgentState) -> dict[str, Any]:
     ex = state.executor
     kill = ex.kill
     active = state.tasks.active
+    ai = state.provider_factory()
     return {
         "version": __version__,
         "platform": sys.platform,
@@ -529,7 +578,9 @@ def status_payload(state: AgentState) -> dict[str, Any]:
         "apps": ex.ctx.apps.ids(),
         "control_owner": ex.control.owner,
         "control_by": ex.control.by,
-        "planner": "configured" if state.provider_factory() is not None else "not_configured",
+        "voice": state.voice,
+        "planner": "configured" if ai is not None else "not_configured",
+        "can_listen": ai is not None and getattr(ai, "can_listen", True),
         "active_task": active.to_dict() if active is not None else None,
         "pending_approvals": state.approvals.pending(),
     }
@@ -820,12 +871,14 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         finally:
             state.hub.connections.discard(conn)
             beat.cancel()
+            # Before the wait below, which may be cut off or hang on a phone that is gone.
+            state.executor.audit.write("ws_disconnected", actor=principal.name)
+            if principal.device_id and not state.hub.device_connected(principal.device_id):
+                state.set_voice(principal.device_id, "off")
+                state.tasks.on_device_disconnected(principal.device_id)
             conn.offer(None)
             with contextlib.suppress(Exception):
                 await writer
-            state.executor.audit.write("ws_disconnected", actor=principal.name)
-            if principal.device_id and not state.hub.device_connected(principal.device_id):
-                state.tasks.on_device_disconnected(principal.device_id)
 
     return app
 

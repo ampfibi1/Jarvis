@@ -124,6 +124,8 @@ export type ManualInputPayload = {
   [K in ManualTool]: { tool: K; args: ManualToolArgs[K] };
 }[ManualTool];
 
+export type VoiceState = 'listening' | 'thinking' | 'off';
+
 /** Map of command type -> payload shape. */
 export interface CommandPayloads {
   'tool.invoke': { tool: string; args?: Record<string, unknown> };
@@ -137,11 +139,15 @@ export interface CommandPayloads {
   'task.answer': { task_id: string; answer: string };
   'approval.respond': {
     approval_id: string;
-    decision: 'approve' | 'reject';
+    decision: Decision;
     step_hash: string;
   };
   'control.take': Record<string, never>;
   'control.release': Record<string, never>;
+  /** What the microphone is doing, for the water ball on the PC. */
+  'voice.state': { state: VoiceState };
+  /** Opens the page on the PC where AI is turned on. */
+  'ai.setup': Record<string, never>;
   'manual.input': ManualInputPayload;
   'screen.capture': { monitor: number; max_width: number };
   'routine.save': { task_id: string; name: string };
@@ -245,6 +251,9 @@ export interface Routine {
 }
 export const MAX_ROUTINE_NAME = 60;
 
+/** `approve_task`: the offered app or website, until the task ends. */
+export type Decision = 'approve' | 'approve_task' | 'reject';
+
 export interface Approval {
   approval_id: string;
   task_id: string;
@@ -254,6 +263,8 @@ export interface Approval {
   args: Record<string, unknown>;
   step_hash: string;
   reason: string;
+  /** What one OK can cover until the task ends. Null or missing: only this one step. */
+  scope?: { kind: 'app' | 'website'; name: string; opens: boolean } | null;
   expires_at: string;
   /** Captured by the PC agent (not the model): the window that will receive the action. */
   target_window?: { hwnd: number; process: string; title: string | null } | null;
@@ -282,6 +293,9 @@ export interface StatusPayload {
   tools?: string[];
   apps?: string[];
   control_owner?: ControlOwner;
+  planner?: 'configured' | 'not_configured' | string;
+  /** Whether the AI on the PC understands speech (since 0.9). */
+  can_listen?: boolean;
   /** The current task, or the last one after it ended (check its state). */
   active_task?: Task | null;
   pending_approvals?: Approval[];
@@ -357,6 +371,8 @@ export const RESPONSE_EVENT: { [K in CommandType]: EventType } = {
   'approval.respond': 'approval_resolved',
   'control.take': 'control_changed',
   'control.release': 'control_changed',
+  'voice.state': 'status',
+  'ai.setup': 'status',
   'manual.input': 'tool_result',
   'screen.capture': 'screenshot',
   'routine.save': 'routines_changed',

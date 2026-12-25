@@ -50,7 +50,9 @@ FILE_KEYS = frozenset(
         "JARVIS_LOCAL_AI_URL",
         "JARVIS_LOCAL_AI_MODEL",
         "JARVIS_ISLAND",
-        "JARVIS_ISLAND_PLACE",
+        "JARVIS_ISLAND_PLACE",  # up to 0.8 the bar could be moved: still in some files, unused
+        "JARVIS_RELAY_URL",
+        "JARVIS_DIRECT",
     }
 )
 
@@ -91,7 +93,8 @@ def validate_bind_host(host: str) -> str:
     """Return the host if it is a literal loopback IP, else raise ConfigError.
 
     Hostnames (even "localhost") are rejected so DNS/hosts-file tricks cannot
-    widen the bind; 0.0.0.0, ::, LAN and Tailscale IPs are rejected in Phase 1.
+    widen the bind; 0.0.0.0, :: and LAN addresses are rejected. Phones come
+    through jarvis_desktop.link.
     """
     try:
         ip = ipaddress.ip_address(host.strip("[]"))
@@ -104,6 +107,29 @@ def validate_bind_host(host: str) -> str:
             f"Refusing to bind to non-loopback address {host!r}: Phase 1 is local-only"
         )
     return str(ip)
+
+
+# The relay that connects phones which are not on the same Wi-Fi. It passes on sealed
+# bytes and cannot read them; its source is in relay/. Paired phones know only this
+# address: a change cuts them off until they are paired again.
+DEFAULT_RELAY = "https://jarvis-relay.abdullahtamjid189.workers.dev"
+
+
+def validate_relay(raw: str) -> str:
+    """The relay's address without a path; "" for "off". Plain http only on this PC."""
+    raw = raw.strip().rstrip("/")
+    if raw.lower() in ("", "off"):
+        return ""
+    parts = urlsplit(raw)
+    local = parts.hostname in ("127.0.0.1", "localhost")
+    if (
+        parts.scheme not in (("https", "http") if local else ("https",))
+        or not parts.hostname
+        or f"{parts.scheme}://{parts.netloc}" != raw
+        or "@" in parts.netloc
+    ):
+        raise ConfigError(f"JARVIS_RELAY_URL must look like https://relay.example.com, got {raw!r}")
+    return raw.lower()
 
 
 # Placeholder default from the 2026-12-14 research (docs/GEMINI_INTEGRATION.md);
@@ -239,16 +265,6 @@ def _int(env: Mapping[str, str], key: str, default: int, lo: int, hi: int) -> in
     return value
 
 
-def _part(env: Mapping[str, str], key: str, default: float) -> float:
-    try:
-        value = float(env.get(key) or default)
-    except ValueError:
-        raise ConfigError(f"{key} must be a number") from None
-    if not 0 <= value <= 1:
-        raise ConfigError(f"{key} must be between 0 and 1")
-    return value
-
-
 @dataclass(frozen=True)
 class Settings:
     bind_host: str = "127.0.0.1"
@@ -260,7 +276,11 @@ class Settings:
     audit_verbose: bool = False
     screenshot_max_width: int = 1280
     tool_timeout_s: int = 30
-    # Extra Host header values accepted (e.g. the Tailscale Serve name). These
+    relay: str = ""  # address of the relay; empty: none
+    # Let phones on the same Wi-Fi connect directly. Windows asks once to allow it,
+    # so it is on by itself only when there is no relay.
+    direct: bool = False
+    # Extra Host header values accepted (e.g. the name of a proxy you run). These
     # never change what the agent binds to: it always listens on loopback.
     public_hostnames: tuple[str, ...] = ()
     gemini_text_model: str = DEFAULT_TEXT_MODEL
@@ -271,10 +291,11 @@ class Settings:
     planner_send_screenshot: bool = True
     max_task_steps: int = 25
     approval_timeout_s: int = 120
-    ai_click_approval: str = "always"  # "always" | "risky"
+    # "app": once per app or website in a task, and before every risky step.
+    # "always": also before every click. "risky": only before risky steps.
+    ai_click_approval: str = "app"
     ai_url_allowlist: tuple[str, ...] = DEFAULT_AI_URL_HOSTS
-    island: bool = True  # the water bar at the top of the screen
-    island_place: float = 0.5  # 0 = left edge, 1 = right edge
+    island: bool = True  # the water ball at the top of the screen
 
     @property
     def db_path(self) -> Path:
@@ -311,15 +332,18 @@ class Settings:
             for h in env.get("JARVIS_PUBLIC_HOSTNAMES", "").split(",")
             if h.strip()
         )
-        click_mode = env.get("JARVIS_AI_CLICK_APPROVAL", "always").lower()
+        click_mode = env.get("JARVIS_AI_CLICK_APPROVAL", "app").lower()
         url_hosts = tuple(
             validate_public_hostname(h)
             for h in env.get("JARVIS_AI_URL_ALLOWLIST", ",".join(DEFAULT_AI_URL_HOSTS)).split(",")
             if h.strip()
         )
-        if click_mode not in {"risky", "always"}:
-            raise ConfigError("JARVIS_AI_CLICK_APPROVAL must be 'risky' or 'always'")
+        if click_mode not in {"app", "always", "risky"}:
+            raise ConfigError("JARVIS_AI_CLICK_APPROVAL must be 'app', 'always' or 'risky'")
+        relay = validate_relay(env.get("JARVIS_RELAY_URL", DEFAULT_RELAY))
         return cls(
+            relay=relay,
+            direct=_bool(env, "JARVIS_DIRECT", not relay),
             public_hostnames=hostnames,
             gemini_text_model=_model(env, "GEMINI_TEXT_MODEL", DEFAULT_TEXT_MODEL),
             gemini_transcribe_model=_model(
@@ -334,7 +358,6 @@ class Settings:
             ai_click_approval=click_mode,
             ai_url_allowlist=url_hosts,
             island=_bool(env, "JARVIS_ISLAND", True),
-            island_place=_part(env, "JARVIS_ISLAND_PLACE", 0.5),
             bind_host=validate_bind_host(env.get("JARVIS_BIND_HOST", "127.0.0.1")),
             port=_int(env, "JARVIS_PORT", 8765, 1024, 65535),
             log_level=level,

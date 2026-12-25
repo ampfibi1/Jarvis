@@ -122,6 +122,8 @@ CommandType = Literal[
     "routine.save",
     "routine.run",
     "routine.delete",
+    "voice.state",
+    "ai.setup",
 ]
 
 
@@ -180,7 +182,9 @@ class TaskAnswerPayload(_Strict):
 
 class ApprovalRespondPayload(_Strict):
     approval_id: UUID
-    decision: Literal["approve", "reject"]
+    # approve_task: also everything harmless in the offered app or website, until the
+    # task ends.
+    decision: Literal["approve", "approve_task", "reject"]
     step_hash: Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
 
 
@@ -214,6 +218,12 @@ class ScreenCapturePayload(_Strict):
 class RoutineSavePayload(_Strict):
     task_id: UUID
     name: Annotated[str, Field(min_length=2, max_length=60)]
+
+
+class VoiceStatePayload(_Strict):
+    """What the phone's microphone is doing, for the water ball."""
+
+    state: Literal["listening", "thinking", "off"]
 
 
 class RoutineRefPayload(_Strict):

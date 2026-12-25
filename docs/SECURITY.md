@@ -6,7 +6,7 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 
 | Control | Where | Test |
 |---|---|---|
-| Binds only to a literal loopback IP; `0.0.0.0`, `::`, LAN, Tailscale IPs and hostnames refuse to start. Remote access goes through Tailscale Serve to loopback | `config.py::validate_bind_host` | `test_config.py`, `test_process.py::test_serve_refuses_unsafe_startups` |
+| Binds only to a literal loopback IP; `0.0.0.0`, `::`, LAN addresses and hostnames refuse to start. Phones come through the encrypted connection described below | `config.py::validate_bind_host` | `test_config.py`, `test_process.py::test_serve_refuses_unsafe_startups` |
 | Bearer token, 256-bit, regenerated every start, constant-time compare, never logged, deleted on shutdown; no cookies or query tokens | `security/auth.py`, `api/app.py` | `test_api.py`, `test_process.py` |
 | DNS-rebinding defence: Host must be `127.0.0.1`/`localhost`/`[::1]` on our port (else 421) | `api/app.py` | `test_wrong_host_header_rejected` |
 | Browser/CSRF defence: any `Origin` header refused, no CORS, JSON content type required | `api/app.py` | `test_browser_origin_rejected`, `test_commands_require_json_content_type` |
@@ -37,7 +37,8 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | OpenRouter: only models listed as free, with every price at zero, are asked, so a key with credit on it is not charged | `ai/openrouter.py::free_models`, `config.py::_free_models` | `test_only_usable_free_models_are_listed_best_first`, `test_paid_models_can_never_be_configured` |
 | The model never runs commands: it returns one structured decision (JSON schema) naming a registered tool; args are re-validated, policy-checked and executed by the same executor as manual calls | `ai/models.py`, `orchestration/tasks.py` | `test_tasks.py` |
 | Untrusted text (window titles, tool results, history) is fenced, with `<`, `>`, `&` escaped so it cannot close the fence | `ai/prompts.py` | `test_window_title_cannot_close_the_fence`, `test_untrusted_screen_text_is_fenced_as_data` |
-| AI-only extra approval: every AI click (default `always`), Enter/Space, and `open_url` to hosts not on `JARVIS_AI_URL_ALLOWLIST`; decided from tool + args + origin, never from model-written text | `orchestration/tasks.py::_ai_extra_approval` | `test_tasks.py` |
+| AI-only extra approval: buttons with a risky name (send, delete, pay, allow, download… in many languages) or no name, clicks by position, Enter, Space, Delete, single typed characters, and `open_url` to hosts not on `JARVIS_AI_URL_ALLOWLIST`; decided from tool + args + the program's own names. The model's words can only add a question, never remove one | `orchestration/tasks.py::_ai_extra_approval` | `test_tasks.py` |
+| One OK per app or website: every other click and key needs it once per task. The app is its program file, a website is scheme + host + port as the browser itself reports it (not the address bar, not the page). It is looked up again right before each click and key, also inside one step. It ends with the task, when somebody takes control, on STOP, and when the phone that gave it is lost. Never offered for Windows settings and security, the Store, installers, terminals, File Explorer, the registry, JARVIS's own window and page (there the AI could answer its own questions), browser pages without a web address, or a program Windows does not identify: there JARVIS asks for each step | `security/scope.py`, `tasks.py`, `tools/registry.py::_check_input_target` | `test_scope.py`, `test_one_ok.py` |
 | Approvals bound to `step_hash` (task, step, tool, args), expire (120 s → reject), single use; card shows a server-made crop and the foreground window; thrown away if the task paused, control changed or the foreground window changed before execution | `orchestration/approvals.py`, `tasks.py` | `test_stale_approval_is_not_executed` |
 | Approval refused while a human holds control | `api/app.py` | `test_remote.py` / `test_tasks.py` |
 | Control lock: while a human has control, AI input/launch/URL tools fail `CONTROL_HELD_BY_HUMAN`; phone input without control fails `NOT_IN_CONTROL` | `orchestration/executor.py` | `test_tasks.py` |
@@ -63,15 +64,47 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | Transcription: audio MIME allowlist, 4 MB cap, rate limited; audio is not stored | `api/app.py` | `test_remote.py` |
 | Silence is not a command: the model must first say whether the recording holds speech; "no speech" always becomes empty text. A small fallback model can still get this wrong, and a transcript runs as a task with the same policy and approvals | `ai/models.py`, `ai/gemini.py` | `test_gemini.py` |
 | Instant commands (no AI) are ordinary tasks: same allowlist, policy, approvals and audit log, with the actor `instant` | `orchestration/instant.py`, `orchestration/tasks.py::_run_instant` | `test_languages.py` |
-| The water bar can stop JARVIS but never approve anything, because the AI can use the mouse. It is left out of screenshots and steps aside when JARVIS uses the mouse at that place | `island.py`, `island_window.py` | `test_island.py` (what it shows); the window by hand |
+| The water ball only opens the window and can never approve anything, because the AI can use the mouse. It is left out of screenshots and steps aside when JARVIS uses the mouse at that place | `island.py`, `island_window.py` | `test_island.py` (what it shows); the window by hand |
 | `open_url`: https only, hostname required, no userinfo, whitespace or control chars; app must be marked `accepts_url`; argv launch, no shell | `tools/schemas.py`, `security/apps.py` | `test_schemas_policy.py` |
 | Deep JSON nesting and unexpected errors return a typed error instead of crashing the socket | `api/app.py` | `test_remote.py` |
 | On-screen indicator: the agent console title shows when the AI is acting | `tasks.py`, adapters | fake adapter only |
 | JARVIS window: talks to the agent only via the loopback API with the per-start token; single instance; closing it shuts the agent down safely | `gui.py`, `controller.py`, `runtime.py` | `test_controller.py` (agent in a thread); window itself Windows only, manual |
 | Pairing QR / `jarvis://pair` link holds only the PC address and the one-time code (no secrets); the phone accepts only `https://*.ts.net` addresses from it and always asks for a tap to confirm | `controller.py::pairing_link`, mobile `pairLink.ts` | `test_pairing_link_round_trip`, `__tests__/pairLink.test.ts` |
-| Tailscale setup runs only fixed commands; a downloaded installer is run only if its Authenticode signature is valid and issued to Tailscale Inc.; Serve publishes to the tailnet only (never Funnel) | `connect.py` | parsing unit-tested; download/signature/UAC Windows only, manual |
 | Installer is per-user (no admin), autostart via the user's Run key, uninstall removes it | `packaging/windows/jarvis.iss` | built in CI; install not run |
 | Packaged agent runs at logon non-elevated (scheduled task, RunLevel Limited), never as a service or admin | `scripts/windows/install-startup.ps1` | Not run (Windows only) |
+
+## The connection between phone and PC
+
+Since 0.9.0 JARVIS brings its own connection. There is no VPN app, no account and no open port in the router.
+
+**How it works.** The PC makes a key pair once and keeps the private key in its data folder (`link.json`). The QR code holds the public key and a one-time pairing code. Phone and PC then speak the [Noise protocol](https://noiseprotocol.org/noise.html) (`Noise_NK_25519_ChaChaPoly_SHA256`, the family WireGuard and WhatsApp use): each connection has fresh keys, and only the PC with that key can answer. The one-time code, the device's own key and every picture, word and click travel inside.
+
+- On the same Wi-Fi, if the PC allows it, the app connects directly.
+- Otherwise both sides connect **out** to a relay, which passes the sealed messages on.
+
+| Who | Can | Cannot |
+|---|---|---|
+| The relay, or somebody who took it over | See the IP addresses, when a phone is connected and how much is sent; cut the connection | Read or change anything, pretend to be the PC or the phone, repeat an old message |
+| Somebody in the same Wi-Fi or on the way | The same | The same |
+| A stranger who finds the PC's room at the relay | Open a sealed connection that is refused without a paired device's key | See the screen, start anything, learn the PC's name |
+| Somebody who photographs the QR code | Pair a device within 2 minutes, **if they are first**. The PC then shows the new device, and your own scan fails | Use it later, or after it was used |
+
+**The browser version trusts the relay's owner more than the app does.** The page itself comes from the relay's address, like any website. Whoever controls that address could serve a changed page. The Android app contains its own code and has no such weakness. If this matters to you, use the app, or [run your own relay](../relay/README.md).
+
+| Control | Where | Test |
+|---|---|---|
+| The encryption follows the official test vector, on the PC and in the app | `link/noise.py`, `services/link/noise.ts` | `test_official_noise_vector`, `link.test.ts` |
+| A wrong key, a changed, cut or repeated message ends the connection | same | `test_wrong_key_changed_and_repeated_messages_are_refused` |
+| Encryption gives no rights: every request still needs a paired device's credential, which can be removed at any time | `link/channel.py`, `api/app.py` | `test_connecting_gives_no_rights`, `test_pair_then_control` |
+| Phones reach only the routes meant for them. Pairing codes, the device list and memories stay on the PC | `link/channel.py` | `test_only_the_phones_part_of_the_api` |
+| Limits on message size, waiting time and number of phones | `link/channel.py`, `link/relay.py`, `relay/src/index.ts` | `test_a_message_has_a_limit`, `test_relay_limits_phones` |
+| A room at the relay belongs to whoever knows the secret it is named after; nobody can take over the PC's place | `link/relay.py`, `relay/src/index.ts` | `test_relay_rooms` |
+| The app connects directly only to addresses of home networks | `services/link/target.ts` | `link.test.ts` |
+| The relay keeps no request logs and stores no messages | `relay/wrangler.jsonc` | by reading the code |
+
+**A removed device** can do nothing on the PC any more, but it still knows where the PC is and could occupy its connections, so that your phone does not get through. If that happens, close JARVIS, delete `link.json` in `%LOCALAPPDATA%\Jarvis` and start it again: the PC gets a new key and a new place at the relay, and you pair your own devices again.
+
+Open: the connection has had no outside review.
 
 ## Code review findings and status
 
@@ -93,7 +126,7 @@ Phases 2–5, from `docs/research/security-code-review-phases2-5.md` (no Critica
 
 | Finding | Status |
 |---|---|
-| H1 AI could click Send, press Space or open an exfiltration URL without approval | **Fixed**: click approval `always` by default, Space/Enter need approval, `open_url` needs approval unless host is allowlisted; decided by origin, not model text. |
+| H1 AI could click Send, press Space or open an exfiltration URL without approval | **Fixed** with a question before every click. Since 0.9 one OK covers the harmless clicks in one app or website for one task; risky names, unnamed buttons, clicks by position and Space/Enter still need approval each time, `open_url` needs approval unless host is allowlisted; decided by origin, not model text. |
 | H2 approved action could run stale after pause/takeover | **Fixed**: approval discarded if the task waited or the foreground window changed; approval refused while a human holds control. |
 | M1 prompt fence could be closed by a window title | **Fixed**: `<`, `>`, `&` escaped; history fenced too. |
 | M2 approval text written by the model | **Fixed**: cards show a server-made crop around the click and the foreground window. |
@@ -112,10 +145,11 @@ Phases 2–5, from `docs/research/security-code-review-phases2-5.md` (no Critica
 - **OpenRouter has not run with a real key yet.** Its public model list and its refusal of a wrong key were checked live; answers and voice only against a stand-in.
 - **An AI on this PC has not run with a real model yet**, only against a stand-in server.
 - **This version has not run on a real Android phone.** Check the AI keys and models with `jarvis-desktop check-ai`.
-- Every paired phone is fully trusted: it can approve steps, take control and clear an emergency stop. A stolen unlocked phone with Tailscale connected is a full remote control; revoke it with `jarvis-desktop devices revoke`.
+- Every paired phone is fully trusted: it can approve steps, take control and clear an emergency stop. A stolen unlocked phone is a full remote control; remove it in the JARVIS window or with `jarvis-desktop devices revoke`.
 - Prompt injection: a web page or document the AI is looking at can try to steer it. Mitigations are the fence, the approval gates and the allowlists; with `JARVIS_AI_CLICK_APPROVAL=risky` the click gate is weaker.
+- One OK per app trusts the names of buttons. A program or website that calls a button "Next" although it sends something is not noticed, and neither are a program's own keyboard shortcuts in longer typed text. On a website you do not trust, choose **Only this step**, or turn on **Ask before every click** in the JARVIS window.
 - Screenshots go to Google on every AI step (free tier data may be used to improve products). Do not run AI tasks with sensitive content on screen, or set `JARVIS_PLANNER_SEND_SCREENSHOT=false`.
-- The packaged `.exe` is unsigned.
+- The packaged `.exe` has no code-signing certificate. Releases since 0.9.0 come with checksums and GitHub's proof of origin (`gh attestation verify`).
 - The stop hotkey is not registered if another app already owns Ctrl+Alt+Shift+S (a warning is logged); stop then works via the phone, `jarvis-desktop stop` or Ctrl+C.
 - LocalAppData is a trusted root (per-user Chrome lives there) but is writable by the user, so a same-named exe placed under it would still match.
 - Closing the console window with X (instead of Ctrl+C) may skip cleanup; the token is rotated at next start anyway.
@@ -125,7 +159,7 @@ Phases 2–5, from `docs/research/security-code-review-phases2-5.md` (no Critica
 | Requirement | Status |
 |---|---|
 | One-time pairing, revocable hashed per-device credentials, Keystore on phone | Done |
-| Encrypted transport, never `0.0.0.0` | Done via Tailscale Serve HTTPS to loopback (unverified on a real tailnet) |
+| Encrypted transport, never `0.0.0.0` | Done: end-to-end encrypted by JARVIS itself (below). The API stays on loopback; only the encrypted listener for the home network, when switched on, uses `0.0.0.0` |
 | Approvals bound to an argument hash | Done |
 | Remote and local stop tested | Done (fake adapter) |
 | Prompt-injection tests | Done (fence and approval-gate tests) |

@@ -1238,3 +1238,32 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **App:** `expo-gl` on phones. In browsers all water is drawn in one hidden WebGL area and copied, because browsers allow only a few. `expo-sensors` (accelerometer, no permission) makes it lean and splash; in browsers dragging the window does. Reduced motion shows a still picture; without graphics support there is a plain one.
 - The owner's pictures and videos of water were only the model for the look. They carry watermarks of stock libraries, so nothing of them is in the repository.
 - **Not checked:** a real phone (the Android build with `expo-gl` and `expo-sensors`, speed, battery, the direction of the lean), Safari and Firefox.
+
+## 2026-12-25: a built-in connection instead of Tailscale (v0.9.0)
+
+- **Why:** the owner wants "just install, scan the QR code, control". Tailscale meant a second app and account on every device.
+- **How:** `link/` on the PC and `services/link/` in the app speak Noise NK over WebSockets, directly on the same Wi-Fi or through `relay/` (Cloudflare Worker with one Durable Object per PC; the same rules in Python for self-hosting and tests). The API did not change and stays on loopback; phones only pass an allowlist of its routes. Details: `docs/SECURITY.md`, `docs/API_PROTOCOL.md`.
+- **Setup:** one step on the PC, the QR code (AI is turned on later, see below). The phone's camera opens the browser version, so nothing has to be installed there.
+- **`DEFAULT_RELAY` in `config.py`** is the relay built into releases: a Cloudflare Worker named `jarvis-relay` in the owner's account. It also serves the browser version, so after a change of the phone page: `npm run build:web` in `apps/mobile`, then `npm run site` and `npx wrangler deploy` in `relay/`. Tests set `JARVIS_RELAY_URL=""` so that they never reach it. Changing the address later cuts off devices paired through the old one until they are paired again.
+- **Installing:** one-line install that checks a checksum, `SHA256SUMS.txt` and GitHub's proof of origin in each release, an own Android key when the secrets exist.
+- **Checked:** the same tests against the Python relay and Cloudflare's runtime on this PC; the browser version through it: pair, live screen, STOP, reconnect after the relay went away, removal on the PC.
+- **Not checked:** a real phone, a direct connection on real Wi-Fi with the Windows firewall question, and an outside security review.
+
+## The island and logo B (branch `claude/built-in-link`)
+
+- **Island** (`island.py` decides, `island_art.py` draws, `island_window.py` shows it): only a ball of water at the top centre, in every moment, because everything else is on the phone (owner's choice). No words, logo, border or button. It vibrates while the phone listens (`voice.state`), its water runs from right to left while JARVIS works, amber means a question, green done, red stopped. A click opens the window, where STOP is. The vibration is made up: the PC does not hear how loud the voice is. A version made of ASCII characters was tried and dropped.
+- **The water** (`assets/water.glsl`) is a real body: waves run round it in three dimensions and move its edge, thin water lets the background through, and the mouse makes rings and pulls it (`Stir` in `island.py`). The owner wants no glass effect: no mirror, lens or bright rim.
+- **From ball to window** (`door.py` decides the shape and draws it with `assets/door.glsl`, `water_door.py` shows it): a click lets the ball fall and stream out to all four sides, the water opens from the middle and only the border is left, which fades. Closing is the way back. The window opens directly without a graphics chip or with Windows animations off.
+- **One water for all:** `assets/water.glsl` also draws the talk button of the phone app, the browser version and the website (`Water.tsx`, `water/ball.ts`, `site/src/water.ts`). After a change run `python scripts/sync_water.py`, then `npm run site:water` in `relay/`; a test compares the copies. This replaces the sloshing water with drops of v0.8.0, and `expo-sensors` with it.
+- **Everything else is formal** (owner's choice): STOP is a solid red button, the other buttons are plain, and the logo is a flat white ring with two waves (`scripts/make_icon.py`).
+- **Website:** buttons lean towards the mouse on a PC, and a pill glides between the tabs and the examples (`site/main.js`). Neither runs with reduced motion; touch screens have no leaning.
+- Still to do: `docs/media/water-bar.gif`, `docs/media/demo.gif`, `site/demo.gif` and `site/og.png` show the old bar and logo.
+
+## 2026-12-25: easy setup and one OK per app
+
+- **Why:** JARVIS is for the owner and for anyone else, and family members needed help with the setup. Design: `docs/superpowers/specs/2026-12-25-anyone-can-set-up-jarvis-design.md`, steps in `docs/superpowers/plans/`.
+- **The window starts with the QR code.** Seeing and controlling the PC needs no AI. "Talking and AI" in the window turns it on; without it, the talk button on the phone offers the same and opens that page on the PC (`ai.setup`).
+- **One OK per app or website and task** (`security/scope.py`, `JARVIS_AI_CLICK_APPROVAL=app`, the new default). The rules and their limits are in `docs/SECURITY.md`. A phone with an older app only sends "approve", which stays one step.
+- **Checked:** app and website detection with real Edge, Chrome, Calculator and Settings on the owner's PC; the question and the risky step in a real browser with a pretend desktop.
+- **Not checked:** Firefox and other browsers (when the address cannot be read, JARVIS asks for each step), a real task with a real AI under the new rules, a real phone.
+- **Next:** signing in at OpenRouter instead of copying a key (to be tried first), the Microsoft Store.

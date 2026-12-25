@@ -1,17 +1,28 @@
 import { AgentClient, AgentRequestError, toWsUrl } from './agentClient';
-import { authHeader, clearCredential, loadCredential, type DeviceCredential } from './credentials';
+import {
+  authHeader,
+  clearCredential,
+  loadCredential,
+  saveCredential,
+  type DeviceCredential,
+} from './credentials';
 import { HttpError, httpStop, listRoutines, listTasks } from './http';
+import type { Route } from './link/dial';
+import { directAddresses } from './link/target';
+import { apiOf, socketOf } from './reach';
 import { fastestStop } from './stopRace';
 import { skewOffset } from '../protocol/envelope';
 import { setPairingNotice, setPairingStatus } from '../features/pairing/pairingState';
 import { store } from '../state/store';
 import { uuidv4 } from '../util/uuid';
 import type {
+  Decision,
   AgentEvent,
   CommandPayloads,
   CommandType,
   Language,
   ManualInputPayload,
+  VoiceState,
   TaskSource,
 } from '../protocol/types';
 
@@ -54,7 +65,7 @@ function probeCredential(): void {
   const now = Date.now();
   if (!c || now - lastAuthProbe < 30_000) return;
   lastAuthProbe = now;
-  listTasks({ baseUrl: c.baseUrl, authorization: authHeader(c) }, 1)
+  listTasks(apiOf(c), 1)
     .then((tasks) => store.dispatch({ kind: 'tasks_loaded', tasks }))
     .catch((e) => {
       if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
@@ -78,6 +89,7 @@ export function startSession(c: DeviceCredential): void {
     wsUrl: toWsUrl(c.baseUrl),
     authorization: authHeader(c),
     envelopeDeps: { uuid: uuidv4, now: serverNow },
+    ...socketOf(c, (r, about) => onConnected(c, r, about)),
   });
   lastAuthProbe = 0;
   unsubscribers = [
@@ -90,6 +102,24 @@ export function startSession(c: DeviceCredential): void {
   client = ac;
   ac.start();
   void refreshTasks();
+}
+
+let route: Route | null = null;
+
+/** The PC tells its address in the home network each time: it may have a new one. */
+function onConnected(c: DeviceCredential, r: Route, about: Record<string, unknown>): void {
+  route = r;
+  const direct = directAddresses(about.direct);
+  if (!c.link || credential !== c || direct.join() === c.link.direct.join()) return;
+  c.link.direct = direct;
+  void saveCredential(c);
+}
+
+/** Shown in the settings. */
+export function describeRoute(): string {
+  if (!credential?.link) return credential?.baseUrl ?? '—';
+  if (store.getState().connection !== 'online') return '—';
+  return route === 'direct' ? 'Directly over your Wi-Fi' : 'Through the relay, which cannot read it';
 }
 
 export function endSession(): void {
@@ -123,7 +153,7 @@ export async function refreshTasks(limit = 20): Promise<void> {
   const c = credential;
   if (!c) return;
   try {
-    const tasks = await listTasks({ baseUrl: c.baseUrl, authorization: authHeader(c) }, limit);
+    const tasks = await listTasks(apiOf(c), limit);
     store.dispatch({ kind: 'tasks_loaded', tasks });
   } catch (e) {
     // Offline: the History screen shows what we have.
@@ -135,7 +165,7 @@ async function refreshRoutines(): Promise<void> {
   const c = credential;
   if (!c) return;
   try {
-    const routines = await listRoutines({ baseUrl: c.baseUrl, authorization: authHeader(c) });
+    const routines = await listRoutines(apiOf(c));
     if (credential === c) store.dispatch({ kind: 'routines_loaded', routines });
   } catch {
     // Not worth an error: they load again with the next connection.
@@ -175,7 +205,7 @@ export async function emergencyStop(): Promise<'ws' | 'http'> {
     },
   );
   return fastestStop(viaSocket, async () => {
-    await httpStop({ baseUrl: c.baseUrl, authorization: authHeader(c) });
+    await httpStop(apiOf(c));
     return 'http' as const;
   });
 }
@@ -197,9 +227,17 @@ export const answerTask = (taskId: string, answer: string) =>
 export const respondApproval = (
   approvalId: string,
   taskId: string,
-  decision: 'approve' | 'reject',
+  decision: Decision,
   stepHash: string,
 ) => send('approval.respond', { approval_id: approvalId, decision, step_hash: stepHash }, taskId);
+
+/** Only for show on the PC: older versions do not know it, and no answer is needed. */
+export function showVoice(state: VoiceState): void {
+  if (client) void client.request('voice.state', { state }).catch(() => undefined);
+}
+
+/** The PC opens the page where AI is turned on. */
+export const openAiSetup = () => send('ai.setup', {});
 
 export const takeControl = () => send('control.take', {});
 export const releaseControl = () => send('control.release', {});

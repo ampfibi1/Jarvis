@@ -1,0 +1,19 @@
+{
+  "name": "jarvis-relay",
+  "version": "0.9.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "site": "node site.mjs",
+    "dev": "wrangler dev --ip 127.0.0.1 --port 8790",
+    "typecheck": "tsc --noEmit",
+    "deploy": "npm run site && wrangler deploy",
+    "site:water": "esbuild ../site/src/water.ts --bundle --format=esm --minify --target=es2020 --resolve-extensions=.web.ts,.ts --outfile=../site/water.js --banner:js=\"/* Built from src/water.ts; do not edit. MIT licence. */\""
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261223.1",
+    "typescript": "6.0.3",
+    "wrangler": "4.177.0"
+  }
+}

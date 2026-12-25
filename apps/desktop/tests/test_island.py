@@ -1,24 +1,29 @@
-"""The water bar: what it shows, how it moves and that it can be drawn."""
+"""The island: what it shows, how it moves and that it can be drawn."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from jarvis_desktop.config import ConfigError, Settings
+from jarvis_desktop.config import Settings, read_settings_file
 from jarvis_desktop.island import (
+    LARGE,
     LOOKS,
-    MAX_OPEN,
-    MIN_OPEN,
     RESULT_SECONDS,
+    SIDE,
+    SMALL,
+    TOP,
     Island,
-    Look,
+    Mode,
     Spring,
-    open_width,
+    Stir,
+    murmur,
 )
-from jarvis_desktop.water import DROPS, Scene, Water, draw, lettering, shape_values, stop_drop
+from jarvis_desktop.island_art import Scene, draw
 from jarvis_desktop.water_gl import SHADER, Painter
 
 
@@ -30,58 +35,41 @@ def status(state: str | None = None, **over: Any) -> dict[str, Any]:
     return {"state": "ready", "active_task": task, "pending_approvals": [], **over}
 
 
-def test_rests_without_words_until_the_mouse_is_there() -> None:
-    bar = Island()
-    assert bar.view(status(), 0).mode == "idle"
-    assert bar.view(status(), 0).text == ""
-    assert "ready" in bar.view(status(), 0, hover=True).text
-
-
-def test_says_hello_once() -> None:
-    bar = Island("JARVIS is ready")
-    assert bar.view(status(), 100).text == "JARVIS is ready"
-    assert bar.view(status(), 120).text == ""
-
-
-def test_shows_the_step_and_then_the_result() -> None:
-    bar = Island()
-    assert bar.view(status("planning"), 0).text == "open notes"
-    steps = [{"state": "succeeded", "description": "a"}, {"state": "running", "description": "b"}]
-    view = bar.view(status("executing", task={"steps": steps}), 1)
-    assert (view.mode, view.text, view.stop) == ("working", "b", True)
-    ended = status("completed", task={"message": "Listo."})
-    assert bar.view(ended, 2).text == "Listo."
-    assert bar.view(ended, 2 + RESULT_SECONDS + 0.1).mode == "idle"
+def test_rests_listens_works_and_shows_how_it_went() -> None:
+    ball = Island()
+    assert ball.mode(status(), 0) == "idle"
+    assert ball.mode(status(voice="listening"), 1) == "listening"
+    assert ball.mode(status(voice="thinking"), 2) == "thinking"
+    assert ball.mode(status("executing"), 3) == "working"
+    ended = status("completed")
+    assert ball.mode(ended, 4) == "done"
+    assert ball.mode(ended, 4 + RESULT_SECONDS + 0.1) == "idle"
 
 
 def test_an_old_result_is_not_shown_at_start() -> None:
-    assert Island().view(status("completed", task={"message": "old"}), 0).text == ""
+    assert Island().mode(status("completed"), 0) == "idle"
 
 
 @pytest.mark.parametrize(
-    ("given", "mode", "stop"),
+    ("given", "mode"),
     [
-        (status("awaiting_approval", pending_approvals=[{}]), "waiting", True),
-        (status("needs_user_input", task={"question": "Which one?"}), "waiting", True),
-        (status("paused"), "waiting", True),
-        (status(control_owner="human"), "control", True),
-        (status(state=None) | {"state": "stopped"}, "stopped", False),
-        (None, "stopped", False),
+        (status("awaiting_approval", pending_approvals=[{}]), "waiting"),
+        (status("needs_user_input", task={"question": "Which one?"}), "waiting"),
+        (status("paused"), "waiting"),
+        (status(control_owner="human"), "control"),
+        (status(state=None) | {"state": "stopped"}, "stopped"),
+        (None, "stopped"),
     ],
 )
-def test_other_moments(given: dict[str, Any] | None, mode: str, stop: bool) -> None:
-    view = Island().view(given, 0)
-    assert (view.mode, view.stop) == (mode, stop)
-    assert view.text
+def test_other_moments(given: dict[str, Any] | None, mode: str) -> None:
+    assert Island().mode(given, 0) == mode
 
 
 def test_failed_task_and_cancelled_task() -> None:
-    bar = Island()
-    bar.view(status("planning"), 0)
-    assert bar.view(status("failed"), 1).mode == "failed"
-    bar = Island()
-    bar.view(status("planning"), 0)
-    assert bar.view(status("cancelled"), 1).mode == "idle"
+    for state, mode in (("failed", "failed"), ("cancelled", "idle")):
+        ball = Island()
+        ball.mode(status("planning"), 0)
+        assert ball.mode(status(state), 1) == mode
 
 
 def test_spring_arrives_and_stays_calm_after_a_late_frame() -> None:
@@ -95,59 +83,112 @@ def test_spring_arrives_and_stays_calm_after_a_late_frame() -> None:
     assert -20 < s.value < 100
 
 
-def test_sizes_stay_in_bounds() -> None:
-    assert open_width(10, False) == MIN_OPEN
-    assert open_width(5000, True) == MAX_OPEN
-
-
-BODY = (100.0, 40.0, 80.0, 20.0)
-
-
-def scene(look: Look, scale: float, words: Any = None) -> Scene:
-    size = (200, 90)
-    water = Water()
-    water.splash(BODY, 0.5, 1.0)
-    water.step(0.05, BODY)
-    values = {**shape_values(size, BODY, look, 0.3, 1.0), **water.values()}
-    return Scene(size, scale, values, words=words, words_at=(60, 40), stop_at=(150, 40))
+def scene(
+    mode: Mode, scale: float = 1.0, across: float = LARGE, flow: float = 3.0, lively: float = 0.0
+) -> Scene:
+    r = across / 2
+    return Scene(scale, (SIDE / 2, TOP + r), r, LOOKS[mode], flow, 5.0, lively, lively)
 
 
 def check_picture(painter: Painter | None) -> None:
     """The same promises with and without the graphics chip."""
-    image = pytest.importorskip("PIL.Image")
-    for scale in (1.0, 2.0):
-        words = lettering(image.new("L", (round(30 * scale), round(12 * scale)), 255), scale)
-        for look in LOOKS.values():
-            picture = draw(painter, scene(look, scale, words))
-            assert picture.mode == "RGBa"
-            assert picture.size == (200 * scale, 90 * scale)
-
-            def at(
-                x: float, y: float, picture: Any = picture, scale: float = scale
-            ) -> tuple[int, ...]:
-                return tuple(picture.getpixel((round(x * scale), round(y * scale))))
-
-            # No box around it: clear in the corners, beside the ends, and far above and below.
-            for x, y in ((0, 0), (199, 0), (0, 89), (199, 89), (8, 40), (192, 40), (60, 85)):
-                assert at(x, y)[3] == 0
-            assert at(110, 46)[3] > 180  # dense where words are
-            assert min(at(75, 40)) > 240  # the words themselves
-            assert at(150, 40) == (255, 255, 255, 255)  # the sign on the STOP drop
-
-
-def test_draws_water_without_a_graphics_chip() -> None:
-    check_picture(None)
+    pytest.importorskip("PIL.Image")
+    for scale in (1.0, 1.25, 2.0):
+        for mode in LOOKS:
+            for across in (SMALL, LARGE):
+                one = scene(mode, scale, across, lively=1.0)
+                picture = draw(painter, one)
+                side = round(SIDE * scale)
+                assert picture.mode == "RGBa"
+                assert picture.size == (side, side)
+                # Nothing around the ball: it never touches the edge of its window.
+                edge = [(i, k) for i in range(side) for k in (0, side - 1)]
+                edge += [(k, i) for i, k in edge]
+                assert all(picture.getpixel(at)[3] == 0 for at in edge)
+                # Water everywhere in it, and at least as wide as promised.
+                x, y = (round(c * scale) for c in one.middle)
+                near = round(across * 0.44 * scale)
+                row = [picture.getpixel((x + d, y + k)) for d in range(-near, near) for k in (0, 5)]
+                assert min(pixel[3] for pixel in row) > 100
 
 
-def test_draws_water_with_the_graphics_chip() -> None:
+def test_a_question_lights_the_edge() -> None:
+    pytest.importorskip("PIL.Image")
+
+    def check(painter: Painter | None) -> None:
+        def edge(mode: Mode) -> tuple[int, ...]:
+            one = scene(mode)
+            x, y = one.middle
+            pixel: tuple[int, ...] = draw(painter, one).getpixel(
+                (round(x - 0.89 * one.radius), round(y))
+            )
+            return pixel
+
+        assert edge("waiting")[0] > edge("working")[0] + 40
+        assert edge("waiting")[0] > edge("waiting")[2]
+
+    check(None)
+    with_graphics(check)
+
+
+def test_the_background_shows_through_and_the_edge_is_never_still() -> None:
+    pytest.importorskip("PIL.Image")
+
+    def check(painter: Painter) -> None:
+        def shape(clock: float) -> tuple[list[int], float]:
+            one = replace(scene("idle"), clock=clock)
+            alpha = draw(painter, one).convert("RGBA").getchannel("A")
+            x, y = (round(c) for c in one.middle)
+            mean = sum(alpha.getpixel((x + d, y)) for d in range(-40, 40)) / 80
+            rows = [
+                sum(v > 60 for v in alpha.crop((0, k, SIDE, k + 1)).tobytes())
+                for k in (20, 40, 100)
+            ]
+            return rows, mean
+
+        now, later = shape(5.0), shape(6.5)
+        assert now[0] != later[0]
+        assert 120 < now[1] < 240
+
+    with_graphics(check)
+
+
+def test_the_mouse_pulls_water_out_and_it_swings_back() -> None:
+    stir = Stir()
+    assert stir.calm
+    stir.move(-0.5, 0)
+    assert stir.pull == (0, 0)  # it has only just come
+    for i in range(6):
+        stir.move(-0.5 + i * 0.2, 0)
+        stir.step(0.016)
+    assert not stir.calm
+    assert stir.pull[0] < -0.1  # the water sticks out to the right
+    seen = []
+    for _ in range(200):
+        stir.step(0.033)
+        seen.append(stir.pull[0])
+    assert max(seen) > 0.01  # swings to the other side
+    assert stir.calm
+    assert abs(seen[-1]) < 0.001
+
+
+def with_graphics(check: Callable[[Painter], None]) -> None:
     try:
         painter = Painter()
     except OSError as e:
         pytest.skip(str(e))
     try:
-        check_picture(painter)
+        check(painter)
     finally:
         painter.close()
+
+
+def test_draws_the_ball_without_a_graphics_chip() -> None:
+    check_picture(None)
+
+
+def test_draws_the_ball_with_the_graphics_chip() -> None:
+    with_graphics(check_picture)
 
 
 def test_the_app_draws_the_same_water() -> None:
@@ -156,68 +197,19 @@ def test_the_app_draws_the_same_water() -> None:
     assert SHADER.read_text(encoding="utf-8") in copy.read_text(encoding="utf-8")
 
 
-def test_stop_drop_is_red() -> None:
-    pytest.importorskip("PIL.Image")
-    for flow in (0.0, 0.4, 3.3):
-        drop = stop_drop(None, 2.0, flow)
-        assert drop.getpixel((0, 0))[3] == 0
-        red, green, blue, alpha = drop.getpixel((20, 40))
-        assert alpha > 180
-        assert red > 1.5 * max(green, blue)
-
-
-def test_water_sloshes_and_comes_to_rest() -> None:
-    water = Water()
-    water.splash(BODY, 0.3, 0.9)
-    assert water.drops
-    peak = 0.0
-    for _ in range(12):
-        water.step(0.036, BODY)
-        peak = max(peak, max(map(abs, water.heights)))
-        assert abs(sum(water.heights)) < 0.6  # none is lost or added
-    assert 0.02 < peak <= 0.5
-    for _ in range(300):
-        water.step(0.036, BODY)
-    assert water.calm
-    assert not water.drops
-
-
-def test_water_leans_when_the_bar_is_pushed_and_leaves_drops_behind() -> None:
-    water = Water()
-    for _ in range(4):
-        water.step(0.036, BODY, push=6)  # speeding up to the right: it piles up on the left
-    assert water.heights[0] > 0 > water.heights[-1]
-    for _ in range(20):
-        water.step(0.036, BODY, push=35)
-    assert water.drops
-
-
-def test_news_falls_in_and_splashes() -> None:
-    water = Water()
-    water.pour(BODY)
-    assert len(water.drops) == 1
-    seen = 0
-    for _ in range(20):
-        water.step(0.036, BODY)
-        seen = max(seen, len(water.drops))
-    assert seen > 1
-
-
-def test_busy_water_never_has_more_drops_than_the_shader_takes() -> None:
-    water = Water()
-    for i in range(400):
-        water.splash(BODY, i % 10 / 10, 1.2)
-        water.step(0.036, BODY, wild=1.0)
-        assert len(water.drops) <= DROPS
-        assert all(-0.5 <= h <= 0.5 for h in water.heights)
-
-
 def test_settings() -> None:
     assert Settings.from_env({}, settings_file=False).island is True
-    s = Settings.from_env(
-        {"JARVIS_ISLAND": "false", "JARVIS_ISLAND_PLACE": "0.2"}, settings_file=False
-    )
-    assert (s.island, s.island_place) == (False, 0.2)
-    for bad in ("2", "left", "nan"):
-        with pytest.raises(ConfigError):
-            Settings.from_env({"JARVIS_ISLAND_PLACE": bad}, settings_file=False)
+    assert Settings.from_env({"JARVIS_ISLAND": "false"}, settings_file=False).island is False
+
+
+def test_a_place_saved_by_an_older_version_does_no_harm(tmp_path: Path) -> None:
+    file = tmp_path / "settings.env"
+    file.write_text("JARVIS_ISLAND=true\nJARVIS_ISLAND_PLACE=0.200\n", encoding="utf-8")
+    assert read_settings_file(file)["JARVIS_ISLAND"] == "true"
+
+
+def test_a_stop_a_question_or_a_running_step_matters_more_than_a_voice() -> None:
+    assert Island().mode(status(voice="listening") | {"state": "stopped"}, 0) == "stopped"
+    assert Island().mode(status("needs_user_input", voice="listening"), 0) == "waiting"
+    assert Island().mode(status("executing", voice="listening"), 0) == "working"
+    assert all(0 < murmur(t / 7) < 1.1 for t in range(500))

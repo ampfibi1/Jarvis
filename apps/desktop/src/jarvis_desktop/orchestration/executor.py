@@ -17,6 +17,7 @@ from jarvis_desktop.orchestration.killswitch import KillSwitch
 from jarvis_desktop.protocol.envelopes import ErrorCode
 from jarvis_desktop.security.policy import Verdict, decide
 from jarvis_desktop.security.ratelimit import TokenBucket
+from jarvis_desktop.security.scope import Scope
 from jarvis_desktop.storage.audit import AuditLog, redact_args, truncate_title
 from jarvis_desktop.tools.desktop import ActionAbortedError, DesktopError
 from jarvis_desktop.tools.registry import TOOLS, ToolContext, ToolError
@@ -107,9 +108,13 @@ class Executor:
         approved_by: str | None = None,
         actor: str | None = None,
         task_id: str | None = None,
+        within: Scope | None = None,
     ) -> dict[str, Any]:
         """Run one tool call. ``approved_by`` is set only by the approval manager
-        after a user approved this exact call; it never bypasses a DENY."""
+        after a user approved this exact call; it never bypasses a DENY.
+
+        ``within``: the app or website this call is meant for. It is looked up again
+        right before every click and key, so an OK never acts somewhere else."""
         started = time.monotonic()
         audit_fields: dict[str, Any] = {
             "request_id": request_id,
@@ -118,8 +123,10 @@ class Executor:
             "actor": actor,
             "task_id": task_id,
         }
+        if within is not None and approved_by is None:
+            audit_fields["allowed"] = f"{within.name} for this task"
         try:
-            result = await self._invoke(tool, raw_args, audit_fields, origin, approved_by)
+            result = await self._invoke(tool, raw_args, audit_fields, origin, approved_by, within)
         except ToolError as e:
             self.audit.write(
                 "tool_call",
@@ -144,6 +151,7 @@ class Executor:
         audit_fields: dict[str, Any],
         origin: Origin,
         approved_by: str | None,
+        within: Scope | None,
     ) -> dict[str, Any]:
         spec = TOOLS.get(tool)
         if spec is None:
@@ -204,6 +212,7 @@ class Executor:
             fg = self.ctx.adapter.active_window()
             audit_fields["fg_process"] = fg.process_name if fg else None
             audit_fields["fg_title"] = truncate_title(fg.title) if fg else None
+            self.ctx.within = within
             try:
                 return await asyncio.wait_for(
                     asyncio.to_thread(self._run_worker, spec.handler, args), timeout=self.timeout_s

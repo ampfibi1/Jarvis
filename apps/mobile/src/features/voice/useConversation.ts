@@ -8,17 +8,18 @@ import * as Speech from 'expo-speech';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Animated, Platform } from 'react-native';
 
-import { TERMINAL_TASK_STATES, type Language } from '../../protocol/types';
-import { authHeader } from '../../services/credentials';
+import { TERMINAL_TASK_STATES, type Language, type VoiceState } from '../../protocol/types';
 import { transcribe } from '../../services/http';
 import {
   answerTask,
   currentCredential,
   describeError,
   emergencyStop,
+  showVoice,
   submitTask,
 } from '../../services/session';
-import { deleteFile, fileSize, nativeUploader } from '../../services/upload';
+import { apiOf, uploaderOf } from '../../services/reach';
+import { deleteFile, fileSize } from '../../services/upload';
 import { store, useAppState } from '../../state/store';
 import { NATIVE } from '../../ui/Water';
 import { loudness } from '../../ui/wave';
@@ -166,10 +167,10 @@ export function useConversation() {
       if (!cred) throw new Error('Not paired with a PC.');
       const size = await fileSize(uri);
       const r = await transcribe(
-        { baseUrl: cred.baseUrl, authorization: authHeader(cred) },
+        apiOf(cred),
         uri,
         size,
-        nativeUploader,
+        uploaderOf(cred),
       );
       const text = r.text.trim();
       if (!live()) return;
@@ -311,6 +312,26 @@ export function useConversation() {
       genRef.current += 1;
       clearPoll();
       void Speech.stop();
+    },
+    [],
+  );
+
+  // The bar on the PC listens along.
+  const voice =
+    phase === 'listening' || phase === 'hearing'
+      ? 'listening'
+      : phase === 'thinking'
+        ? 'thinking'
+        : 'off';
+  const shown = useRef<VoiceState>('off');
+  useEffect(() => {
+    if (shown.current === voice) return;
+    shown.current = voice;
+    showVoice(voice);
+  }, [voice]);
+  useEffect(
+    () => () => {
+      if (shown.current !== 'off') showVoice('off');
     },
     [],
   );

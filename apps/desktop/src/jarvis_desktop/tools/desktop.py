@@ -53,6 +53,15 @@ class WindowInfo:
 
 
 @dataclass(frozen=True)
+class Program:
+    """The program that a window really belongs to."""
+
+    process: str  # lower-case, like WindowInfo.process_name
+    image_path: str | None
+    name: str  # what the program calls itself; may be empty
+
+
+@dataclass(frozen=True)
 class UiElement:
     """One control of a window, as the program itself describes it."""
 
@@ -114,6 +123,14 @@ class DesktopAdapter(Protocol):
     ) -> Screenshot: ...
     def active_window(self) -> WindowInfo | None: ...
     def list_windows(self) -> list[WindowInfo]: ...
+    def program(self, win: WindowInfo) -> Program | None:
+        """The program behind a window, also when Windows draws the window for it."""
+        ...
+
+    def page_addresses(self, hwnd: int) -> list[str]:
+        """Addresses of the web pages a browser window shows, from the browser itself."""
+        ...
+
     def focus_window(self, hwnd: int, timeout_s: float = 2.0) -> bool: ...
     def launch(self, exe: Path, url: str | None = None) -> int: ...
     def launch_app(self, launch_id: str) -> None: ...

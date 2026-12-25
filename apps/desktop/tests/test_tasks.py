@@ -91,6 +91,21 @@ def task_state(state: str) -> Callable[[dict[str, Any]], bool]:
     return lambda s: (s["active_task"] or {}).get("state") == state
 
 
+def allow(c: TestClient) -> None:
+    """Say OK to the app in front for the whole task."""
+    a = wait_until(c, lambda s: bool(s["pending_approvals"]))["pending_approvals"][0]
+    r = cmd(
+        c,
+        "approval.respond",
+        {
+            "approval_id": a["approval_id"],
+            "decision": "approve_task",
+            "step_hash": a["step_hash"],
+        },
+    )
+    assert r.status_code == 200, r.json()
+
+
 def test_multi_step_task_completes(ai, provider, adapter) -> None:
     provider.decisions = [
         act("open_application", '{"app": "notepad"}', "Open Notepad"),
@@ -102,6 +117,7 @@ def test_multi_step_task_completes(ai, provider, adapter) -> None:
         done("Notepad shows the text."),
     ]
     submit(ai)
+    allow(ai)
     s = wait_until(ai, task_state("completed"))
     task = s["active_task"]
     assert [st["state"] for st in task["steps"]] == ["succeeded", "succeeded"]
@@ -374,6 +390,7 @@ def test_manual_takeover_pauses_ai_then_resume(ai, provider, adapter) -> None:
     )
     cmd(ai, "control.release")
     cmd(ai, "task.resume", {"task_id": tid})
+    allow(ai)
     wait_until(ai, task_state("completed"))
     typed = [c[1] for c in adapter.calls if c[0] == "type_text"]
     assert typed == ["human text", "ai text"]
@@ -400,7 +417,7 @@ def test_pause_and_resume(ai, provider, adapter) -> None:
     adapter.foreground = adapter.add_window("notepad.exe").hwnd
     provider.decisions = [
         AgentDecision(status="need_user_input", summary="?", question="ok?"),
-        act("keyboard_type", '{"text": "x"}', "Type"),
+        act("keyboard_type", '{"text": "some text"}', "Type"),
         done(),
     ]
     tid = submit(ai)
@@ -410,6 +427,7 @@ def test_pause_and_resume(ai, provider, adapter) -> None:
     wait_until(ai, task_state("paused"))
     assert not [c for c in adapter.calls if c[0] == "type_text"]
     cmd(ai, "task.resume", {"task_id": tid})
+    allow(ai)
     wait_until(ai, task_state("completed"))
 
 
@@ -417,7 +435,7 @@ def test_connection_lost_pauses_task(ai_state, ai, provider, adapter) -> None:
     adapter.foreground = adapter.add_window("notepad.exe").hwnd
     provider.decisions = [
         AgentDecision(status="need_user_input", summary="?", question="q"),
-        act("keyboard_type", '{"text": "x"}', "Type"),
+        act("keyboard_type", '{"text": "some text"}', "Type"),
         done(),
     ]
     tid = submit(ai)
@@ -429,6 +447,7 @@ def test_connection_lost_pauses_task(ai_state, ai, provider, adapter) -> None:
     wait_until(ai, task_state("connection_lost"))
     assert not [c for c in adapter.calls if c[0] == "type_text"]
     cmd(ai, "task.resume", {"task_id": tid})
+    allow(ai)
     wait_until(ai, task_state("completed"))
 
 

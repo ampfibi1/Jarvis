@@ -17,7 +17,8 @@ Checked on 2026-12-14 before any change:
 
 ```
 phone app (apps/mobile)                 CLI on the PC
-   |  wss:// via Tailscale Serve           |  http://127.0.0.1, per-start token
+   |  link/: end-to-end encrypted, over    |  http://127.0.0.1, per-start token
+   |  the home network or relay/           |
    |  device credential                    |
    +--------------- 127.0.0.1:8765 --------+   JSON envelopes (packages/protocol)
    v
@@ -77,7 +78,7 @@ In backend terms: `api/app.py` is the controller, `Executor` is the service, `po
 | `keyboard_hotkey` | `keys` (mods + 1 key) | allowlisted combos only; Alt+F4, Ctrl+W, Ctrl+Shift+W, Ctrl+S, Ctrl+Enter need approval; Win key never |
 | `open_url` | `app` (browser with `accepts_url`), `url` (https only) | allow for manual use |
 
-When the **AI** proposes a step, extra rules apply on top of this table: every click needs approval (default), Space needs approval, and `open_url` needs approval unless the host is on `JARVIS_AI_URL_ALLOWLIST`. Approval comes from the phone or the CLI and is bound to a hash of the exact step. There are no shell, file, drag or close-window tools.
+When the **AI** proposes a step, extra rules apply on top of this table: working in an app or on a website needs one OK per task (`security/scope.py`); risky or unnamed buttons, clicks by position, Space, Delete and single characters need approval each time; and `open_url` needs approval unless the host is on `JARVIS_AI_URL_ALLOWLIST`. Approval comes from the phone or the CLI and is bound to a hash of the exact step. There are no shell, file, drag or close-window tools.
 
 ### Task loop (Phase 2)
 
@@ -102,13 +103,13 @@ The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an inst
 | UI Automation library | pywinauto vs comtypes | **Neither in Phase 1.** Raw ctypes Win32. pywinauto's Python 3.13 support is unverified; decide in Phase 2 with a spike. |
 | Input library | pyautogui / pynput / SendInput | **ctypes SendInput** (Unicode typing for Bangla; pyautogui is stale and VK-based). |
 | Mobile voice path | On-device bn-BD STT vs record on phone → PC → Gemini | **Phone records, PC transcribes via Gemini** (Phase 4). Keeps the API key off the phone. |
-| Remote transport | WSS via Tailscale Serve vs binding the Tailscale IP | **Tailscale Serve** (HTTPS terminated by Tailscale, proxied to 127.0.0.1). The agent never binds anything but loopback; remote Host names must be listed in `JARVIS_PUBLIC_HOSTNAMES`. |
+| Remote transport | Tailscale (until 0.8), WebRTC, public tunnels, an own channel | **An own channel over WebSockets** (`link/`), because a second app and account were the hardest part of setup. Noise NK with established libraries (`cryptography`, `@noble`), a relay that cannot read anything. The API itself never binds anything but loopback. |
 | Computer Use | Use Gemini Computer Use for desktop vs semantic tools | **Not in Phase 2.** Desktop-environment support on Windows is unverified; semantic tools first. See docs/GEMINI_INTEGRATION.md. |
 | Gemini API surface | Interactions API (SDK's recommendation) vs `generate_content` | **`generate_content` with `response_json_schema`.** Still fully supported, simpler to stub in tests, and stateless (nothing kept server-side). Revisit if it is deprecated. |
 | Plan up front vs step by step | Full `TaskPlan` vs one action per call | **One action per call.** The screen changes after each action; a fixed plan goes stale and is harder to approve safely. Costs more requests on the free tier. |
 | OpenCode free models | Support them like OpenRouter vs leave out | **Left out.** Its docs say free chat models require OpenCode itself (checked 2026-12-24). |
 | Live API voice | Gemini Live streaming vs record-then-transcribe | **Record then transcribe.** Fits free-tier limits, keeps the key on the PC, and lets the user correct the transcript before anything runs. |
-| Click approval | Only "risky" clicks (by model description) vs all clicks | **All AI clicks by default** (security review H1: the description is model-written). `JARVIS_AI_CLICK_APPROVAL=risky` is an opt-in. |
+| Click approval | Only "risky" clicks (by model description) vs all clicks | **Once per app or website and task, plus every risky step** (`app`, since 0.9). Asking before every click (`always`, the default until 0.8) meant one question per click, too many for a longer task. It stays as a switch in the PC window. `risky` is an opt-in in the settings file. |
 | Screen view | Video stream vs on-demand JPEG | **On-demand JPEG every 2 s** while the screen view is open. No extra transport, works over the same socket, cheap. |
 
 ## 5. Deliberately deferred

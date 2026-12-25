@@ -1,4 +1,4 @@
-import { friendlyPairError } from '../src/features/pairing/PairForm';
+import { explain } from '../src/features/pairing/usePair';
 import { checkReachable, HttpError } from '../src/services/http';
 
 const ok = (status = 200) =>
@@ -19,15 +19,12 @@ describe('checkReachable', () => {
   });
 });
 
-describe('friendlyPairError', () => {
-  it('points to Tailscale when the PC cannot be reached', () => {
-    const r = friendlyPairError(new HttpError(0, 'NETWORK', 'x'));
-    expect(r.tailscaleHint).toBe(true);
-    expect(r.text).toMatch(/Tailscale/);
+describe('what to do when pairing fails', () => {
+  it('says what to check when the PC cannot be reached', () => {
+    expect(explain(new HttpError(0, 'NETWORK', 'x'))).toMatch(/same Wi-Fi/);
+    expect(explain(new HttpError(0, 'NETWORK', 'x'))).not.toMatch(/Tailscale/);
   });
-  it('explains wrong or expired codes without the Tailscale hint', () => {
-    const r = friendlyPairError(new HttpError(401, 'PAIRING_FAILED', 'x'));
-    expect(r.tailscaleHint).toBe(false);
-    expect(r.text).toMatch(/expired/);
+  it('explains wrong or expired codes', () => {
+    expect(explain(new HttpError(401, 'PAIRING_FAILED', 'x'))).toMatch(/New code/);
   });
 });

@@ -63,6 +63,29 @@ BLOCKED_EXECUTABLES = frozenset(
         "runas.exe",
     }
 )
+# Programs that show websites: what is in front is the website, not the program.
+BROWSER_PROCESSES = frozenset(
+    {
+        "chrome.exe",
+        "msedge.exe",
+        "firefox.exe",
+        "brave.exe",
+        "opera.exe",
+        "vivaldi.exe",
+        "chromium.exe",
+        "zen.exe",
+        "arc.exe",
+        "librewolf.exe",
+        "waterfox.exe",
+        "floorp.exe",
+        "thorium.exe",
+        "comet.exe",
+        "dia.exe",
+        "helium.exe",
+        "duckduckgo.exe",
+        "iexplore.exe",
+    }
+)
 # Sub-folders of the allowed roots that may never hold an allowlisted app.
 _BLOCKED_SUBDIRS = ("Temp", "Microsoft\\WindowsApps")
 _VAR_RE = re.compile(r"%([^%]+)%")

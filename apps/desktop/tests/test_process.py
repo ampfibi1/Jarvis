@@ -36,7 +36,14 @@ def _non_loopback_ip() -> str | None:
 
 def _env(tmp_path: Path, port: int, **extra: str) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items() if not k.startswith("JARVIS_")}
-    env.update({"JARVIS_DATA_DIR": str(tmp_path), "JARVIS_PORT": str(port), **extra})
+    env.update(
+        {
+            "JARVIS_DATA_DIR": str(tmp_path),
+            "JARVIS_PORT": str(port),
+            "JARVIS_DIRECT": "false",
+            **extra,
+        }
+    )
     return env
 
 

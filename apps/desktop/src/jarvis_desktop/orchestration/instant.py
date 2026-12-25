@@ -24,22 +24,6 @@ from typing import Any
 SCROLL_NOTCHES = 5
 MAX_NOTCHES = 20
 
-BROWSER_PROCESSES = frozenset(
-    {
-        "chrome.exe",
-        "msedge.exe",
-        "firefox.exe",
-        "brave.exe",
-        "opera.exe",
-        "vivaldi.exe",
-        "chromium.exe",
-        "zen.exe",
-        "arc.exe",
-        "librewolf.exe",
-        "waterfox.exe",
-    }
-)
-
 
 @dataclass(frozen=True)
 class Instant:

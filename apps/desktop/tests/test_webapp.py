@@ -20,7 +20,6 @@ from test_remote import (  # noqa: F401  (fixtures)
 
 from jarvis_desktop.api.app import AgentState, create_app, ws_credential
 from jarvis_desktop.api.webapp import WebApp
-from jarvis_desktop.controller import browser_link
 
 
 @pytest.fixture
@@ -165,9 +164,3 @@ def test_ws_credential_prefers_the_header_for_apps() -> None:
         "Bearer a.b",
         "jarvis.v1",
     )
-
-
-def test_browser_link_keeps_the_code_out_of_requests() -> None:
-    link = browser_link(f"https://{PUBLIC}", "ABCD2345")
-    assert link == f"https://{PUBLIC}/pair#c=ABCD2345"
-    assert "ABCD2345" not in link.split("#")[0]

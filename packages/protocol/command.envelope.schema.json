@@ -42,7 +42,9 @@
         "screen.capture",
         "routine.save",
         "routine.run",
-        "routine.delete"
+        "routine.delete",
+        "voice.state",
+        "ai.setup"
       ],
       "title": "Type",
       "type": "string"

@@ -1,8 +1,8 @@
 """Draws the water with the graphics chip, into a picture in memory.
 
 Uses the OpenGL that is part of every Windows graphics driver, so nothing has to be
-installed. The program that says how water looks is assets/water.glsl; the phone app and
-the browser use the same one. Everything here belongs to one thread.
+installed. The program that says how water looks is assets/water.glsl; the phone app and the
+browser use the same one. Everything here belongs to one thread.
 """
 
 from __future__ import annotations
@@ -14,12 +14,11 @@ from ctypes import wintypes
 from pathlib import Path
 from typing import Any
 
-SHADER = Path(__file__).with_name("assets") / "water.glsl"
+ASSETS = Path(__file__).with_name("assets")
+SHADER = ASSETS / "water.glsl"
 _VERTEX = b"#version 120\nvoid main() { gl_Position = gl_Vertex; }"
 
 Value = float | Sequence[float]
-# How many numbers belong together in the lists.
-_LISTS = {"u_ripple": 1, "u_drop": 4, "u_stem": 3}
 
 
 class _PixelFormat(ctypes.Structure):
@@ -45,7 +44,8 @@ class Painter:
     _size: tuple[int, int]
     _program: int
 
-    def __init__(self) -> None:
+    def __init__(self, shader: Path | str = SHADER) -> None:
+        """``shader``: the file with the program, or its text."""
         if sys.platform != "win32":
             raise OSError("Windows only")
         self._user = ctypes.WinDLL("user32", use_last_error=True)
@@ -55,7 +55,9 @@ class Painter:
         self._size = (0, 0)
         try:
             self._open()
-            self._program = self._compile(SHADER.read_text(encoding="utf-8"))
+            self._program = self._compile(
+                shader if isinstance(shader, str) else shader.read_text(encoding="utf-8")
+            )
         except BaseException:
             self.close()
             raise
@@ -166,10 +168,18 @@ class Painter:
             if self._check(0x8D40) != 0x8CD5:  # GL_FRAMEBUFFER_COMPLETE
                 raise OSError("no picture memory for OpenGL")
 
-    def paint(self, width: int, height: int, values: Mapping[str, Value], fine: int = 1) -> bytes:
+    def paint(
+        self,
+        width: int,
+        height: int,
+        values: Mapping[str, Value],
+        fine: int = 1,
+        into: tuple[int, int] | None = None,
+    ) -> bytes:
         """The picture, top row first: blue, green, red, alpha (colours premultiplied).
 
         ``fine``: 2 draws it twice as large and shrinks it, for smooth lines.
+        ``into``: put it at this address instead, with this many pixels in a row.
         """
         self._gl.wglMakeCurrent(self._dc, self._context)
         wide, high = width * fine, height * fine
@@ -181,9 +191,8 @@ class Painter:
             numbers = [value] if isinstance(value, int | float) else list(value)
             if name not in self._places:
                 self._places[name] = self._place(self._program, name.encode())
-            group = _LISTS.get(name, len(numbers))
             data = (ctypes.c_float * len(numbers))(*numbers)
-            self._put[group](self._places[name], len(numbers) // group, data)
+            self._put[len(numbers)](self._places[name], 1, data)
         gl = self._gl
         gl.glBegin(4)  # one triangle that covers all of it
         for x, y in ((-1, -1), (3, -1), (-1, 3)):
@@ -193,6 +202,10 @@ class Painter:
             self._bind["Framebuffer"](0x8CA9, self._sheets[1][0])  # GL_DRAW_FRAMEBUFFER
             self._shrink(0, 0, wide, high, 0, 0, width, height, 0x4000, 0x2601)  # linear
             self._bind["Framebuffer"](0x8D40, self._sheets[1][0])
+        gl.glPixelStorei(0x0D02, into[1] if into else 0)  # GL_PACK_ROW_LENGTH
+        if into:
+            gl.glReadPixels(0, 0, width, height, 0x80E1, 0x1401, ctypes.c_void_p(into[0]))
+            return b""
         pixels = ctypes.create_string_buffer(width * height * 4)
         gl.glReadPixels(0, 0, width, height, 0x80E1, 0x1401, pixels)  # GL_BGRA, bytes
         return pixels.raw

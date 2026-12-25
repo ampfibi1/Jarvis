@@ -43,12 +43,12 @@ export function Icon({ name, size = 18, color = colors.secondary }: { name: Icon
   );
 }
 
-/** The mark: a glass with a waterline, flat, in the colour of the words around it. */
-export function Mark({ size = 20, color = colors.text }: { size?: number; color?: string }) {
+/** The logo, small and flat: a ring with water in it, the character ~ twice. */
+export function Mark({ size = 20, color = colors.text, water = colors.accent }: { size?: number; color?: string; water?: string }) {
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
       <Path d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0 0-19Z" stroke={color} strokeWidth={1.75} />
-      <Path d="M5 12.6c2.3-1.7 4.6-1.7 7 0s4.7 1.7 7 0a7 7 0 0 1-14 0Z" fill={color} />
+      <Path d="M6.4 12.2c1.85-2.2 3.75-2.2 5.6 0s3.75 2.2 5.6 0M8.2 16.4c1.25-1.5 2.55-1.5 3.8 0s2.55 1.5 3.8 0" stroke={water} strokeWidth={2} strokeLinecap="round" />
     </Svg>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 
+import type { Ball } from './ball';
 import { painter, type Paint } from './paint';
-import type { Stage } from './stage';
 import type { SurfaceProps } from './Surface';
 
 /**
@@ -10,7 +10,7 @@ import type { SurfaceProps } from './Surface';
  */
 interface Shown {
   canvas: HTMLCanvasElement;
-  stage: Stage;
+  ball: Ball;
   width: number;
   height: number;
   still: boolean;
@@ -21,8 +21,6 @@ interface Shown {
 const shown = new Set<Shown>();
 let studio: { canvas: HTMLCanvasElement; paint: Paint } | null = null;
 let frame = 0;
-let windowX = 0;
-let windowSpeed = 0;
 
 function open(): typeof studio {
   const canvas = document.createElement('canvas');
@@ -46,18 +44,12 @@ function tick(now: number): void {
   }
   const { canvas, paint } = studio!;
   for (const s of shown) {
-    if (s.still ? s.drawn === s.stage.version : now - s.last < (s.stage.lively ? 15 : 30)) continue;
+    if (s.still ? s.drawn === s.ball.version : now - s.last < (s.ball.lively ? 15 : 30)) continue;
     const box = s.canvas.getBoundingClientRect();
     if (box.width === 0 || box.bottom < 0 || box.top > window.innerHeight) continue;
-    const dt = Math.min(0.1, (now - s.last) / 1000);
-    if (!s.still) {
-      // Water stays behind when the browser's window is dragged.
-      const speed = (window.screenX - windowX) / Math.max(dt, 0.001);
-      s.stage.push = Math.max(-40, Math.min(40, (speed - windowSpeed) / 14));
-      s.stage.step(dt);
-    }
+    if (!s.still) s.ball.step(Math.min(0.1, (now - s.last) / 1000));
     s.last = now;
-    s.drawn = s.stage.version;
+    s.drawn = s.ball.version;
     const unit = Math.max(2, Math.min(3, window.devicePixelRatio));
     const w = Math.round(s.width * unit);
     const h = Math.round(s.height * unit);
@@ -65,7 +57,7 @@ function tick(now: number): void {
       canvas.width = Math.max(canvas.width, w);
       canvas.height = Math.max(canvas.height, h);
     }
-    paint(s.stage, w, h, unit);
+    paint(s.ball, w, h, unit);
     if (s.canvas.width !== w || s.canvas.height !== h) {
       s.canvas.width = w;
       s.canvas.height = h;
@@ -74,40 +66,27 @@ function tick(now: number): void {
     pen?.clearRect(0, 0, w, h);
     pen?.drawImage(canvas, 0, canvas.height - h, w, h, 0, 0, w, h);
   }
-  followWindow(now);
 }
 
-let windowAt = 0;
-function followWindow(now: number): void {
-  const dt = (now - windowAt) / 1000;
-  if (dt < 0.03) return;
-  windowSpeed = (window.screenX - windowX) / dt;
-  windowX = window.screenX;
-  windowAt = now;
-}
-
-/** The water parts where the mouse or a finger goes through it. */
+/** Rings run from where the mouse or a finger goes over it. */
 function onPointer(e: PointerEvent): void {
   for (const s of shown) {
     if (s.still) continue;
     const box = s.canvas.getBoundingClientRect();
     if (box.width === 0) continue;
-    const [x, y, halfWidth, halfHeight] = s.stage.body;
-    const at = (e.clientX - box.left - x) / halfWidth;
-    if (Math.abs(at) <= 1 && Math.abs(e.clientY - box.top - y) <= halfHeight * 1.2) {
-      s.stage.touch(at / 2 + 0.5, e.movementX);
-    }
+    const { x, y, radius } = s.ball;
+    const [across, down] = [(e.clientX - box.left - x) / radius, (e.clientY - box.top - y) / radius];
+    if (Math.hypot(across, down) < 1) s.ball.brush(across, down);
   }
 }
 
-export function Surface({ stage, width, height, still, onFail }: SurfaceProps) {
+export function Surface({ ball, width, height, still, onFail }: SurfaceProps) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     if (!ref.current) return;
-    const me: Shown = { canvas: ref.current, stage, width, height, still, onFail, drawn: -1, last: 0 };
+    const me: Shown = { canvas: ref.current, ball, width, height, still, onFail, drawn: -1, last: 0 };
     shown.add(me);
     if (shown.size === 1) {
-      windowX = window.screenX;
       frame = requestAnimationFrame(tick);
       window.addEventListener('pointermove', onPointer, { passive: true });
     }
@@ -117,6 +96,6 @@ export function Surface({ stage, width, height, still, onFail }: SurfaceProps) {
       cancelAnimationFrame(frame);
       window.removeEventListener('pointermove', onPointer);
     };
-  }, [stage, width, height, still, onFail]);
+  }, [ball, width, height, still, onFail]);
   return <canvas ref={ref} aria-hidden style={{ position: 'absolute', left: 0, top: 0, width, height, pointerEvents: 'none' }} />;
 }

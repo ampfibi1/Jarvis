@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>JARVIS: talk to your phone, your PC does the work</title>
+<meta name="description" content="Control your Windows PC by voice from any phone, in your own language. Free, open source, end-to-end encrypted. It asks before anything risky.">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#0c0d0f">
+<meta property="og:title" content="JARVIS: talk to your phone, your PC does the work">
+<meta property="og:description" content="Control your Windows PC by voice from any phone, in your own language. Free and open source.">
+<meta property="og:type" content="website">
+<meta property="og:image" content="https://ampfibi1.github.io/Jarvis/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.png">
+<link rel="preload" href="fonts/Geist-Medium.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="main.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <a class="logo" href="#top" aria-label="JARVIS, start of the page">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M6.4 12.2c1.85-2.2 3.75-2.2 5.6 0s3.75 2.2 5.6 0M8.2 16.4c1.25-1.5 2.55-1.5 3.8 0s2.55 1.5 3.8 0"/></svg>
+    JARVIS
+  </a>
+  <nav aria-label="Page">
+    <a href="#demo">Demo</a>
+    <a href="#install">Install</a>
+    <a href="#how">How it works</a>
+    <a href="#security">Security</a>
+    <a href="#questions">Questions</a>
+  </nav>
+  <a class="quiet" href="https://github.com/ampfibi1/Jarvis">GitHub</a>
+</header>
+
+<main id="main">
+<section class="hero" id="top">
+  <div class="say">
+    <h1>Talk to your phone.<br>Your PC does the work.</h1>
+    <div class="lead">
+      <p>JARVIS presses the buttons on your Windows PC, checks that it worked, and asks you before anything risky. Speak in your own language.</p>
+      <div class="actions">
+        <a class="button main" href="#install">Install for free</a>
+        <a class="button" href="https://github.com/ampfibi1/Jarvis">See the code</a>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage" id="demo" aria-label="A demo of JARVIS with a pretend PC and phone">
+    <div class="pc">
+      <svg class="dusk" viewBox="0 0 1200 640" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+        <defs>
+          <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#26364f"/><stop offset=".42" stop-color="#7d6f86"/><stop offset=".7" stop-color="#d9a08a"/><stop offset="1" stop-color="#efc695"/></linearGradient>
+          <linearGradient id="far" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6d7690"/><stop offset="1" stop-color="#a08b95"/></linearGradient>
+          <linearGradient id="near" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#33435b"/><stop offset="1" stop-color="#4b5468"/></linearGradient>
+          <linearGradient id="lake" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#c49a90"/><stop offset="1" stop-color="#33435b"/></linearGradient>
+        </defs>
+        <rect width="1200" height="640" fill="url(#sky)"/>
+        <circle cx="705" cy="318" r="46" fill="#f8e3c0"/>
+        <path fill="url(#far)" d="M0 372 96 330l70 22 118-92 74 48 62-30 120 88 92-34 104 52 118-96 82 44 104-78 160 118v110H0Z"/>
+        <path fill="url(#near)" d="M0 448 130 378l90 40 150-86 130 92 120 26 96-18 128 26 150-104 90 52 116-40v140H0Z"/>
+        <path fill="url(#lake)" d="M0 470h1200v170H0Z"/>
+        <g stroke="#f3d3b1" stroke-linecap="round" opacity=".55"><path d="M640 492h130M662 508h86M600 528h210M676 548h58M630 572h150" stroke-width="3"/></g>
+      </svg>
+      <div class="ball" id="ball"></div>
+
+      <div class="window calc" id="app-calc" hidden>
+        <div class="title">Calculator<i></i></div>
+        <div class="sum" id="sum"></div><output id="display">0</output>
+        <div class="keys" id="keys"></div>
+      </div>
+      <div class="window note" id="app-note" hidden>
+        <div class="title">Untitled - Notepad<i></i></div>
+        <p id="paper"></p>
+      </div>
+      <div class="window mail" id="app-mail" hidden>
+        <div class="title">Mail<i></i></div>
+        <dl><dt>To</dt><dd>Rahim</dd><dt>Subject</dt><dd>Weekly report, 14 to 20 December</dd></dl>
+        <p>Hi Rahim,<br>here is the report for last week. Orders went up from 412 to 459.</p>
+        <span class="send" id="send">Send</span>
+      </div>
+      <div class="taskbar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+
+    <div class="phone">
+      <div class="phone-top"><b>JARVIS</b><span id="state"><i></i>Ready</span></div>
+      <div class="talk" id="talk-log" role="log" aria-live="polite"></div>
+      <div class="dock">
+        <button class="mic" id="mic" type="button" aria-label="Talk: play the next example"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/></svg></button>
+        <button class="stop" id="stop" type="button">STOP</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="try">
+    <span>Say one of these</span>
+    <button type="button" data-play="calc">Work out 15 percent of 2,340</button>
+    <button type="button" data-play="note" lang="bn">নোটপ্যাডে লিখো আমি আজ দেরি করে আসব</button>
+    <button type="button" data-play="mail">Send the report to Rahim</button>
+  </div>
+  <p class="note-line">A simulation in your browser, with a pretend PC. The ball, the questions and STOP work like the real ones.</p>
+</section>
+
+<section id="install">
+  <div class="head">
+    <h2>Install it, scan the code, talk</h2>
+    <p>No account and no second app. You need Windows 10 or 11 and a phone. To talk to JARVIS you add a free AI key later; it shows you how.</p>
+  </div>
+  <ol class="steps">
+    <li>
+      <h3>On the PC</h3>
+      <p>Open PowerShell from the Start menu, paste this line and press Enter.</p>
+      <div class="code"><code id="line">irm https://raw.githubusercontent.com/ampfibi1/Jarvis/main/scripts/windows/install.ps1 | iex</code><button type="button" id="copy">Copy</button></div>
+      <p class="small">It checks the download before it runs it. <a href="https://github.com/ampfibi1/Jarvis/blob/main/scripts/windows/install.ps1">Read the script</a>, or <a href="https://github.com/ampfibi1/Jarvis/releases/latest">download the installer</a> yourself.</p>
+    </li>
+    <li>
+      <h3>On the phone</h3>
+      <p>Point the camera at the QR code in the JARVIS window. It opens in the browser on an iPhone, an Android phone, a tablet or another computer.</p>
+      <p class="small">For Android there is also <a href="https://github.com/ampfibi1/Jarvis/releases/latest">an app</a>.</p>
+    </li>
+    <li>
+      <h3>Then</h3>
+      <p>Tap the microphone and say what you want. At home or away, the phone finds the PC by itself.</p>
+      <p class="small">Every screen explained: <a href="https://github.com/ampfibi1/Jarvis/blob/main/docs/INSTALL.md">install guide</a></p>
+    </li>
+  </ol>
+</section>
+
+<section id="how">
+  <div class="head">
+    <h2>It looks, does one thing, and looks again</h2>
+    <p>The AI only suggests the next step. A program on your PC checks it against fixed rules, does it, and reads the screen to see what happened.</p>
+  </div>
+  <div class="split">
+    <figure>
+      <img src="demo.gif" width="960" height="560" loading="lazy" alt="On the phone: open the calculator and work out 12 times 34. On the PC the real Windows Calculator shows 408, then 400 after subtracting 8, then 2,800.">
+      <figcaption>A real run on the real Windows Calculator. The chat is drawn from its log, approvals were automatic for the recording, and waiting time is cut from 73 to 23 seconds.</figcaption>
+    </figure>
+    <dl class="facts">
+      <div><dt>Buttons by name</dt><dd>It reads windows the way screen readers do and presses “Save”, not a spot on a picture. Just before the click it checks that the button is still there.</dd></div>
+      <div><dt>Proof, not promises</dt><dd>To say “done” it has to quote what is on the screen, and the quote is checked. If it cannot be confirmed, it tells you.</dd></div>
+      <div><dt>Your own language</dt><dd>Speak or type any language the AI knows, also mixed. “Stop” is understood in about 40.</dd></div>
+      <div><dt>Routines</dt><dd>When a task went well, save it under a name. Next time the name is enough, and it runs without waiting for the AI.</dd></div>
+    </dl>
+  </div>
+</section>
+
+<section id="security">
+  <div class="head">
+    <h2>Only your phone and your PC can read it</h2>
+    <p>The QR code hands your phone the PC's key. Everything after that is sealed on one side and opened on the other, also when it passes through our relay on the way.</p>
+  </div>
+  <div class="sealed" aria-hidden="true">
+    <div class="end"><small>Your phone</small>“Open the calculator”</div>
+    <div class="pipe" id="pipe"><span id="cipher"></span></div>
+    <div class="end"><small>Your PC</small>“Open the calculator”</div>
+  </div>
+  <div class="columns">
+    <div>
+      <h3>The relay sees</h3>
+      <ul><li>Internet addresses</li><li>When a phone is connected</li><li>How much is sent</li></ul>
+    </div>
+    <div>
+      <h3>The relay cannot</h3>
+      <ul><li>Read your screen, words or clicks</li><li>Change or repeat a message</li><li>Pretend to be your phone or your PC</li></ul>
+    </div>
+    <div>
+      <h3>On your PC</h3>
+      <ul><li>Sending, deleting and unknown sites need your OK</li><li>The AI has no command line</li><li>Remove a phone and it is out at once</li></ul>
+    </div>
+  </div>
+  <div class="honest">
+    <h3>What does leave your PC</h3>
+    <p>While a task runs, pictures and text of your screen go to the AI you chose, such as Google Gemini. On free plans the company may keep them and train on them, so close private things first. With an AI on your own PC they stay there. <a href="https://github.com/ampfibi1/Jarvis/blob/main/docs/SECURITY.md">All details, with the open points</a></p>
+  </div>
+</section>
+
+<section id="questions">
+  <div class="head"><h2>Questions</h2></div>
+  <div class="answers">
+    <details><summary>What does it cost?</summary><p>Nothing. JARVIS is open source under the MIT licence. The AI is one you bring: Google Gemini and OpenRouter have free plans with daily limits, and Ollama or LM Studio run on your own graphics card.</p></details>
+    <details><summary>Why does Windows warn about the installer?</summary><p>Windows shows “Windows protected your PC” for downloaded programs whose maker has not paid for a certificate. JARVIS does not have one yet. The one-line install checks the file against its published checksum instead. Every file is built in public by GitHub from the code you can read, and you can verify that yourself.</p></details>
+    <details><summary>Does it work with an iPhone?</summary><p>Yes, in the browser. Scan the QR code with the camera. “Add to Home Screen” in Safari gives it an icon.</p></details>
+    <details><summary>Can it do something I do not want?</summary><p>JARVIS needs your OK once for each app or website it works in, and that ends with the task. Before it sends, deletes, pays or opens an unknown website it asks again, with the name of the button and a picture of the place. If you prefer, it asks before every click. STOP is on the phone, in the JARVIS window on the PC, and on Ctrl+Alt+Shift+S. An AI can still make mistakes, so read what you approve.</p></details>
+    <details><summary>Do I have to open a port or install a VPN?</summary><p>No. Both sides connect out, like a browser does. If you would rather not use our relay, you can run your own; it is in the same repository. The browser version comes from the relay's address, so there you trust that address like any website; the Android app brings its own code.</p></details>
+    <details><summary>Does it control a Mac or Linux?</summary><p>Not yet. The PC has to run Windows. Any device with a browser can be the remote.</p></details>
+  </div>
+</section>
+</main>
+
+<footer>
+  <p>JARVIS is free software under the <a href="https://github.com/ampfibi1/Jarvis/blob/main/LICENSE">MIT licence</a>, with <a href="https://github.com/ampfibi1/Jarvis/blob/main/THIRD_PARTY_NOTICES.md">work from others</a>. This page sets no cookies and loads nothing from other sites.</p>
+  <p><a href="https://github.com/ampfibi1/Jarvis">Code</a><a href="https://github.com/ampfibi1/Jarvis/issues">Report a problem</a></p>
+</footer>
+</body>
+</html>

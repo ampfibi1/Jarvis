@@ -3,6 +3,7 @@ transcription and remote-hostname handling (fake desktop, scripted model)."""
 
 from __future__ import annotations
 
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -295,6 +296,32 @@ def test_ws_session_commands_and_broadcast(local, rstate, provider, adapter) -> 
         assert recv_until(ws, "stopped")["payload"]["state"] == "stopped"
 
 
+def test_a_phone_asks_for_the_ai_page_and_hears_when_ai_is_on(local, rstate) -> None:
+    ai: list[ScriptedProvider] = []
+    rstate.provider_factory = lambda: ai[0] if ai else None
+    asked: list[bool] = []
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": None, "boot_id": None})
+        hello = ws.receive_json()["payload"]
+        assert (hello["planner"], hello["can_listen"]) == ("not_configured", False)
+
+        # Without a window on the PC nobody could open the page: say so.
+        ws.send_json(envelope("ai.setup"))
+        assert recv_until(ws, "error")["payload"]["code"] == "PLANNER_UNAVAILABLE"
+
+        rstate.open_ai_setup = lambda: asked.append(True)
+        ws.send_json(envelope("ai.setup"))
+        assert recv_until(ws, "status")["payload"]["planner"] == "not_configured"
+        assert asked == [True]
+
+        ai.append(ScriptedProvider())
+        rstate.tell_status()  # from the window's thread, after a key was saved
+        told = recv_until(ws, "status")["payload"]
+        assert (told["planner"], told["can_listen"]) == ("configured", True)
+
+
 def test_ws_task_events_stream(local, rstate, provider, adapter) -> None:
     from jarvis_desktop.ai.models import AgentDecision, ProposedAction
 
@@ -321,8 +348,14 @@ def test_ws_task_events_stream(local, rstate, provider, adapter) -> None:
         for _ in range(40):
             msg = ws.receive_json()
             seen.append(msg["type"])
+            if msg["type"] == "approval_requested":
+                a = msg["payload"]["approval"]
+                answer = {k: a[k] for k in ("approval_id", "step_hash")}
+                ws.send_json(envelope("approval.respond", {**answer, "decision": "approve_task"}))
             if msg["type"] == "task_updated" and msg["payload"]["task"]["state"] == "completed":
                 break
+        # The OK is remembered with the phone it came from, and ends when that is lost.
+        assert list(rstate.tasks.active.allowed.values()) == [device_id]
         assert "task_created" in seen and "step_updated" in seen
         assert seen[-1] == "task_updated"
     # The phone disconnected after completion: nothing to pause.
@@ -454,3 +487,31 @@ def test_failed_transcription_is_reported_and_audited(phone, rstate, provider, m
     r = c.post("/v1/transcribe", content=b"abc", headers={"Content-Type": "audio/mp4"})
     assert r.status_code == 502 and "overloaded" in r.json()["payload"]["message"]
     assert rstate.executor.audit.records[-1]["event"] == "transcribe_failed"
+
+
+def test_the_bar_knows_that_a_phone_listens(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": None, "boot_id": None})
+        assert ws.receive_json()["payload"]["voice"] is None
+        for said, shown in (("listening", "listening"), ("thinking", "thinking"), ("off", None)):
+            ws.send_json(envelope("voice.state", {"state": said}))
+            assert recv_until(ws, "status")["payload"]["voice"] == shown
+        ws.send_json(envelope("voice.state", {"state": "singing"}))
+        assert recv_until(ws, "error")["payload"]["code"] == "INVALID_ENVELOPE"
+        ws.send_json(envelope("voice.state", {"state": "listening"}))
+        recv_until(ws, "status")
+    for _ in range(50):  # gone without a word: nobody listens any more
+        if rstate.voice is None:
+            break
+        time.sleep(0.05)
+    assert rstate.voice is None
+
+
+def test_a_silent_phone_is_not_believed_for_ever(rstate, monkeypatch) -> None:
+    rstate.set_voice("phone", "listening")
+    assert rstate.voice == "listening"
+    later = time.monotonic() + 121
+    monkeypatch.setattr("jarvis_desktop.api.app.time.monotonic", lambda: later)
+    assert rstate.voice is None

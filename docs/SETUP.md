@@ -86,24 +86,14 @@ powershell -ExecutionPolicy Bypass -File scripts\windows\install-startup.ps1 -Ex
 
 The scheduled task runs at your logon, non-elevated, in your interactive session (a Windows service could not see or control your desktop). The build is unsigned, so SmartScreen and some antivirus tools may warn about it.
 
-## 2. Private network (Tailscale)
+## 2. Connection
 
-The agent only ever listens on `127.0.0.1`. Tailscale Serve gives it a private HTTPS address that only devices signed in to your tailnet can reach. Nothing is opened to the internet.
+Nothing to set up: the QR code connects phone and PC, end-to-end encrypted (see [SECURITY.md](SECURITY.md#the-connection-between-phone-and-pc)). In `%LOCALAPPDATA%\Jarvis\settings.env` you can change:
 
-1. Install Tailscale on the PC and the phone; sign in to the same account on both.
-2. In the Tailscale admin console, turn on **MagicDNS** and **HTTPS certificates**.
-3. On the PC:
-   ```powershell
-   tailscale serve --bg http://127.0.0.1:8765
-   ```
-4. Tell the agent its public name and restart it:
-   ```powershell
-   $env:JARVIS_PUBLIC_HOSTNAMES = "<pc-name>.<tailnet>.ts.net"
-   .venv\Scripts\jarvis-desktop serve
-   ```
-5. On the phone (Tailscale connected), opening `https://<pc-name>.<tailnet>.ts.net/v1/healthz` should show `{"ok":true}`.
-
-Do **not** use `tailscale funnel` (that is public). Pick a machine name that does not identify you: HTTPS certificate names appear in public Certificate Transparency logs. Unverified: whether Tailscale Serve forwards WebSocket upgrades and which Host header it sends; the agent accepts both the `.ts.net` name and loopback, so either should work.
+| Setting | Meaning |
+|---|---|
+| `JARVIS_RELAY_URL` | Your own relay ([how](../relay/README.md)), or `off` for the same Wi-Fi only |
+| `JARVIS_DIRECT` | `true`: phones on the same Wi-Fi connect directly. Windows asks once whether to allow it. Also a switch in the window's settings |
 
 ## 3. Phone app (Android)
 
@@ -120,14 +110,14 @@ Or with Android Studio and a USB phone: `npx expo run:android`.
 
 ## 4. Pair the phone
 
-1. On the PC: `jarvis-desktop pair`. It prints an 8-character code valid for 2 minutes.
-2. In the app's **Pair** screen enter `https://<pc-name>.<tailnet>.ts.net`, the code and a phone name.
+1. On the PC: the QR code in the JARVIS window, or `jarvis-desktop pair`, which draws it in the terminal. It works once, for 2 minutes.
+2. In the app tap **Scan QR code**, or scan with the phone's camera to use the browser.
 3. The phone stores its credential in the Android Keystore. List or revoke phones with `jarvis-desktop devices` and `jarvis-desktop devices revoke <device_id>`.
 
 ## 5. Use it
 
 Hold the mic and speak in your own language ("open Edge and search weather in Dhaka", "notepad khulo ar likho ami bhalo achi"). Check the transcript, then **Send**. Watch steps on the task screen; approve or reject the cards that appear. **Screen** shows the PC; **Take control** pauses the AI and lets you tap, type and scroll yourself. **STOP** is on every screen.
 
-What needs your approval by default: every click the AI wants to make, Enter and Space, Ctrl+Enter / Ctrl+S / Alt+F4 / closing tabs, and opening any URL whose host is not on `JARVIS_AI_URL_ALLOWLIST`. Approval cards show the target window and a crop of where the click will land. If anything changes between your approval and the action (pause, takeover, a different window in front), the approval is thrown away and the AI has to ask again.
+What needs your approval by default: working in an app or on a website, once per task; buttons that send, delete, pay, allow or download something, and buttons without a name; Enter, Space and Delete, Ctrl+Enter / Ctrl+S / Alt+F4 / closing tabs, and opening any URL whose host is not on `JARVIS_AI_URL_ALLOWLIST`. Approval cards show the target window and a crop of where the click will land. If anything changes between your approval and the action (pause, takeover, a different window in front), the approval is thrown away and the AI has to ask again.
 
 What JARVIS cannot do, by design: run shell commands or scripts, read or delete files, launch apps outside the allowlist (`docs/examples/apps.example.toml`), type into elevated (admin) windows, or press the Windows key.

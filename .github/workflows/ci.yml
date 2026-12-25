@@ -62,6 +62,39 @@ jobs:
       - name: Browser app builds
         run: npm run build:web
 
+  relay:
+    # The relay on Cloudflare's own runtime, with the same tests as the Python one.
+    runs-on: ubuntu-latest
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: |
+          python -m pip install -e "apps/desktop[dev]"
+          cd relay && npm ci
+      - name: Type check
+        working-directory: relay
+        run: npm run typecheck
+      - name: Connection tests against it
+        run: |
+          mkdir -p relay/site && echo "<title>JARVIS</title>" > relay/site/index.html
+          (cd relay && npm run dev > "$RUNNER_TEMP/relay.log" 2>&1) &
+          for i in $(seq 1 60); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/v1/x)" = 404 ] && break
+            sleep 1
+          done
+          cd apps/desktop
+          JARVIS_TEST_RELAY=http://127.0.0.1:8790 python -m pytest -q -rs tests/test_link.py || { cat "$RUNNER_TEMP/relay.log"; exit 1; }
+
   secrets:
     # Fails the build if a key, token or password pattern appears anywhere in
     # the git history of this branch.

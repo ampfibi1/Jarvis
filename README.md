@@ -30,8 +30,9 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
   answers in the same one. "Stop" is understood in about 40 languages.
 - **Simple things are instant.** *"Open Notepad"* or *"volume up"* need no AI call and even work without an AI
   key. Scrolling and opening the calculator or browser work like this in 67 languages; other languages use the AI.
-- **It stays out of your way.** After setup the PC shows only a little stream of real-looking water at the
-  top of the screen. It grows when JARVIS works, asks or finishes, splashes when you shake it, and has a STOP button.
+- **It stays out of your way.** After setup the PC shows only a ball of real-looking water at the top of the
+  screen. It vibrates while you speak, and its water runs while JARVIS works. Click it and it
+  becomes the JARVIS window; close the window and it is a ball again.
 
   ![The water bar: resting, showing steps in English and Bangla, asking for an OK, done](docs/media/water-bar.gif)
 
@@ -75,10 +76,10 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 
 | | |
 |---|---|
-| **Asks first** | By default every AI click, Enter, unknown website, new app and saved fact needs your OK on the phone. You see the real button name and a picture of the spot. |
+| **Asks first** | JARVIS needs your OK once for each app or website it works in, and it ends with the task. Before it sends, deletes, pays, presses Enter or opens an unknown website it asks again, with the real button name and a picture of the spot. A switch on the PC makes it ask before every click. |
 | **STOP always works** | A red button on the phone, one in the PC window, **Ctrl+Alt+Shift+S**, or just say *"stop"*. |
 | **No command line** | The AI can only use a fixed list of tools. It cannot run commands or scripts. |
-| **Private connection** | Phone and PC talk over your own [Tailscale](https://tailscale.com) network. No public port, no JARVIS server in between. |
+| **Private connection** | Built in, nothing else to install. The QR code gives the phone your PC's key, and everything between them is end-to-end encrypted. Away from home it passes through a relay that [cannot read it](docs/SECURITY.md#the-connection-between-phone-and-pc). No open port, no account. |
 | **Your keys stay home** | AI keys are kept in Windows Credential Manager, never on the phone. |
 
 **Good to know:** while a task runs, a picture and the text of your screen go to the AI you
@@ -88,7 +89,7 @@ so close private things first. With an AI on your own PC, only your voice goes t
 
 ## Get started
 
-You need a Windows 10/11 PC, a phone or any device with a browser, a free Tailscale account and one free AI key:
+You need a Windows 10/11 PC, a phone or any device with a browser, and one free AI key:
 
 | | Good for | Free limit |
 |---|---|---|
@@ -97,13 +98,20 @@ You need a Windows 10/11 PC, a phone or any device with a browser, a free Tailsc
 | Your own: Ollama, LM Studio | Privacy; no key needed. Typing only, unless you add a Gemini key | None, but it needs a strong graphics card |
 
 
-1. Run **JARVIS-Setup.exe** on the PC, choose your AI and follow the steps on screen to get its key.
-2. Install **JARVIS-Android.apk** on an Android phone. On an iPhone, iPad, Mac, Linux or another PC there is
-   nothing to install except Tailscale: JARVIS opens in the browser.
-3. Scan the QR code. Tap once and talk.
+1. On the PC, open PowerShell and paste this, or run
+   [JARVIS-Setup.exe](https://github.com/ampfibi1/Jarvis/releases/latest). Then choose your AI and follow the steps
+   on screen to get its key.
 
-Step by step, with every screen explained: **[docs/INSTALL.md](docs/INSTALL.md)**. The files are not
-code-signed, so Windows and Android show a warning first.
+   ```powershell
+   irm https://raw.githubusercontent.com/ampfibi1/Jarvis/main/scripts/windows/install.ps1 | iex
+   ```
+
+2. Scan the QR code with your phone's camera. JARVIS opens in the browser, on any phone, tablet or computer. For
+   Android there is also an [app](https://github.com/ampfibi1/Jarvis/releases/latest).
+3. Tap once and talk.
+
+Step by step, with every screen explained: **[docs/INSTALL.md](docs/INSTALL.md)**. JARVIS has no paid certificate
+yet, so Windows warns about the downloaded file: [what that means](docs/INSTALL.md#about-the-warnings).
 
 No phone at hand? The PC part works alone:
 
@@ -115,7 +123,7 @@ jarvis-desktop task "open notepad and write a haiku about rain"
 
 ```mermaid
 flowchart LR
-    P["Phone<br/>voice, approvals, STOP"] <-->|Tailscale| A["PC agent"]
+    P["Phone<br/>voice, approvals, STOP"] <-->|end-to-end encrypted| A["PC agent"]
     A -->|"screen + task"| G["Gemini, a free OpenRouter<br/>model or your own AI<br/>picks ONE next step"]
     G --> A
     A --> R{"Rules:<br/>allowed? risky?"}

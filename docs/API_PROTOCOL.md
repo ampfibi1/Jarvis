@@ -85,13 +85,15 @@ The envelope format above is unchanged (`protocol: 1`). These are additional com
 
 ## Remote reachability
 
-The agent still listens only on `127.0.0.1`. To reach it from the phone, use Tailscale on both devices and publish the local port to your tailnet over HTTPS:
+The API listens only on `127.0.0.1`. Phones come through an encrypted channel (`jarvis_desktop/link`, `apps/mobile/src/services/link`) that forwards to it:
 
-```
-tailscale serve --bg http://127.0.0.1:8765
-```
+- **Ways:** `ws://<home address>:<port+1>/link` directly, or `wss://<relay>/v1/phone/<room>`. The PC holds `wss://<relay>/v1/host/<room>` with `Authorization: Bearer <relay secret>`; `room` is the first half of the secret's SHA-256, base64url.
+- **Handshake:** `Noise_NK_25519_ChaChaPoly_SHA256`, prologue `jarvis-link-1`, one binary WebSocket message each way. The PC's static key is in the QR code.
+- **Messages:** each Noise message holds a flag byte (`0` more follows, `1` last) and data. Joined, they are a JSON line, `\n`, and a body. One connection carries one request (`{"method","path","headers"}`, answered with `{"status","headers"}` and the body) or, with method `WS`, one `/v1/ws` session: answer `{"status":101,"direct":[…]}`, then the JSON text messages of this document.
+- **Between PC and relay:** `kind` (1 open, 2 data, 3 close), phone number (4 bytes, big endian), data. Close codes: 4404 bad path, 4403 not your room, 4503 the PC is not here, 4429 too many phones, 4409 replaced by a newer connection of the same PC.
+- **QR code:** `https://<relay>/pair#k=<key>&c=<code>&i=<room>[&d=<addresses>]`, or without a relay `jarvis://pair?k=…&c=…&d=…`.
 
-Then set `JARVIS_PUBLIC_HOSTNAMES=<pc-name>.<tailnet>.ts.net` so the Host check accepts that name. The phone uses `https://<pc-name>.<tailnet>.ts.net` and `wss://…/v1/ws`. Nothing is exposed to the public internet.
+With your own HTTPS proxy in front of the agent, set `JARVIS_PUBLIC_HOSTNAMES=<its name>`; clients then use `https://<name>` and `wss://<name>/v1/ws` as before 0.9.
 
 ## Credentials
 
@@ -129,12 +131,14 @@ Then set `JARVIS_PUBLIC_HOSTNAMES=<pc-name>.<tailnet>.ts.net` so the Host check 
 | `task.pause` | `{"task_id"}` | `task_updated` |
 | `task.resume` | `{"task_id"}` | `task_updated` |
 | `task.answer` | `{"task_id", "answer": str ≤ 500}` (reply to `needs_user_input`) | `task_updated` |
-| `approval.respond` | `{"approval_id", "decision": "approve"|"reject", "step_hash"}` | `approval_resolved` |
+| `approval.respond` | `{"approval_id", "decision": "approve"|"approve_task"|"reject", "step_hash"}` | `approval_resolved` |
 | `routine.save` | `{"task_id", "name": str 2–60}`; only a finished task with `can_save`; the same name replaces the old one | `routines_changed` |
 | `routine.run` | `{"routine_id": int}` | `task_created` |
 | `routine.delete` | `{"routine_id": int}` | `routines_changed` |
 | `control.take` | `{}` (human takes over; AI pauses) | `control_changed` |
 | `control.release` | `{}` | `control_changed` |
+| `voice.state` | `{"state": "listening"|"thinking"|"off"}`: what the phone's microphone is doing, shown on the water ball. Forgotten when the phone disconnects or after 2 minutes. No sound is sent with it | `status` |
+| `ai.setup` | `{}`: opens the page of the JARVIS window on the PC where AI is turned on. The key is typed there, never on the phone. Error `PLANNER_UNAVAILABLE` if JARVIS runs without its window | `status` |
 | `manual.input` | `{"tool": one of mouse_move/mouse_click/mouse_scroll/keyboard_type/keyboard_press/keyboard_hotkey, "args": {...}}` only while the human owns control | `tool_result` |
 | `screen.capture` | `{"monitor": 0, "max_width": 320–1600 (default 1280)}` | `screenshot` |
 
@@ -163,8 +167,11 @@ state    = created | planning | executing | awaiting_approval | verifying | paus
            | completed | failed | cancelled | connection_lost
 Step     = {step_id, index, description, tool, args_preview, state, error_code|null, started_at, finished_at}
            state = pending | awaiting_approval | running | succeeded | failed | rejected | skipped
-Approval = {approval_id, task_id, step_id, description, tool, args, step_hash, reason, expires_at}
+Approval = {approval_id, task_id, step_id, description, tool, args, step_hash, reason, expires_at, scope}
+scope    = {kind: "app"|"website", name, opens} | null
 ```
+
+`scope` is what one OK can cover: `approve_task` allows everything harmless there until the task ends, `approve` only this step. With `scope: null`, `approve_task` is refused with `APPROVAL_MISMATCH`. `opens` means that the step opens the app first. `scope` is part of `step_hash`.
 
 `args_preview` redacts typed text to its length; `Approval.args` shows the full arguments to the authenticated user so they can see exactly what will be sent.
 

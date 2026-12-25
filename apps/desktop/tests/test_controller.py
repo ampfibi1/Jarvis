@@ -9,6 +9,7 @@ import time
 import urllib.request
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import parse_qsl
 
 import pytest
 
@@ -16,21 +17,33 @@ from jarvis_desktop.config import Settings
 from jarvis_desktop.controller import (
     Controller,
     pairing_link,
-    parse_pairing_link,
     qr_matrix,
 )
+from jarvis_desktop.link.identity import Identity, b64
+from jarvis_desktop.link.service import LinkService
 
 
-def test_pairing_link_round_trip() -> None:
-    link = pairing_link("https://my-pc.tail1234.ts.net", "ABCD2345")
-    assert link.startswith("jarvis://pair?u=https%3A%2F%2F")
-    assert parse_pairing_link(link) == ("https://my-pc.tail1234.ts.net", "ABCD2345")
-    assert parse_pairing_link("jarvis://pair?u=http%3A%2F%2Fx&c=A") is None
-    assert parse_pairing_link("https://evil.example/pair?u=x&c=y") is None
+def _link(relay: str = "") -> LinkService:
+    return LinkService(Identity(b"\x01" * 32, "s" * 43), 1, relay=relay, direct_port=2)
+
+
+def test_pairing_link(monkeypatch) -> None:
+    monkeypatch.setattr("jarvis_desktop.link.service.own_addresses", lambda: ["192.168.1.5"])
+    link = _link("https://relay.example.com")
+    head, _, fields = pairing_link(link, "ABCD2345").partition("#")
+    assert head == "https://relay.example.com/pair"  # nothing secret before the #
+    got = dict(parse_qsl(fields))
+    assert got == {"k": b64(link.identity.public), "c": "ABCD2345", "i": link.identity.room}
+    link.direct_online = True
+    assert pairing_link(link, "ABCD2345").endswith("&d=192.168.1.5:2")
+
+    alone = _link()
+    alone.direct_online = True
+    assert pairing_link(alone, "ABCD2345").startswith("jarvis://pair?k=")
 
 
 def test_qr_matrix_shape() -> None:
-    m = qr_matrix(pairing_link("https://my-pc.tail1234.ts.net", "ABCD2345"))
+    m = qr_matrix(pairing_link(_link("https://relay.example.com"), "ABCD2345"))
     assert len(m) == len(m[0]) >= 29  # version >= 3 plus quiet zone
     assert any(any(row) for row in m)
     assert not any(m[0]) and not any(row[0] for row in m)  # quiet zone is light
@@ -48,6 +61,7 @@ def agent(tmp_path, monkeypatch) -> Iterator[tuple[Controller, Any]]:
 
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
     monkeypatch.setenv("JARVIS_PORT", str(_free_port()))
+    monkeypatch.setenv("JARVIS_DIRECT", "false")
     monkeypatch.setenv("GEMINI_API_KEY", "")
     monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", dict)
     settings = Settings.from_env()
@@ -81,18 +95,15 @@ def _pair(port: int, host: str, code: str) -> dict[str, Any]:
 def test_window_flow_pair_list_revoke_stop(agent, monkeypatch) -> None:
     c, runtime = agent
     assert c.status()["state"] == "ready"
-    assert c.public_url is None
-    assert c.start_pairing().link is None  # no remote address yet
+    with pytest.raises(RuntimeError):
+        c.start_pairing()  # a phone could not reach this PC yet
 
-    c.set_public_hostname("My-PC.tail1234.ts.net")
-    assert c.public_url == "https://my-pc.tail1234.ts.net"
-    assert runtime.state.public_hostnames == ("my-pc.tail1234.ts.net",)
-    assert Settings.from_env().public_hostnames == ("my-pc.tail1234.ts.net",)  # persisted
-
+    runtime.link.direct_online = True
     p = c.start_pairing()
-    assert parse_pairing_link(p.link or "") == ("https://my-pc.tail1234.ts.net", p.code)
-    # The phone arrives through Tailscale Serve with the public Host header.
-    body = _pair(c.settings.port, "my-pc.tail1234.ts.net", p.code)
+    assert p.code in p.link
+    # A proxy that somebody runs in front of JARVIS still works.
+    runtime.state.public_hostnames = ("pc.example.com",)
+    body = _pair(c.settings.port, "pc.example.com", p.code)
     assert body["device_id"] and body["device_secret"]
     devices = c.devices()
     assert [d["name"] for d in devices] == ["Test phone"]
@@ -118,7 +129,10 @@ def test_save_api_key_validates_and_reloads(agent, monkeypatch) -> None:
     assert stored == []
     key = "AI" + "z" * 37
     monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", lambda: {"gemini": key})
+    told: list[bool] = []
+    monkeypatch.setattr(runtime.state, "tell_status", lambda: told.append(True))
     assert c.save_api_key(f"  {key}\n") is None
+    assert told == [True]  # the phone's card closes by itself
     assert stored == [key]
     assert runtime.provider is not None
     assert c.status()["planner"] == "configured"

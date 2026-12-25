@@ -20,6 +20,7 @@ import threading
 import time
 from collections.abc import Callable, Sequence
 from ctypes import wintypes
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from jarvis_desktop.tools.desktop import (
     DesktopError,
     ImageFormat,
     MouseButton,
+    Program,
     Rect,
     Screenshot,
     UiElement,
@@ -170,6 +172,21 @@ if sys.platform == "win32":  # pragma: no cover - exercised only on Windows
     user32.IsWindow.argtypes = (wintypes.HWND,)
     WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     user32.EnumWindows.argtypes = (WNDENUMPROC, wintypes.LPARAM)
+    user32.EnumChildWindows.argtypes = (wintypes.HWND, WNDENUMPROC, wintypes.LPARAM)
+    version = ctypes.WinDLL("version")
+    version.GetFileVersionInfoSizeW.argtypes = (wintypes.LPCWSTR, ctypes.c_void_p)
+    version.GetFileVersionInfoW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+    )
+    version.VerQueryValueW.argtypes = (
+        ctypes.c_void_p,
+        wintypes.LPCWSTR,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.UINT),
+    )
 
     kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
     kernel32.OpenProcess.restype = wintypes.HANDLE
@@ -285,6 +302,29 @@ def _process_info(pid: int) -> tuple[str, bool | None, str | None]:  # pragma: n
         kernel32.CloseHandle(handle)
 
 
+@lru_cache(maxsize=64)
+def _file_description(path: str) -> str:  # pragma: no cover - Windows only
+    """What a program calls itself, for example "Google Chrome"; "" if it does not say."""
+    size = version.GetFileVersionInfoSizeW(path, None)
+    data = ctypes.create_string_buffer(size or 1)
+    if not size or not version.GetFileVersionInfoW(path, 0, size, data):
+        return ""
+    found, length = ctypes.c_void_p(), wintypes.UINT()
+
+    def query(name: str) -> bool:
+        return bool(
+            version.VerQueryValueW(data, name, ctypes.byref(found), ctypes.byref(length))
+            and length.value
+        )
+
+    if not query("\\VarFileInfo\\Translation"):
+        return ""
+    language, codepage = (ctypes.c_uint16 * 2).from_address(found.value or 0)
+    if not query(f"\\StringFileInfo\\{language:04x}{codepage:04x}\\FileDescription"):
+        return ""
+    return ctypes.wstring_at(found.value or 0, length.value).rstrip("\0").strip()
+
+
 class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
     name = "win32"
 
@@ -294,7 +334,7 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         self._abort = abort
         self._com = ComWorker()
         self._uia = UiaReader(self._com)
-        # Called with the target before every mouse move (the water bar steps aside).
+        # Called with the target before every mouse move (the water ball steps aside).
         self.before_pointer: Callable[[int, int], None] | None = None
 
     # -- helpers ---------------------------------------------------------
@@ -427,6 +467,41 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         callback = WNDENUMPROC(_collect)
         user32.EnumWindows(callback, 0)
         return [self._window_info(h) for h in hwnds]
+
+    def program(self, win: WindowInfo) -> Program | None:
+        process, path, title = win.process_name, win.image_path, ""
+        if win.class_name == "ApplicationFrameWindow":
+            # Windows draws this window for a Store app, whose own window is inside.
+            inside: set[int] = set()
+
+            def _collect(hwnd: int, _lparam: int) -> bool:
+                name = ctypes.create_unicode_buffer(64)
+                user32.GetClassNameW(hwnd, name, 64)
+                if name.value == "Windows.UI.Core.CoreWindow":
+                    pid = wintypes.DWORD()
+                    user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                    inside.add(pid.value)
+                return True
+
+            callback = WNDENUMPROC(_collect)
+            user32.EnumChildWindows(win.hwnd, callback, 0)
+            if len(inside) != 1:
+                return None
+            process, _elevated, path = _process_info(inside.pop())
+            title = win.title
+        if not path:
+            return None
+        name = _file_description(path)
+        if title and (not name or name.lower().endswith(".exe")):
+            name = title
+        return Program(process, path, name)
+
+    def page_addresses(self, hwnd: int) -> list[str]:
+        try:
+            return self._uia.page_addresses(hwnd)
+        except Exception as e:  # unknown: JARVIS then asks for every step
+            log.info("page address unavailable", extra={"fields": {"error": type(e).__name__}})
+            return []
 
     def focus_window(self, hwnd: int, timeout_s: float = 2.0) -> bool:
         if not user32.IsWindow(hwnd):

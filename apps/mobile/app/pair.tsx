@@ -2,19 +2,17 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 'react-native';
 
 import { PairForm } from '../src/features/pairing/PairForm';
-import { pairTargetFromParams } from '../src/features/pairing/pairLink';
+import { pairTarget, type PairFields } from '../src/features/pairing/pairLink';
 import { styles } from '../src/ui/components';
 import { space } from '../src/ui/theme';
 
 /**
  * Also reached by scanning the PC's QR code with the phone's own camera app:
- * jarvis://pair?u=...&c=... opens this screen with the address and code filled
- * in. The user still taps Pair to confirm.
+ * jarvis://pair?k=... opens this screen. The user still taps Connect.
  */
 export default function PairScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ u?: string; c?: string }>();
-  const initial = pairTargetFromParams(params.u, params.c);
+  const initial = pairTarget(useLocalSearchParams() as PairFields);
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <ScrollView contentContainerStyle={st.page} keyboardShouldPersistTaps="handled">

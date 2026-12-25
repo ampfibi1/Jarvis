@@ -38,7 +38,7 @@ async function fetchWithTimeout(
     throw new HttpError(
       0,
       'NETWORK',
-      'Cannot reach the PC. Is Tailscale connected on this phone and is JARVIS running?',
+      'Cannot reach the PC. Is it on, with JARVIS running and connected to the internet?',
     );
   } finally {
     clearTimeout(t);

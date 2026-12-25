@@ -40,7 +40,7 @@ def main(argv: list[str] | None = None) -> int:
         description="With no command (e.g. double-clicked): first-run setup, then serve.",
     )
     sub = parser.add_subparsers(dest="cmd")
-    sub.add_parser("setup", help="AI key, Tailscale name, Tailscale Serve (interactive)")
+    sub.add_parser("setup", help="add an AI key (interactive)")
     p_serve = sub.add_parser("serve", help="run the local agent")
     p_serve.add_argument("--fake", action="store_true", help="use the in-memory fake desktop")
     sub.add_parser("status")
@@ -83,6 +83,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     sub.add_parser("check-keyring", help="show which secret store the AI keys would use")
     sub.add_parser("doctor", help="check what works on this PC (sends nothing anywhere)")
+    p_relay = sub.add_parser("relay", help="run your own relay for phones (needs HTTPS in front)")
+    p_relay.add_argument("--host", default="127.0.0.1")
+    p_relay.add_argument("--port", type=int, default=8780)
     p_shot = sub.add_parser("screenshot", help="capture and save a PNG you choose")
     p_shot.add_argument("--out", required=True, type=Path)
     p_shot.add_argument("--monitor", type=int, default=0)
@@ -105,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
 
         try:
             has_ai = settings.local_ai is not None or bool(get_api_keys())
-            if ns.cmd == "setup" or not has_ai or not settings.public_hostnames:
+            if ns.cmd == "setup" or not has_ai:
                 settings = run_setup(settings, force=ns.cmd == "setup")
         except ConfigError as e:
             print(f"config error: {e}", file=sys.stderr)
@@ -123,6 +126,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"config error: {e}", file=sys.stderr)
             return 2
 
+    if ns.cmd == "relay":
+        return _relay(ns.host, ns.port)
     if ns.cmd == "set-api-key":
         return _set_api_key()
     if ns.cmd in ("check-ai", "check-gemini"):
@@ -164,11 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         if status != 200:
             return _print(status, body)
         print(f"Pairing code: {body['code']}  (valid {body['expires_in_s']} s, single use)")
-        if settings.public_hostnames:
-            print(f"PC address for the phone: https://{settings.public_hostnames[0]}")
-        else:
-            print("No Tailscale name yet: run 'jarvis-desktop setup' (see INSTALL.md)")
-        return 0
+        return _show_pairing(settings, str(body["code"]))
     if ns.cmd == "devices":
         if ns.action == "revoke":
             if not ns.device_id:
@@ -212,6 +213,39 @@ def main(argv: list[str] | None = None) -> int:
         ns.out.write_bytes(base64.b64decode(result.pop("image_base64")))
         return _print(status, {"saved": str(ns.out), **result})
     return 2
+
+
+def _show_pairing(settings: Settings, code: str) -> int:
+    """The QR code in the terminal, for a PC without the JARVIS window."""
+    import segno
+
+    from jarvis_desktop.controller import pairing_link
+    from jarvis_desktop.link.identity import load_identity
+    from jarvis_desktop.link.service import LinkService
+    from jarvis_desktop.runtime import direct_port
+
+    link = LinkService(
+        load_identity(settings.data_dir),
+        settings.port,
+        relay=settings.relay,
+        direct_port=direct_port(settings),
+    )
+    link.direct_online = bool(link.direct_port)  # the running agent listens, not this command
+    segno.make(pairing_link(link, code), error="l").terminal(compact=True)
+    print("Scan it with JARVIS on your phone.")
+    return 0
+
+
+def _relay(host: str, port: int) -> int:
+    import asyncio
+    import contextlib
+
+    from jarvis_desktop.link.relay import run
+
+    print(f"relay on {host}:{port}. Put a web server with HTTPS in front of it.")
+    with contextlib.suppress(KeyboardInterrupt):
+        asyncio.run(run(host, port))
+    return 0
 
 
 def _set_api_key() -> int:

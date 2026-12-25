@@ -2,25 +2,78 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+
 import pytest
 
 gui = pytest.importorskip("jarvis_desktop.gui", exc_type=ImportError)
 
 
 @pytest.mark.parametrize(
-    ("key", "conn", "phone", "step"),
+    ("phone", "tab", "shown"),
     [
-        (False, False, False, 0),
-        (False, True, True, 0),
-        (True, False, False, 1),
-        (True, False, True, 1),
-        (True, True, False, 2),
-        (True, True, True, 3),
+        (False, "home", "pair"),
+        (False, "devices", "pair"),
+        (False, "settings", "pair"),
+        (False, "ai", "ai"),
+        (True, "home", "home"),
+        (True, "devices", "devices"),
+        (True, "ai", "ai"),
+        (True, "settings", "settings"),
     ],
 )
-def test_current_step(key: bool, conn: bool, phone: bool, step: int) -> None:
-    assert gui.current_step(key, conn, phone) == step
-    assert gui.next_step(key, conn, phone)
+def test_page(phone: bool, tab: str, shown: str) -> None:
+    """The AI key never stands between the installation and the QR code."""
+    assert gui.page(phone, tab) == shown
+
+
+@pytest.mark.parametrize(
+    ("screen", "size"),
+    [
+        ((1920, 1080, 1.0), (1080, 680)),
+        ((1366, 768, 1.0), (1080, 624)),
+        ((1920, 1080, 1.5), (1620, 864)),
+        ((1280, 720, 1.25), (1180, 540)),
+    ],
+)
+def test_the_window_is_wide_on_every_screen(
+    screen: tuple[int, int, float], size: tuple[int, int]
+) -> None:
+    width, height = gui.window_size(*screen)
+    assert (width, height) == size
+    assert width > height * 1.4
+
+
+def test_when_text() -> None:
+    now = datetime(2026, 12, 25, 15, 0)
+    assert gui.when_text("2026-12-25T14:05:00", now) == "14:05"
+    assert gui.when_text("2026-12-24T23:59:00", now) == "Yesterday"
+    assert gui.when_text("2026-12-09T10:00:00", now) == "9 Dec"
+    assert gui.when_text("not a date", now) == ""
+
+
+@pytest.mark.parametrize(
+    ("state", "words"),
+    [
+        ("completed", "Done"),
+        ("failed", "Not finished"),
+        ("cancelled", "Cancelled"),
+        ("awaiting_approval", "Waiting for you"),
+        ("needs_user_input", "Waiting for you"),
+        ("paused", "Paused"),
+        ("executing", "Working"),
+    ],
+)
+def test_how_a_task_went(state: str, words: str) -> None:
+    assert gui.task_view(state)[0] == words
+
+
+def test_connection_text() -> None:
+    assert "anywhere" in gui.connection_text(True, True, False)
+    assert "same Wi-Fi" in gui.connection_text(False, False, True)
+    assert "Reconnecting" in gui.connection_text(True, False, True)
+    assert "Waiting" in gui.connection_text(True, False, False)
+    assert gui.connection_text(False, False, False) == "Not connected"
 
 
 def test_status_view() -> None:
@@ -28,6 +81,12 @@ def test_status_view() -> None:
     assert gui.status_view({"state": "stopped"})[0] == "Stopped"
     assert gui.status_view({"state": "running", "active_task": {"id": "t"}})[0] == "Working"
     assert gui.status_view({"state": "running", "active_task": None})[0] == "Ready"
+
+
+def test_without_ai_the_window_promises_only_what_works() -> None:
+    assert "instructions" in gui.status_view({"state": "ready", "planner": "configured"})[2]
+    without = gui.status_view({"state": "ready", "planner": "not_configured"})[2]
+    assert without == "Your phone can see and control this PC."
 
 
 @pytest.mark.parametrize("ended", ["completed", "failed", "cancelled"])

@@ -1,15 +1,11 @@
-"""The water bar: a small stream of water at the top of the PC's screen.
+"""The island: a ball of water at the top of the PC's screen.
 
-Once JARVIS is set up this is all that stays visible. It rests as a thin bar and
-grows only when there is something to say: a step being done, a question, an
-approval waiting on the phone, the result. This file decides what it shows and
-how it moves; water.py draws it and island_window.py puts it on the screen.
+Once JARVIS is set up this is all that stays visible, and it has no words: they are on the
+phone. It vibrates while JARVIS listens, the water in it runs while JARVIS works, and its
+colour says the rest. This file decides what it shows and how it moves; island_art.py draws
+it and island_window.py puts it on the screen.
 
-It has no fixed shape: it flows, sloshes when it is dragged, splashes and drips, and the
-desktop shows through it.
-
-The springs and "small until needed" follow Atoll (dynamic-island-windows, MIT licensed);
-see THIRD_PARTY_NOTICES.md.
+The springs follow Atoll (dynamic-island-windows, MIT licensed); see THIRD_PARTY_NOTICES.md.
 """
 
 from __future__ import annotations
@@ -18,22 +14,17 @@ import math
 from dataclasses import dataclass
 from typing import Any, Literal
 
-from jarvis_desktop.orchestration.instant import done_word
-
-Mode = Literal["idle", "working", "waiting", "control", "done", "failed", "stopped"]
+Mode = Literal[
+    "idle", "listening", "thinking", "working", "waiting", "control", "done", "failed", "stopped"
+]
 RGB = tuple[int, int, int]
 
-# Sizes in 96-dpi pixels.
-REST = (164, 22)
-OPEN_HEIGHT = 44
-MIN_OPEN, MAX_OPEN = 230, 470
-LEFT, RIGHT = 27, 27  # from the round ends to the words
-STOP_SIZE = 25
-TOP = 15  # room for splashes above the water
-MAX_SIZE = (MAX_OPEN + 40, 124)  # and below it, for falling drops
+# Across the ball, in 96-dpi pixels.
+SMALL, LARGE = 76.0, 120.0
+TOP = 10  # from the edge of the screen
+SIDE = 172  # of the window: the ball grows a little too far, and the mouse pulls water out
 
 RESULT_SECONDS = 5.0
-HELLO_SECONDS = 6.0
 FINISHED = ("completed", "failed", "cancelled")
 
 
@@ -42,88 +33,69 @@ class Look:
     lit: RGB  # thin water
     deep: RGB  # thick water
     pace: float  # how fast it flows
-    wild: float  # 0 still .. 1 splashing
+    asks: float = 0.0  # amber light from the edge
 
 
-_BLUE, _AMBER = ((143, 208, 238), (11, 63, 115)), ((255, 213, 138), (122, 67, 0))
-_GREEN, _RED = ((143, 240, 192), (10, 90, 60)), ((255, 138, 146), (176, 12, 34))
+_BLUE = ((143, 208, 238), (11, 63, 115))
+_GREEN, _RED = ((143, 240, 192), (10, 90, 60)), ((255, 138, 146), (150, 10, 30))
 
 LOOKS: dict[Mode, Look] = {
-    "idle": Look(*_BLUE, 0.7, 0.1),
-    "working": Look(*_BLUE, 1.9, 0.5),
-    "waiting": Look(*_AMBER, 1.1, 0.25),
-    "control": Look(*_GREEN, 1.0, 0.2),
-    "done": Look(*_GREEN, 1.4, 0.35),
-    "failed": Look((255, 184, 143), (128, 44, 6), 0.5, 0.1),
-    "stopped": Look(*_RED, 0.12, 0.0),
+    "idle": Look(*_BLUE, 0.7),
+    "listening": Look(*_BLUE, 0.9),
+    "thinking": Look(*_BLUE, 2.6),
+    "working": Look(*_BLUE, 3.2),
+    "waiting": Look(*_BLUE, 1.0, asks=1.0),
+    "control": Look(*_GREEN, 1.6),
+    "done": Look(*_GREEN, 1.2),
+    "failed": Look((255, 184, 143), (128, 44, 6), 0.5),
+    "stopped": Look(*_RED, 0.12),
 }
-STOP_LOOK = Look(*_RED, 0.0, 0.0)
-
-
-@dataclass(frozen=True)
-class View:
-    mode: Mode
-    text: str = ""
-    stop: bool = False  # offer the STOP button
 
 
 class Island:
-    """What the bar shows now, from the agent's status."""
+    """What the ball shows now, from the agent's status."""
 
-    def __init__(self, hello: str = "") -> None:
+    def __init__(self) -> None:
         self._running: str | None = None
-        self._note: View | None = View("done", hello) if hello else None
-        self._note_until: float | None = None
+        self._result: Mode | None = None
+        self._result_until = 0.0
 
-    def view(self, status: dict[str, Any] | None, now: float, hover: bool = False) -> View:
-        if self._note is not None and self._note_until is None:
-            self._note_until = now + HELLO_SECONDS
-        view = self._busy(status, now)
-        if view is not None:
-            return view
-        if self._note is not None and self._note_until is not None and now < self._note_until:
-            return self._note
-        self._note = None
-        return View("idle", "JARVIS is ready · click to open" if hover else "")
+    def mode(self, status: dict[str, Any] | None, now: float) -> Mode:
+        busy = self._busy(status, now)
+        if busy is not None:
+            return busy
+        if self._result is not None and now < self._result_until:
+            return self._result
+        self._result = None
+        return "idle"
 
-    def _busy(self, status: dict[str, Any] | None, now: float) -> View | None:
+    def _busy(self, status: dict[str, Any] | None, now: float) -> Mode | None:
         if status is None:
-            return View("stopped", "JARVIS is not running")
+            return "stopped"
         if status.get("state") == "stopped":
             self._running = None
-            return View("stopped", "Stopped · click to open")
+            return "stopped"
         task = status.get("active_task") or {}
         state = task.get("state")
+        human = status.get("control_owner") == "human"
         if not state or state in FINISHED:
-            if self._running and self._running == task.get("task_id"):
-                self._finish(task, now)
+            if self._running and self._running == task.get("task_id") and state != "cancelled":
+                self._result = "done" if state == "completed" else "failed"
+                self._result_until = now + RESULT_SECONDS
             self._running = None
-            if status.get("control_owner") == "human":
-                return View("control", "Controlled from your phone", stop=True)
-            return None
+            voice = status.get("voice")
+            if voice == "listening":
+                return "listening"
+            if voice == "thinking":
+                return "thinking"
+            return "control" if human else None
         self._running = task.get("task_id")
-        self._note = None
-        if status.get("pending_approvals"):
-            return View("waiting", "Needs your OK on your phone", stop=True)
-        if state == "needs_user_input":
-            return View("waiting", str(task.get("question") or "Has a question"), stop=True)
-        if status.get("control_owner") == "human":
-            return View("control", "Controlled from your phone", stop=True)
-        if state in ("paused", "connection_lost"):
-            return View("waiting", str(task.get("message") or "Paused"), stop=True)
-        step = next(
-            (s for s in reversed(task.get("steps") or []) if s.get("state") == "running"), None
-        )
-        text = (step or {}).get("description") or task.get("instruction") or "Working"
-        return View("working", str(text), stop=True)
-
-    def _finish(self, task: dict[str, Any], now: float) -> None:
-        if task.get("state") == "cancelled":
-            return
-        ok = task.get("state") == "completed"
-        text = task.get("message") or (done_word(task.get("language") or "en") if ok else "")
-        self._note = View("done" if ok else "failed", str(text or "That did not work"))
-        self._note_until = now + RESULT_SECONDS
+        self._result = None
+        if status.get("pending_approvals") or state == "needs_user_input":
+            return "waiting"
+        if human:
+            return "control"
+        return "waiting" if state in ("paused", "connection_lost") else "working"
 
 
 class Spring:
@@ -152,7 +124,50 @@ class Spring:
         return self.value == self.target
 
 
-def open_width(text_width: float, stop: bool) -> float:
-    """Width of the grown stream for a text this wide."""
-    wanted = text_width + LEFT + RIGHT + (STOP_SIZE if stop else 0)
-    return min(MAX_OPEN, max(MIN_OPEN, wanted))
+def murmur(clock: float) -> float:
+    """How strongly the ball vibrates. Made up: the PC does not hear how loud the voice is."""
+    wave = 0.45 + 0.35 * math.sin(clock * 2.3) * math.sin(clock * 0.9)
+    return wave + 0.25 * abs(math.sin(clock * 5.1))
+
+
+class Stir:
+    """The mouse in the water: rings run from where it is, and water follows it and swings back.
+
+    Places are in radii of the ball, from its middle.
+    """
+
+    def __init__(self) -> None:
+        self._x = self._y = 0.0
+        self._force = 0.0
+        self._out = [0.0, 0.0]  # how far the water is pulled out, and how fast it moves
+        self._speed = [0.0, 0.0]
+
+    def move(self, x: float, y: float) -> None:
+        if self._force > 0.1:  # else: the mouse has only just come
+            for i, by in enumerate((x - self._x, y - self._y)):
+                self._speed[i] = max(-4.0, min(4.0, self._speed[i] + 5.0 * by))
+        self._x, self._y = x, y
+        self._force = min(1.0, self._force + 0.2)
+
+    def step(self, dt: float) -> None:
+        self._force *= math.exp(-1.8 * dt)
+        while dt > 0:  # small steps stay calm after a late picture
+            by = min(dt, 0.01)
+            for i in (0, 1):
+                self._speed[i] -= (130.0 * self._out[i] + 7.0 * self._speed[i]) * by
+                self._out[i] += self._speed[i] * by
+            dt -= by
+
+    @property
+    def calm(self) -> bool:
+        return self._force < 0.04
+
+    @property
+    def touch(self) -> tuple[float, float, float]:
+        return self._x, self._y, self._force
+
+    @property
+    def pull(self) -> tuple[float, float]:
+        """For the drawing, where the water sticks out on the other side of this."""
+        far = max(1.0, math.hypot(*self._out) / 0.35)
+        return -self._out[0] / far, -self._out[1] / far

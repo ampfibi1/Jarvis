@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 
-import type { Approval } from '../../protocol/types';
+import type { Approval, Decision } from '../../protocol/types';
 import { clockOffset, describeError, respondApproval } from '../../services/session';
 import { Button, ErrorText, styles } from '../../ui/components';
 import { Icon } from '../../ui/Icon';
@@ -11,17 +11,27 @@ import { secondsLeft, useNow } from '../../util/useNow';
 /** Keeps the buttons in sight while the clock runs. */
 const MAX_PREVIEW = 150;
 
-/** Shows exactly what will run (tool + full args) and asks Approve / Reject. */
+/** "Let JARVIS work in Calculator for this task?" */
+function question({ kind, name, opens }: NonNullable<Approval['scope']>): string {
+  if (opens) return `Let JARVIS open ${name} and work in it for this task?`;
+  return `Let JARVIS work ${kind === 'website' ? 'on' : 'in'} ${name} for this task?`;
+}
+
+/**
+ * Asks once for an app or website, or shows exactly what one step will do (tool + full args).
+ */
 export function ApprovalCard({ approval }: { approval: Approval }) {
   const now = useNow(1000);
   const left = secondsLeft(approval.expires_at, now + clockOffset());
   const expired = left <= 0;
-  const [busy, setBusy] = useState<'approve' | 'reject' | null>(null);
+  const [busy, setBusy] = useState<Decision | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const [width, setWidth] = useState(0);
+  const { scope } = approval;
+  const [details, setDetails] = useState(false);
 
-  const respond = async (decision: 'approve' | 'reject') => {
+  const respond = async (decision: Decision) => {
     setBusy(decision);
     setError(null);
     try {
@@ -34,12 +44,24 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
   };
 
   // The PC names the setting behind a rule; that is for its owner's settings file.
-  const reason = approval.reason.replace(/\s*\(JARVIS_\w+=\w+\)/, '');
+  const reason = approval.reason.replace(/\s*\(JARVIS_\w+=\w+\)/, '').replace(/^./, (c) => c.toUpperCase());
   // Wrapped, never cut off. Line breaks inside a value are escaped, so only the layout changes.
   const sent = JSON.stringify(approval.args, null, 1).replace(/\n\s*/g, ' ');
   const p = approval.preview;
   // The picture shrinks to the card, and the circle with it.
   const scale = p && width > 0 ? Math.min(1, width / p.width, MAX_PREVIEW / p.height) : 1;
+
+  const exact = !scope || details;
+  const button = (title: string, decision: Decision, variant: 'primary' | 'secondary' | 'danger') => (
+    <Button
+      title={title}
+      variant={variant}
+      style={scope && decision === 'approve_task' ? undefined : { flex: 1 }}
+      busy={busy === decision}
+      disabled={busy !== null || expired}
+      onPress={() => void respond(decision)}
+    />
+  );
 
   return (
     <View style={st.card}>
@@ -53,11 +75,18 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
 
       <View style={{ padding: space.lg, gap: space.md }}>
         <View style={{ gap: space.xs }}>
-          <Text style={[type.body, font.medium]}>{approval.description}</Text>
-          {reason ? <Text style={type.secondary}>{reason}</Text> : null}
+          <Text style={[type.body, font.medium]}>{scope ? question(scope) : approval.description}</Text>
+          {scope ? (
+            <>
+              <Text style={type.secondary}>First: {approval.description}</Text>
+              <Text style={type.secondary}>It still asks before it sends, deletes or pays for something.</Text>
+            </>
+          ) : reason ? (
+            <Text style={type.secondary}>{reason}</Text>
+          ) : null}
         </View>
 
-        {p ? (
+        {p && exact ? (
           <View style={{ gap: 6 }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
             <View style={[st.preview, { width: p.width * scale, height: p.height * scale }]}>
               <Image
@@ -72,38 +101,43 @@ export function ApprovalCard({ approval }: { approval: Approval }) {
           </View>
         ) : null}
 
-        {approval.target_window ? (
+        {approval.target_window && exact ? (
           <Fact label="Window">
             <Text style={[type.secondary, { color: colors.text }]}>
               {approval.target_window.title ?? '(untitled)'} ({approval.target_window.process})
             </Text>
           </Fact>
         ) : null}
-        <Fact label="Exactly what will be sent">
-          <View style={st.code}>
-            <Text selectable style={type.mono}>
-              <Text style={{ color: colors.text }}>{approval.tool}</Text> {sent}
-            </Text>
-          </View>
-        </Fact>
+        {exact ? (
+          <Fact label="Exactly what will be sent">
+            <View style={st.code}>
+              <Text selectable style={type.mono}>
+                <Text style={{ color: colors.text }}>{approval.tool}</Text> {sent}
+              </Text>
+            </View>
+          </Fact>
+        ) : null}
         <ErrorText>{error}</ErrorText>
-        <View style={styles.row}>
-          <Button
-            title="Reject"
-            variant="danger"
-            style={{ flex: 1 }}
-            busy={busy === 'reject'}
-            disabled={busy !== null || expired}
-            onPress={() => void respond('reject')}
-          />
-          <Button
-            title="Approve"
-            style={{ flex: 1 }}
-            busy={busy === 'approve'}
-            disabled={busy !== null || expired}
-            onPress={() => void respond('approve')}
-          />
-        </View>
+        {scope ? (
+          <View style={{ gap: space.sm }}>
+            {button('OK', 'approve_task', 'primary')}
+            <View style={styles.row}>
+              {button('No', 'reject', 'secondary')}
+              {button('Only this step', 'approve', 'secondary')}
+            </View>
+            <Button
+              small
+              title={details ? 'Hide details' : 'Show details'}
+              variant="ghost"
+              onPress={() => setDetails(!details)}
+            />
+          </View>
+        ) : (
+          <View style={styles.row}>
+            {button('Reject', 'reject', 'danger')}
+            {button('Approve', 'approve', 'primary')}
+          </View>
+        )}
       </View>
     </View>
   );

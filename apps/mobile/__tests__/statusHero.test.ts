@@ -10,7 +10,7 @@ describe('heroText', () => {
     expect(heroText('reconnecting', false, false).tone).toBe('warn');
     const off = heroText('offline', false, false);
     expect(off.tone).toBe('bad');
-    expect(off.detail).toMatch(/Tailscale/);
+    expect(off.detail).toMatch(/JARVIS runs there/);
     expect(heroText('idle', false, false).tone).toBe('bad');
   });
 });
