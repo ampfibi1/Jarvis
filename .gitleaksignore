@@ -1,2 +1,4 @@
-# The PUBLIC key of the published Noise test vector (project cacophony), not a secret.
+# The PUBLIC key of the published Noise test vector (project cacophony), not a secret:
+# once in hex, once in base64url.
 d225a4db8dba94475676ae090109a430d4724cbe:apps/mobile/__tests__/link.test.ts:generic-api-key:11
+d225a4db8dba94475676ae090109a430d4724cbe:apps/mobile/__tests__/link.test.ts:generic-api-key:63
