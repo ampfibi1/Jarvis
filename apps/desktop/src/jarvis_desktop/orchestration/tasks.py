@@ -32,7 +32,7 @@ from jarvis_desktop.ai.prompts import build_step_prompt
 from jarvis_desktop.ai.provider import AgentProvider, ProviderError
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor
-from jarvis_desktop.orchestration.instant import BROWSER_PROCESSES, Instant, done_word, match
+from jarvis_desktop.orchestration.instant import Instant, done_word, match
 from jarvis_desktop.orchestration.routines import (
     ASK_AI,
     in_window,
@@ -42,6 +42,7 @@ from jarvis_desktop.orchestration.routines import (
 )
 from jarvis_desktop.orchestration.words import REMEMBER_RE, RISKY_CLICK_RE, SAVE_AS_RE
 from jarvis_desktop.protocol.envelopes import ErrorCode
+from jarvis_desktop.security.apps import BROWSER_PROCESSES
 from jarvis_desktop.security.policy import Verdict, decide
 from jarvis_desktop.storage.audit import redact_args, truncate_title
 from jarvis_desktop.storage.database import Database

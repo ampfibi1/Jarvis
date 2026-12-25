@@ -16,6 +16,7 @@ from jarvis_desktop.tools.desktop import (
     ActionAbortedError,
     ImageFormat,
     MouseButton,
+    Program,
     Rect,
     Screenshot,
     UiElement,
@@ -53,7 +54,10 @@ class FakeDesktopAdapter:
     indicator: str | None = None
     name: str = "fake"
     _next_hwnd: int = 1000
-    _next_pid: int = 5000
+    _next_pid: int = 5_000_000  # above any real one
+    # What is really behind a window (None: unknown), and the pages it shows.
+    programs: dict[int, Program | None] = field(default_factory=dict)
+    addresses: dict[int, list[str]] = field(default_factory=dict)
 
     # --- helpers for tests -------------------------------------------------
     def add_window(
@@ -127,6 +131,13 @@ class FakeDesktopAdapter:
 
     def list_windows(self) -> list[WindowInfo]:
         return list(self.windows)
+
+    def program(self, win: WindowInfo) -> Program | None:
+        plain = Program(win.process_name, win.image_path, "")
+        return self.programs.get(win.hwnd, plain)
+
+    def page_addresses(self, hwnd: int) -> list[str]:
+        return self.addresses.get(hwnd, [])
 
     def focus_window(self, hwnd: int, timeout_s: float = 2.0) -> bool:
         self.calls.append(("focus_window", hwnd))

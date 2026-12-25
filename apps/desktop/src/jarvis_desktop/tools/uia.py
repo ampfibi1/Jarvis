@@ -18,6 +18,7 @@ READ_TIMEOUT_S = 3.0
 MAX_TEXT = 160
 TEXT_TIMEOUT_S = 6.0
 MAX_DOCUMENTS = 40
+MAX_DEPTH = 200
 SHORT_TEXT = 200  # less than this is a search box rather than a document
 _CUIAUTOMATION = "{ff48dba4-60ef-4201-aa87-54103eef594e}"
 _TREE_DESCENDANTS = 4
@@ -83,6 +84,43 @@ class UiaReader:
     def text(self, hwnd: int, limit: int) -> str:
         """The text of a window's document, also what is scrolled out of sight."""
         return self._worker.call(lambda: self._text(hwnd, limit), TEXT_TIMEOUT_S)
+
+    def page_addresses(self, hwnd: int) -> list[str]:
+        return self._worker.call(lambda: self._page_addresses(hwnd), READ_TIMEOUT_S)
+
+    def _page_addresses(self, hwnd: int) -> list[str]:
+        """The browser gives each page as a document whose value is its address.
+
+        Only the outermost documents count: a page can put documents of its own, with
+        any value, inside. The address bar is not used, because it also shows what was
+        typed but not opened, and a page can contain a box that looks just like it.
+        """
+        if self._automation is None:
+            self._connect()
+        automation = self._automation
+        root = automation.ElementFromHandle(hwnd)
+        shown = automation.CreateAndCondition(
+            automation.CreatePropertyCondition(_TYPE, _DOCUMENT),
+            automation.CreatePropertyCondition(_OFFSCREEN, False),
+        )
+        found = root.FindAll(_TREE_DESCENDANTS, shown)
+        if found.Length > MAX_DOCUMENTS:
+            return []
+        return [
+            str(found.GetElement(i).GetCurrentPropertyValue(_VALUE) or "")
+            for i in range(found.Length)
+            if not self._inside_document(found.GetElement(i), root)
+        ]
+
+    def _inside_document(self, element: Any, root: Any) -> bool:
+        walker = self._automation.RawViewWalker
+        for _ in range(MAX_DEPTH):
+            element = walker.GetParentElement(element)
+            if not element or self._automation.CompareElements(element, root):
+                return False
+            if element.CurrentControlType == _DOCUMENT:
+                return True
+        raise RuntimeError("page is nested too deeply")
 
     def _text(self, hwnd: int, limit: int) -> str:
         if self._automation is None:
