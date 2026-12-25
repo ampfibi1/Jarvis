@@ -50,6 +50,8 @@ FILE_KEYS = frozenset(
         "JARVIS_LOCAL_AI_URL",
         "JARVIS_LOCAL_AI_MODEL",
         "JARVIS_ISLAND",
+        "JARVIS_PC_VOICE",
+        "JARVIS_SPEAK",
         "JARVIS_ISLAND_PLACE",  # up to 0.8 the bar could be moved: still in some files, unused
         "JARVIS_RELAY_URL",
         "JARVIS_DIRECT",
@@ -296,6 +298,8 @@ class Settings:
     ai_click_approval: str = "app"
     ai_url_allowlist: tuple[str, ...] = DEFAULT_AI_URL_HOSTS
     island: bool = True  # the water ball at the top of the screen
+    pc_voice: bool = True  # talking with the microphone of the PC: the button and the keys
+    speak: bool = True  # say the answers to that aloud
 
     @property
     def db_path(self) -> Path:
@@ -358,6 +362,8 @@ class Settings:
             ai_click_approval=click_mode,
             ai_url_allowlist=url_hosts,
             island=_bool(env, "JARVIS_ISLAND", True),
+            pc_voice=_bool(env, "JARVIS_PC_VOICE", True),
+            speak=_bool(env, "JARVIS_SPEAK", True),
             bind_host=validate_bind_host(env.get("JARVIS_BIND_HOST", "127.0.0.1")),
             port=_int(env, "JARVIS_PORT", 8765, 1024, 65535),
             log_level=level,

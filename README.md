@@ -28,13 +28,22 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 - **It follows the conversation.** *"Now subtract 8 from that"* and *"do it again"* just work.
 - **It speaks your language.** Talk or type in any language the AI knows, mixed ones like Banglish too. JARVIS
   answers in the same one. "Stop" is understood in about 40 languages.
+- **No phone needed at the desk.** Press **Talk** in the JARVIS window or **Ctrl+Alt+J** in any program, and speak
+  to the PC's own microphone. A phone can be connected at the same time, or later. The microphone is on only after
+  you press, and a switch in the settings turns all of it off.
 - **Simple things are instant.** *"Open Notepad"* or *"volume up"* need no AI call and even work without an AI
   key. Scrolling and opening the calculator or browser work like this in 67 languages; other languages use the AI.
 - **It stays out of your way.** After setup the PC shows only a ball of real-looking water at the top of the
-  screen. It vibrates while you speak, and its water runs while JARVIS works. Click it and it
-  becomes the JARVIS window; close the window and it is a ball again.
+  screen. It vibrates while you speak, and its water runs while JARVIS works. Click it: the ball falls, flows
+  out to every side and becomes the JARVIS window. Close the window and it is a ball again.
 
-  ![The water bar: resting, showing steps in English and Bangla, asking for an OK, done](docs/media/water-bar.gif)
+  ![The water ball falls, spreads out as water and becomes the JARVIS window; closing the window turns it back into the ball](docs/media/ball-to-window.gif)
+
+  The water is transparent and never stands still. Move the mouse over it to make rings and drops.
+
+  ![The water ball close up: text shows through it, and the mouse makes rings in it](docs/media/water-ball.gif)
+
+  <sub>Drawn by the program's own water code on a plain background, with invented tasks.</sub>
 
 - **One app on every screen.** The same calm design on a phone, a tablet and a computer.
 
@@ -78,6 +87,7 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 |---|---|
 | **Asks first** | JARVIS needs your OK once for each app or website it works in, and it ends with the task. Before it sends, deletes, pays, presses Enter or opens an unknown website it asks again, with the real button name and a picture of the spot. A switch on the PC makes it ask before every click. |
 | **STOP always works** | A red button on the phone, one in the PC window, **Ctrl+Alt+Shift+S**, or just say *"stop"*. |
+| **Its own microphone sleeps** | The PC listens only after you press Talk, never by itself, and stops after 15 seconds of silence. An OK is always a click, never a word, because a microphone also hears the television. |
 | **No command line** | The AI can only use a fixed list of tools. It cannot run commands or scripts. |
 | **Private connection** | Built in, nothing else to install. The QR code gives the phone your PC's key, and everything between them is end-to-end encrypted. Away from home it passes through a relay that [cannot read it](docs/SECURITY.md#the-connection-between-phone-and-pc). No open port, no account. |
 | **Your keys stay home** | AI keys are kept in Windows Credential Manager, never on the phone. |
@@ -113,7 +123,7 @@ You need a Windows 10/11 PC, a phone or any device with a browser, and one free 
 Step by step, with every screen explained: **[docs/INSTALL.md](docs/INSTALL.md)**. JARVIS has no paid certificate
 yet, so Windows warns about the downloaded file: [what that means](docs/INSTALL.md#about-the-warnings).
 
-No phone at hand? The PC part works alone:
+No phone at hand? Choose **Use this PC** next to the QR code, add the free AI key and press **Talk**. Or type:
 
 ```powershell
 jarvis-desktop task "open notepad and write a haiku about rain"

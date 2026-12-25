@@ -673,52 +673,64 @@ MOD_NOREPEAT = 0x4000
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
 STOP_HOTKEY_LABEL = "Ctrl+Alt+Shift+S"
-_STOP_HOTKEY_ID = 0x4A53  # arbitrary, app-private
-_STOP_HOTKEY_MODS = MOD_CONTROL | MOD_ALT | MOD_SHIFT | MOD_NOREPEAT
-_STOP_HOTKEY_VK = 0x53  # 'S'
+TALK_HOTKEY_LABEL = "Ctrl+Alt+J"
 
 
-class StopHotkey:  # pragma: no cover - Windows only
-    """System-wide hotkey that latches the emergency stop from any app.
+class Hotkey:  # pragma: no cover - Windows only
+    """Keys that work in any program.
 
-    Runs its own thread with a Win32 message loop. It only ever *stops*;
-    resuming still needs an authenticated command.
+    Runs its own thread with a Win32 message loop. ``on_press`` is called there.
     """
 
-    def __init__(self, on_press: Callable[[], None]) -> None:
+    _ID = 0x4A53  # arbitrary; each thread has its own
+
+    def __init__(self, on_press: Callable[[], None], key: str, mods: int) -> None:
         self._on_press = on_press
+        self._key, self._mods = ord(key), mods | MOD_NOREPEAT
         self._thread: threading.Thread | None = None
         self._thread_id = 0
         self._ready = threading.Event()
         self._registered = False
 
     def start(self, timeout_s: float = 2.0) -> bool:
-        self._thread = threading.Thread(target=self._run, name="jarvis-stop-hotkey", daemon=True)
+        """False when another program has these keys."""
+        self._thread = threading.Thread(target=self._run, name="jarvis-hotkey", daemon=True)
         self._thread.start()
         self._ready.wait(timeout_s)
         return self._registered
 
     def _run(self) -> None:
         self._thread_id = int(kernel32.GetCurrentThreadId())
-        self._registered = bool(
-            user32.RegisterHotKey(None, _STOP_HOTKEY_ID, _STOP_HOTKEY_MODS, _STOP_HOTKEY_VK)
-        )
+        self._registered = bool(user32.RegisterHotKey(None, self._ID, self._mods, self._key))
         self._ready.set()
         if not self._registered:
             return
         msg = wintypes.MSG()
         try:
             while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
-                if msg.message == WM_HOTKEY and msg.wParam == _STOP_HOTKEY_ID:
+                if msg.message == WM_HOTKEY and msg.wParam == self._ID:
                     try:
                         self._on_press()
                     except Exception:
-                        log.exception("stop hotkey handler failed")
+                        log.exception("hotkey handler failed")
         finally:
-            user32.UnregisterHotKey(None, _STOP_HOTKEY_ID)
+            user32.UnregisterHotKey(None, self._ID)
 
     def close(self) -> None:
         if self._registered and self._thread_id:
             user32.PostThreadMessageW(self._thread_id, WM_QUIT, 0, 0)
         if self._thread is not None:
             self._thread.join(timeout=2.0)
+
+
+class StopHotkey(Hotkey):  # pragma: no cover - Windows only
+    """Latches the emergency stop from any app. It only ever *stops*; resuming still
+    needs an authenticated command."""
+
+    def __init__(self, on_press: Callable[[], None]) -> None:
+        super().__init__(on_press, "S", MOD_CONTROL | MOD_ALT | MOD_SHIFT)
+
+
+class TalkHotkey(Hotkey):  # pragma: no cover - Windows only
+    def __init__(self, on_press: Callable[[], None]) -> None:
+        super().__init__(on_press, "J", MOD_CONTROL | MOD_ALT)

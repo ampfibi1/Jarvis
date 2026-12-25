@@ -32,6 +32,7 @@ from jarvis_desktop.config import ConfigError, Settings
 from jarvis_desktop.controller import Controller, Pairing, qr_matrix
 from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.logging_setup import configure_logging
+from jarvis_desktop.note import Action, from_here, note_for, pending
 from jarvis_desktop.security.secrets import GEMINI
 from jarvis_desktop.water_ball import WaterBall
 from jarvis_desktop.window_kit import (
@@ -56,6 +57,8 @@ log = logging.getLogger("jarvis_desktop")
 LOCAL = "local"  # the page for the user's own AI, next to the key services
 OWN_AI = "An AI on this PC"
 RELEASES_URL = "https://github.com/ampfibi1/Jarvis/releases/latest"
+TALK_KEYS = ("Ctrl", "Alt", "J")
+MICROPHONE_SETTINGS = "ms-settings:privacy-microphone"
 
 Tab = Literal["home", "devices", "ai", "settings"]
 Page = Literal["pair", "home", "devices", "ai", "settings"]
@@ -77,10 +80,11 @@ def _redirect_stdio(data_dir: Path) -> None:
         sys.stderr = sys.stderr or stream
 
 
-def page(has_phone: bool, tab: Tab) -> Page:
-    """What the window shows. Seeing and controlling the PC needs no AI, so a missing
-    key never stands between the installation and the QR code."""
-    return tab if has_phone or tab == "ai" else "pair"
+def page(set_up: bool, tab: Tab) -> Page:
+    """What the window shows. ``set_up``: a phone is connected, or there is an AI to talk to
+    at the PC. Seeing and controlling the PC needs no AI, so a missing key never stands
+    between the installation and the QR code."""
+    return tab if set_up or tab == "ai" else "pair"
 
 
 def window_size(wide: int, high: int, scale: float) -> tuple[int, int]:
@@ -128,8 +132,11 @@ def connection_text(relay: bool, relay_online: bool, direct_online: bool) -> str
     return "Waiting for the internet connection…" if relay else "Not connected"
 
 
-def status_view(status: dict[str, Any] | None) -> tuple[str, str, str]:
-    """(short label, colour, sentence) for the agent status."""
+def status_view(
+    status: dict[str, Any] | None, phone: bool = True, talk: bool = False
+) -> tuple[str, str, str]:
+    """(short label, colour, sentence) for the agent status. ``phone``: one is connected;
+    ``talk``: this PC has a Talk button."""
     if status is None:
         return "Offline", RED_TEXT, "JARVIS is not running. Close and reopen this window."
     if status.get("state") == "stopped":
@@ -138,10 +145,16 @@ def status_view(status: dict[str, Any] | None) -> tuple[str, str, str]:
     task = status.get("active_task")
     if task and task.get("state") not in ("completed", "failed", "cancelled"):
         if task.get("state") in ("awaiting_approval", "needs_user_input"):
-            return "Waiting for you", AMBER, "JARVIS has a question. Answer it on your phone."
+            where = "at the top of the screen" if from_here(task) else "on your phone"
+            return "Waiting for you", AMBER, f"JARVIS has a question. Answer it {where}."
         return "Working", ACCENT, "Doing a task. Press STOP to end it."
     if status.get("planner") == "not_configured":
         return "Ready", GREEN, "Your phone can see and control this PC."
+    if talk:
+        rest = ", or use your phone" if phone else ""
+        return "Ready", GREEN, f"Press Talk and say what to do{rest}."
+    if not phone:
+        return "Ready", GREEN, "Connect a phone, or turn on talking on this PC in the settings."
     return "Ready", GREEN, "Your phone can give instructions."
 
 
@@ -277,6 +290,11 @@ class JarvisWindow:
         self._key_service: str | None = None  # whose instructions are open
         self._key_busy = False
 
+        self.talk = controller.talk()
+        self.talk_wanted = threading.Event()  # the keys for it were pressed
+        self.talk_keys: Any = None
+        self.note: Any = None  # the words under the ball
+
         self.island: Any = None
         self.door: Any = None  # the water between the ball and this window
         self._hidden = False  # only the water ball is on the screen
@@ -364,18 +382,20 @@ class JarvisWindow:
 
     @property
     def page(self) -> Page:
-        return page(bool(self.devices), self.tab)
+        return page(self.set_up, self.tab)
 
     # --- the water ball --------------------------------------------------------------
     @property
     def set_up(self) -> bool:
-        return bool(self.devices)
+        return bool(self.devices) or self.c.has_ai()
 
     def settle(self) -> None:
         """Show the bar once setup is finished, and the window while it is not."""
         if not self.devices_loaded:
             return
-        if self.set_up and self.c.settings.island and self.island is None and self.start_island():
+        ball = self.set_up and self.c.settings.island and self.island is None
+        # With a phone the PC is out of the way now. Without one, Talk is in this window.
+        if ball and self.start_island() and self.devices:
             self.hide()
         if self._hidden and self.island is None:
             self.show()
@@ -391,6 +411,7 @@ class JarvisWindow:
                 lambda: None if self.server_failed() else self.c.live_status(),
                 self.show,
                 self.ball_away,
+                lambda: self.talk.loudness if self.talk.on else None,
             )
         except Exception:  # JARVIS works without it
             log.exception("the water ball could not start")
@@ -401,14 +422,13 @@ class JarvisWindow:
             self.door = WaterDoor(self.root, self.island)
         except Exception:  # then the window opens like any other
             log.exception("the water between ball and window could not start")
-        self.c.before_pointer(self.let_through)
         return True
 
     def let_through(self, x: int, y: int) -> None:
         """JARVIS is about to use the mouse there. Called from the agent's thread."""
-        for water in (self.island, self.door):
-            if water is not None:
-                water.let_through(x, y)
+        for ours in (self.island, self.door, self.note):
+            if ours is not None:
+                ours.let_through(x, y)
 
     @property
     def is_open(self) -> bool:
@@ -429,7 +449,6 @@ class JarvisWindow:
 
     def stop_island(self) -> None:
         if self.island is not None:
-            self.c.before_pointer(None)
             if self.door is not None:
                 self.door.destroy()
                 self.door = None
@@ -467,6 +486,99 @@ class JarvisWindow:
             self.root.lift()
             self.root.focus_force()
 
+    # --- talking at this PC -------------------------------------------------------------
+    def start_talking(self) -> None:
+        """The keys and the note. Not before the window runs: tests do without."""
+        if sys.platform == "win32":
+            from jarvis_desktop.note_window import NoteWindow
+
+            self.note = NoteWindow(self.root, self.answer_note)
+        self.c.before_pointer(self.let_through)
+        self.set_keys()
+        self.follow_talk()
+
+    def set_keys(self) -> None:
+        """The shortcut works while talking on this PC is switched on."""
+        if self.talk_keys is not None:
+            self.talk_keys.close()
+            self.talk_keys = None
+        if self.c.settings.pc_voice and sys.platform == "win32":
+            from jarvis_desktop.tools.win32 import TalkHotkey
+
+            keys = TalkHotkey(self.talk_wanted.set)
+            if keys.start():
+                self.talk_keys = keys
+            else:
+                log.warning("another program uses the keys for talking")
+
+    def follow_talk(self) -> None:
+        if self.talk_wanted.is_set():
+            self.talk_wanted.clear()
+            self.toggle_talk()
+        self.update_note()
+        self.root.after(100, self.follow_talk)
+
+    def update_note(self) -> None:
+        if self.note is None:
+            return
+        status = self.c.live_status()
+        moving = self.door is not None and self.door.holds_ball
+        self.note.show(None if moving else note_for(self.talk.view, status), pending(status))
+
+    def toggle_talk(self) -> None:
+        """The Talk button and the keys. The window makes room: JARVIS works in the program
+        that was in front before it."""
+        if self.talk.on:
+            self.talk.end()
+            return
+        self.talk.start()
+        if self.is_open and self.note is not None:
+            if self.island is not None:
+                self.hide()
+            else:
+                self.root.iconify()
+
+    def answer_note(self, action: Action, approval: str | None) -> None:
+        """A button on the note was pressed."""
+        if action == "talk":
+            self.talk.start()
+        elif action == "end":
+            self.talk.end()
+            self.talk.forget()
+        elif action == "ai":
+            self.talk.forget()
+            self.open_ai()
+            self.show()
+        elif action == "resume":
+            self.talk.forget()
+            self.resume()
+        elif action == "microphone":
+            self.talk.forget()
+            webbrowser.open(MICROPHONE_SETTINGS)
+        else:
+            now = pending(self.c.live_status())
+            if now is None or now["approval_id"] != approval:
+                return  # answered on the phone meanwhile, or too late
+
+            def done(problem: Any) -> None:
+                if problem:
+                    kit.ask(self.root, "That did not work", str(problem))
+
+            self.in_background(lambda: self.c.answer_approval(now, action), done)
+
+    def toggle_pc_voice(self) -> None:
+        self.c.set_pc_voice(not self.c.settings.pc_voice)
+        if not self.c.settings.pc_voice:
+            self.talk.end()
+        self.set_keys()
+
+    def toggle_speak(self) -> None:
+        self.c.set_speak(not self.c.settings.speak)
+
+    def use_without_phone(self) -> None:
+        """From the first page: talking at the PC needs only the AI key."""
+        self.open_ai()
+
     def _water_moves(self) -> bool:
         return self.door is not None and bool(self.door.possible())
 
@@ -495,9 +607,9 @@ class JarvisWindow:
         if not self.devices_loaded:
             view = ("loading",)
         elif self.page in ("home", "devices"):
-            view = (self.page, tuple(d["device_id"] for d in self.devices))
+            view = (self.page, self.set_up, tuple(d["device_id"] for d in self.devices))
         else:
-            view = (self.page,)
+            view = (self.page, self.set_up)
         if view == self.view and not force:
             self.update_dynamic()
             return
@@ -505,7 +617,7 @@ class JarvisWindow:
         self.qr = None
         self.live = []
         self.chosen.set(self.tab)
-        if self.devices:
+        if self.set_up:
             self.side.pack(side="left", fill="y", before=self.sheet)
             self.sheet.pack_configure(padx=(0, px(8)))
         else:  # the first page is about one thing
@@ -584,7 +696,7 @@ class JarvisWindow:
     def render_services(self) -> None:
         """Which free AI to use. Its instructions open after the choice."""
         saved = self.c.saved_services()
-        if not self.devices:  # no menu yet
+        if not self.set_up:  # no menu yet
             self._back("Back", self.close_ai)
         self._heading(
             "Talking and AI",
@@ -761,6 +873,13 @@ class JarvisWindow:
                 side="left"
             )
             button(row, "Get the app", _open(RELEASES_URL), "Page").pack(side="left")
+        if self.c.settings.pc_voice and sys.platform == "win32":
+            row = ttk.Frame(words)
+            row.pack(anchor="w")
+            ttk.Label(row, text="No phone? Talk to this PC directly", style="Muted.TLabel").pack(
+                side="left"
+            )
+            button(row, "Use this PC", self.use_without_phone, "Page").pack(side="left")
         card = Panel(code, padding=28)
         self.qr = QrPanel(card, explain=not camera)
         self.qr.frame.pack(fill="x", pady=(px(8), 0))
@@ -777,7 +896,8 @@ class JarvisWindow:
     # --- home ------------------------------------------------------------------------
     def render_home(self) -> None:
         now = Panel(self.body)
-        WaterBall(now, 146, self.c.live_status).pack(side="left", padx=(0, px(24)))
+        ball = WaterBall(now, 146, self.c.live_status)
+        ball.pack(side="left", padx=(0, px(24)))
         words = ttk.Frame(now, style="Card.TFrame")
         words.pack(side="left", fill="x", expand=True)
         title = ttk.Label(words, style="Card.Title.TLabel")
@@ -787,12 +907,16 @@ class JarvisWindow:
         reach = Words(words, style="Card.Muted.TLabel")
         reach.pack(fill="x", pady=(px(12), 0))
         self.resume_btn = button(now, "Resume", self.resume, "Primary")
+        if self.can_talk:
+            ball.configure(cursor="hand2")
+            ball.bind("<ButtonRelease-1>", lambda _e: self.press_talk())
+            self._talk_button(now, words)
 
         def refresh() -> None:
             label, _colour, text = self._state()
             title.config(text=label)
             sentence.config(text=text)
-            reach.config(text=self.connection())
+            reach.config(text=self.connection() if self.devices else "")
             stopped = self.status is not None and self.status.get("state") == "stopped"
             if stopped and not self.resume_btn.winfo_manager():
                 self.resume_btn.pack(side="right", padx=(px(16), 0), before=words)
@@ -806,10 +930,13 @@ class JarvisWindow:
         self._recent(left)
 
         head = self._section("Devices", right)
-        button(head, "Add", self.show_code, "Page").pack(side="right")
         devices = Rows(right)
         for d in self.devices[:4]:
             devices.row(str(d.get("name") or "Phone"))
+        if not self.devices:
+            devices.row("No phone yet")
+        connect = "Add" if self.devices else "Connect"
+        button(head, connect, self.show_code, "Page").pack(side="right")
         head = self._section("Talking and AI", right)
         on = self.c.has_ai()
         side = Rows(right).row(self._ai_names())
@@ -817,6 +944,45 @@ class JarvisWindow:
             button(head, "Change", self.open_ai, "Page").pack(side="right")
         else:
             button(side, "Turn on", self.open_ai, "Primary").pack()
+
+    @property
+    def can_talk(self) -> bool:
+        return self.c.settings.pc_voice and sys.platform == "win32"
+
+    def press_talk(self) -> None:
+        """Without an AI there is nothing that could understand: first the key."""
+        if self.c.has_ai():
+            self.toggle_talk()
+        else:
+            self.open_ai()
+
+    def _talk_button(self, parent: ttk.Frame, words: ttk.Frame) -> None:
+        place = ttk.Frame(parent, style="Card.TFrame")
+        place.pack(side="right", padx=(px(16), 0), before=words)
+        talk = button(
+            place,
+            " Talk",
+            self.press_talk,
+            "Primary",
+            image=kit.photo(self.root, kit.icon, "ai", kit.ON_PRIMARY, 16),
+            compound="left",
+        )
+        talk.pack(fill="x")
+        if self.talk_keys is not None:
+            keys = ttk.Frame(place, style="Card.TFrame")
+            keys.pack(pady=(px(8), 0))
+            for key in TALK_KEYS:
+                ttk.Label(keys, text=key, style="Card.Key.TLabel").pack(side="left", padx=px(2))
+
+        def refresh() -> None:
+            talk.config(text=" End" if self.talk.on else " Talk")
+            stopped = self.status is not None and self.status.get("state") == "stopped"
+            if stopped and place.winfo_manager():
+                place.pack_forget()
+            elif not stopped and not place.winfo_manager():
+                place.pack(side="right", padx=(px(16), 0), before=words)
+
+        self.live.append(refresh)
 
     def _recent(self, parent: tk.Misc) -> None:
         """The last tasks. Only this part changes when one is added or ends."""
@@ -840,6 +1006,8 @@ class JarvisWindow:
                 old.destroy()
             if not tasks:
                 example = "Say or type one on your phone, for example: open the calculator."
+                if self.can_talk:
+                    example = "Press Talk and say, for example: open the calculator."
                 if not self.c.has_ai():
                     example = "Turn on talking and AI, then give JARVIS a task on your phone."
                 Words(Panel(place), f"Nothing yet. {example}").pack(fill="x")
@@ -854,10 +1022,14 @@ class JarvisWindow:
 
     # --- devices ---------------------------------------------------------------------
     def render_devices(self) -> None:
-        self._heading("Devices", "These can see and control this PC. Remove one that you lost.")
-        devices = Rows(self.body)
+        about = "These can see and control this PC. Remove one that you lost."
+        if not self.devices:
+            about = "A phone, a tablet or another computer can see and control this PC."
+        self._heading("Devices", about)
+        devices = Rows(self.body) if self.devices else None
         for d in self.devices:
             device_id, name = str(d["device_id"]), str(d.get("name") or "Phone")
+            assert devices is not None
             button(devices.row(name), "Remove", partial(self.revoke, device_id, name)).pack()
         card = Panel(self.body)
         if self._adding:
@@ -910,6 +1082,24 @@ class JarvisWindow:
             self.c.settings.ai_click_approval == "always",
             self.toggle_ask_each,
         )
+        if sys.platform == "win32":
+            self._section("Talking on this PC")
+            rows = Rows(self.body)
+            self.pc_voice_on = self._switch(
+                rows,
+                "Talk with the microphone of this PC",
+                f"The Talk button, and {'+'.join(TALK_KEYS)} in any program. The microphone is "
+                "on only after you press one of them",
+                self.c.settings.pc_voice,
+                self.toggle_pc_voice,
+            )
+            self.speak_on = self._switch(
+                rows,
+                "Say the answers aloud",
+                "In languages that Windows has a voice for. The words show in any case",
+                self.c.settings.speak,
+                self.toggle_speak,
+            )
         self._section("From your phone")
         rows = Rows(self.body)
         rows.row("Connection", self.connection())
@@ -951,7 +1141,7 @@ class JarvisWindow:
     def _state(self) -> tuple[str, str, str]:
         if not self.status_loaded:
             return "Starting", MUTED, "One moment…"
-        return status_view(self.status)
+        return status_view(self.status, bool(self.devices), self.can_talk)
 
     def update_dynamic(self) -> None:
         label, colour, _sentence = self._state()
@@ -1092,6 +1282,9 @@ class JarvisWindow:
             self.shut_down()
 
     def shut_down(self) -> None:
+        self.talk.end()
+        if self.talk_keys is not None:
+            self.talk_keys.close()
         self.stop_island()
         self.runtime.request_exit()
         self.root.after(300, self.root.destroy)
@@ -1219,7 +1412,8 @@ def main(argv: list[str] | None = None) -> int:
     window.watch_ai_requests()
     if sys.platform == "win32":
         window.watch_show_requests(ShowRequest(settings.port).asked)
-        if settings.island and runtime.has_phones():
+        window.start_talking()
+        if settings.island and (runtime.has_phones() or controller.has_ai()):
             window.hide()  # set up: only the water ball shows
     if ns.minimized and not window._hidden:
         root.iconify()

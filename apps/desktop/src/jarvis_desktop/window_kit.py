@@ -280,6 +280,11 @@ def setup(root: tk.Tk) -> ttk.Style:
     style.configure(
         "Key.TLabel", background=CHROME, foreground=SECONDARY, font=font(8), padding=(px(6), px(2))
     )
+    body("Card.Key.body", 5, (CARD_HI, BORDER_HI))
+    style.layout("Card.Key.TLabel", layers("Card.Key.body", "Label.padding", "Label.label"))
+    style.configure(
+        "Card.Key.TLabel", background=CARD, foreground=MUTED, font=font(8), padding=(px(6), px(2))
+    )
 
     # Buttons. The name says what for, the page they lie on is a card.
     for name, fill, line, hover, ink in (  # STOP lies on the frame, the others on cards
@@ -610,6 +615,19 @@ def dark_frame(window: tk.Misc, colour: str = BG) -> None:
     top = ctypes.c_void_p(int(window.winfo_toplevel().wm_frame(), 16))
     # Dark mode, square corners, colour of the title bar.
     for attribute, value in ((20, 1), (33, 1), (35, r | g << 8 | b << 16)):
+        paint(top, attribute, ctypes.byref(ctypes.c_int(value)), 4)
+
+
+def round_corners(window: tk.Misc, line: str) -> None:
+    """Round corners and a thin line for a window without a title bar (Windows 11)."""
+    if sys.platform != "win32":
+        return
+    import ctypes
+
+    r, g, b = (int(line[i : i + 2], 16) for i in (1, 3, 5))
+    paint = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
+    top = ctypes.c_void_p(int(window.winfo_toplevel().wm_frame(), 16))
+    for attribute, value in ((33, 2), (34, r | g << 8 | b << 16)):
         paint(top, attribute, ctypes.byref(ctypes.c_int(value)), 4)
 
 

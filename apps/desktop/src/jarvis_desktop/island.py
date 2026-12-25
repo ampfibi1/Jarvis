@@ -125,7 +125,8 @@ class Spring:
 
 
 def murmur(clock: float) -> float:
-    """How strongly the ball vibrates. Made up: the PC does not hear how loud the voice is."""
+    """How strongly the ball vibrates while a phone listens. Made up: the PC does not hear
+    how loud the voice is there."""
     wave = 0.45 + 0.35 * math.sin(clock * 2.3) * math.sin(clock * 0.9)
     return wave + 0.25 * abs(math.sin(clock * 5.1))
 

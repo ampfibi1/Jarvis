@@ -85,6 +85,10 @@ def test_status_view() -> None:
 
 def test_without_ai_the_window_promises_only_what_works() -> None:
     assert "instructions" in gui.status_view({"state": "ready", "planner": "configured"})[2]
+    alone = gui.status_view({"state": "ready", "planner": "configured"}, phone=False, talk=True)
+    assert alone[2] == "Press Talk and say what to do."
+    asks = {"state": "awaiting_approval", "origin_device": "this PC"}
+    assert "top of the screen" in gui.status_view({"state": "ready", "active_task": asks})[2]
     without = gui.status_view({"state": "ready", "planner": "not_configured"})[2]
     assert without == "Your phone can see and control this PC."
 

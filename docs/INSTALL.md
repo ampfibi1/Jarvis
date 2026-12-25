@@ -19,10 +19,23 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
 3. After pairing, the window closes and only the **water ball** stays at the top of the screen.
 4. To talk to JARVIS or let it do tasks, turn on AI: on the phone press **Turn on**, or in the JARVIS window open **Talking and AI**. Choose **Google Gemini** (best for voice, in any language) or **OpenRouter** (free models from many companies). The next page shows how to get that key, with buttons for the right websites. Paste it and press **Save key**; JARVIS checks it first. With both keys, one takes over when the other is busy.
 
+### Talking to the PC itself, without a phone
+
+1. On the first page press **Use this PC** next to the QR code. (With a phone connected, skip this step.)
+2. Add a free AI key as in step 4 above. **Google Gemini** understands speech best.
+3. Press **Talk** on the **Home** page, or **Ctrl+Alt+J** in any program, and say what to do in your own language. The window turns into the ball, and a note below it shows what JARVIS heard and answers.
+4. JARVIS does it, says the result and listens again. Press **End**, the same keys, or stay quiet for 15 seconds to end. A task that is running goes on.
+
+- **An OK** is given with the buttons on the note, never by voice. A connected phone shows the same question; either answer counts.
+- **"Stop"** said aloud stops everything, like the STOP button. While JARVIS works it does not listen: use **Ctrl+Alt+Shift+S** then.
+- **Answers are read aloud** if Windows has a voice for the language (*Windows Settings → Time & language → Speech*). Windows has none for Bangla and some others; the note always shows the words.
+- **It hears nothing?** Windows uses the microphone chosen in *Settings → System → Sound*. *Settings → Privacy & security → Microphone* must allow desktop apps.
+- **Switch it off** in **Settings → Talking on this PC**. A phone can be connected at any time under **Devices**; it works as before.
+
 ### The water ball
 
-- While JARVIS waits it is just a small ball of water. **While you speak to your phone** the ball vibrates.
-- Its water runs while JARVIS works. It turns amber when JARVIS has a question and green when it is done; the words are on your phone.
+- While JARVIS waits it is just a small ball of water. **While you speak** to your phone or to the PC the ball vibrates.
+- Its water runs while JARVIS works. It turns amber when JARVIS has a question and green when it is done; the words are on your phone, or below the ball when you talk to the PC.
 - **Colours:** blue is ready or working, an amber edge needs you, green is done or controlled from your phone, red is stopped.
 - **Click the water** to open the JARVIS window: the ball drops, streams out to all sides and becomes the window. Close the window and it turns back into the ball. Its menu has **Home** (what JARVIS does and the last tasks), **Devices** (add or remove a phone), **Talking and AI** and **Settings**; **STOP** is on every page. Starting JARVIS again from the Start menu does the same.
 - It always stays at the top center of the display. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
