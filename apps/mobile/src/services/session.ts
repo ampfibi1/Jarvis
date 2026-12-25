@@ -273,8 +273,9 @@ export const openAiSetup = () => send('ai.setup', {});
 export const takeControl = () => send('control.take', {});
 export const releaseControl = () => send('control.release', {});
 export const manualInput = (p: ManualInputPayload) => send('manual.input', p);
-export const captureScreen = (maxWidth = 1280, monitor = 0) =>
-  send('screen.capture', { monitor, max_width: maxWidth });
+/** `after`: the picture that is here; the PC answers when there is another one. */
+export const captureScreen = (maxWidth = 1280, monitor = 0, after?: number) =>
+  send('screen.capture', { monitor, max_width: maxWidth, ...(after === undefined ? {} : { after }) });
 
 export function describeError(e: unknown): string {
   if (e instanceof AgentRequestError) {

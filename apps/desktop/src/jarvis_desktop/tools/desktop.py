@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 MouseButton = Literal["left", "right", "middle"]
 ImageFormat = Literal["png", "jpeg"]
@@ -102,6 +102,18 @@ class Screenshot:
     mime: str = "image/png"
 
 
+@dataclass(frozen=True)
+class Picture:
+    """A picture of the screen that is not packed yet."""
+
+    image: Any  # a PIL image
+    origin_x: int
+    origin_y: int
+    monitor: int
+    scale: float
+    raw: bytes = b""  # as Windows gave it, to see quickly that nothing changed
+
+
 class ActionAbortedError(RuntimeError):
     """Raised by an adapter when the kill switch trips mid-action."""
 
@@ -118,6 +130,12 @@ class DesktopAdapter(Protocol):
     def capture(
         self, monitor: int = 0, max_width: int = 1600, fmt: ImageFormat = "png"
     ) -> Screenshot: ...
+    def picture(
+        self, monitor: int = 0, max_width: int = 1600, unless: bytes = b""
+    ) -> Picture | None:
+        """None when the screen is still the same as `unless`, a `Picture.raw`."""
+        ...
+
     def capture_region(
         self, left: int, top: int, width: int, height: int, enlarge: int = 1
     ) -> Screenshot: ...

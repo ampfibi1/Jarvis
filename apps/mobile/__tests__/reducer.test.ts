@@ -139,7 +139,7 @@ describe('reducer: errors, screenshots, reset', () => {
       scale: 0.5,
       monitor: 0,
     };
-    expect(apply(initialState, ev('screenshot', shot)).screenshot).toEqual(shot);
+    expect(apply(initialState, ev('screenshot', shot)).screenshot).toMatchObject(shot);
   });
 
   it('reset returns the initial state', () => {

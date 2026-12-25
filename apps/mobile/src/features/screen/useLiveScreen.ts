@@ -1,9 +1,10 @@
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { AppState } from 'react-native';
 
 import { AgentRequestError } from '../../services/agentClient';
 import { captureScreen, describeError } from '../../services/session';
-import { useAppState } from '../../state/store';
+import { store, useAppState } from '../../state/store';
 
 export const SCREEN_MAX_WIDTH = 1280;
 export const REFRESH_MS = 1000;
@@ -16,11 +17,39 @@ function isTransient(e: unknown) {
 }
 
 /**
- * Keeps the latest PC screenshot in the store while the screen using it is
- * focused and the PC is online (pull model, never more than one in flight).
+ * Asks for one picture after the other. The PC answers when something changed, or after a
+ * few seconds, so this is quick on a fast connection and never piles up on a slow one.
+ * Returns the way to end it.
+ */
+export function watch(maxWidth: number, tell: (error: string | null) => void): () => void {
+  let over = false;
+  const next = async () => {
+    while (!over) {
+      if (AppState.currentState !== 'background') {
+        try {
+          await captureScreen(maxWidth, 0, store.getState().screenshot?.id ?? 0);
+          if (!over) tell(null);
+          continue;
+        } catch (e) {
+          if (!over && !isTransient(e)) tell(describeError(e));
+        }
+      }
+      await new Promise((resolve) => setTimeout(resolve, REFRESH_MS));
+    }
+  };
+  void next();
+  return () => {
+    over = true;
+  };
+}
+
+/**
+ * Keeps the latest picture of the PC in the store while the screen using it is in front
+ * and the PC is online. A PC with a JARVIS before 0.12 is asked once a second instead.
  */
 export function useLiveScreen(enabled = true, maxWidth = SCREEN_MAX_WIDTH) {
   const online = useAppState((s) => s.connection === 'online');
+  const live = useAppState((s) => s.status?.live_screen === true);
   const [error, setError] = useState<string | null>(null);
   const inFlight = useRef(false);
   const lastStart = useRef(0);
@@ -55,6 +84,7 @@ export function useLiveScreen(enabled = true, maxWidth = SCREEN_MAX_WIDTH) {
   const kick = useCallback(
     (delayMs = 150) => {
       if (kickTimer.current || gone.current) return;
+      if (live && enabled) return; // it comes by itself
       const wait = Math.max(delayMs, lastStart.current + KICK_GAP_MS - Date.now());
       kickTimer.current = setTimeout(() => {
         kickTimer.current = null;
@@ -62,7 +92,7 @@ export function useLiveScreen(enabled = true, maxWidth = SCREEN_MAX_WIDTH) {
         else void refresh();
       }, wait);
     },
-    [refresh],
+    [refresh, live, enabled],
   );
   kickRef.current = kick;
 
@@ -78,10 +108,11 @@ export function useLiveScreen(enabled = true, maxWidth = SCREEN_MAX_WIDTH) {
   useFocusEffect(
     useCallback(() => {
       if (!enabled || !online) return undefined;
+      if (live) return watch(maxWidth, setError);
       void refresh();
       const t = setInterval(() => void refresh(), REFRESH_MS);
       return () => clearInterval(t);
-    }, [enabled, online, refresh]),
+    }, [enabled, online, live, maxWidth, refresh]),
   );
 
   useEffect(() => {

@@ -1,12 +1,13 @@
 import { useState } from 'react';
-import { Dimensions, Image, Modal, StatusBar, Text, View, type LayoutChangeEvent } from 'react-native';
+import { Dimensions, Modal, StatusBar, Text, View, type LayoutChangeEvent } from 'react-native';
 
-import type { ScreenshotPayload } from '../../protocol/types';
 import { Glass } from '../../ui/Glass';
 import { Icon, type IconName } from '../../ui/Icon';
 import { Tap } from '../../ui/Tap';
 import { colors, font, radius, type } from '../../ui/theme';
 import { screenToView } from './coords';
+import { PcPicture } from './PcPicture';
+import type { Shot } from './picture';
 import { Touchpad, type TouchpadHandlers } from './Touchpad';
 import { fromLeft, t } from '../../i18n/language';
 
@@ -63,7 +64,7 @@ export function FullScreen({
 }: {
   visible: boolean;
   onClose: () => void;
-  shot: ScreenshotPayload | null;
+  shot: Shot | null;
   cursor: { x: number; y: number } | null;
   inControl: boolean;
   handlers: TouchpadHandlers;
@@ -116,12 +117,7 @@ export function FullScreen({
             }}
           >
             {shot ? (
-              <Image
-                source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
-                style={{ width: '100%', height: '100%' }}
-                resizeMode="contain"
-                fadeDuration={0}
-              />
+              <PcPicture shot={shot} style={{ width: '100%', height: '100%' }} />
             ) : null}
             {marker && inControl ? <CursorMarker x={marker.x} y={marker.y} /> : null}
           </Touchpad>

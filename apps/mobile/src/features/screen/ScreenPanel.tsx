@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
-  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -35,6 +34,7 @@ import { useLayout } from '../../ui/useLayout';
 import { movePointer, screenCenter, screenToView, scrollNotches, viewToScreen } from './coords';
 import { CursorMarker, FullScreen } from './FullScreen';
 import { InputQueue } from './inputQueue';
+import { PcPicture } from './PcPicture';
 import { PICTURE_MOUSE, usePictureMouse } from './pictureMouse';
 import { Touchpad, type TouchpadHandlers } from './Touchpad';
 import { useLiveScreen } from './useLiveScreen';
@@ -72,8 +72,7 @@ const HOTKEYS: Array<{ keys: string[]; label: string }> = [
 ];
 
 /**
- * Live-ish screen preview (pull model: screen.capture every 2 s while the
- * screen is focused) plus manual control while the human owns control.
+ * The PC's screen, live while this page is in front, plus manual control while the human owns control.
  */
 export function ScreenPanel({
   onTouchpadActive,
@@ -282,12 +281,7 @@ export function ScreenPanel({
         style={{ width: '100%', aspectRatio: aspect, backgroundColor: colors.card }}
       >
         {shot ? (
-          <Image
-            source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
-            style={{ width: '100%', height: '100%' }}
-            resizeMode="contain"
-            fadeDuration={0}
-          />
+          <PcPicture shot={shot} style={{ width: '100%', height: '100%' }} />
         ) : (
           <View style={[styles.center, { flex: 1 }]}>
             <Text style={type.small}>{online ? t('Loading your PC screen…') : t('Not connected')}</Text>

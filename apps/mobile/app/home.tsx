@@ -2,7 +2,6 @@ import { useRouter } from 'expo-router';
 import { useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  Image,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -17,6 +16,7 @@ import { InstallCard } from '../src/features/install/InstallCard';
 import { ApprovalCard } from '../src/features/approvals/ApprovalCard';
 import { RoutineRow } from '../src/features/routines/RoutineRow';
 import { SaveRoutine } from '../src/features/routines/SaveRoutine';
+import { PcPicture } from '../src/features/screen/PcPicture';
 import { useLiveScreen } from '../src/features/screen/useLiveScreen';
 import { canResume } from '../src/features/tasks/format';
 import { TaskRow } from '../src/features/tasks/TaskRow';
@@ -470,11 +470,9 @@ function LivePicture({ online, onPress }: { online: boolean; onPress: () => void
       {({ hovered }) => (
         <>
           {shot ? (
-            <Image
-              source={{ uri: `data:${shot.mime};base64,${shot.image_base64}` }}
+            <PcPicture
+              shot={shot}
               style={{ width: '100%', aspectRatio: shot.width / shot.height, opacity: online ? 1 : 0.4 }}
-              resizeMode="contain"
-              fadeDuration={0}
             />
           ) : (
             <View style={st.placeholder}>

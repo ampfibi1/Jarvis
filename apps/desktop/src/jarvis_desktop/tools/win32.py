@@ -31,6 +31,7 @@ from jarvis_desktop.tools.desktop import (
     DesktopError,
     ImageFormat,
     MouseButton,
+    Picture,
     Program,
     Rect,
     Screenshot,
@@ -426,9 +427,9 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
                 for m in sct.monitors[1:]
             ]
 
-    def capture(
-        self, monitor: int = 0, max_width: int = 1600, fmt: ImageFormat = "png"
-    ) -> Screenshot:
+    def picture(
+        self, monitor: int = 0, max_width: int = 1600, unless: bytes = b""
+    ) -> Picture | None:
         import mss
         from PIL import Image
 
@@ -437,11 +438,23 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
                 raise DesktopError("no such monitor")
             mon = sct.monitors[monitor]
             shot = sct.grab(mon)
-            img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
+            raw = bytes(shot.bgra)
+        if raw == unless:
+            return None
+        img = Image.frombytes("RGB", shot.size, raw, "raw", "BGRX")
         scale = 1.0
         if img.width > max_width:
             scale = max_width / img.width
             img = img.resize((max_width, round(img.height * scale)), Image.Resampling.LANCZOS)
+        return Picture(img, mon["left"], mon["top"], monitor, scale, raw)
+
+    def capture(
+        self, monitor: int = 0, max_width: int = 1600, fmt: ImageFormat = "png"
+    ) -> Screenshot:
+        shot = self.picture(monitor, max_width)
+        if shot is None:
+            raise DesktopError("there is no picture of the screen")
+        img = shot.image
         buf = io.BytesIO()
         if fmt == "jpeg":
             img.save(buf, format="JPEG", quality=70, optimize=False)
@@ -451,10 +464,10 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
             buf.getvalue(),
             img.width,
             img.height,
-            mon["left"],
-            mon["top"],
+            shot.origin_x,
+            shot.origin_y,
             monitor,
-            scale,
+            shot.scale,
             mime=f"image/{fmt}",
         )
 

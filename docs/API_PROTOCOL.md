@@ -140,7 +140,7 @@ With your own HTTPS proxy in front of the agent, set `JARVIS_PUBLIC_HOSTNAMES=<i
 | `voice.state` | `{"state": "listening"|"thinking"|"off"}`: what the phone's microphone is doing, shown on the water ball. Forgotten when the phone disconnects or after 2 minutes. No sound is sent with it | `status` |
 | `ai.setup` | `{}`: opens the page of the JARVIS window on the PC where AI is turned on. The key is typed there, never on the phone. Error `PLANNER_UNAVAILABLE` if JARVIS runs without its window | `status` |
 | `manual.input` | `{"tool": one of mouse_move/mouse_click/mouse_scroll/keyboard_type/keyboard_press/keyboard_hotkey, "args": {...}}` only while the human owns control | `tool_result` |
-| `screen.capture` | `{"monitor": 0, "max_width": 320–1600 (default 1280)}` | `screenshot` |
+| `screen.capture` | `{"monitor": 0, "max_width": 320–1600 (default 1280), "after": number}`. Without `after`: the picture as it is now. With `after` (the `id` of the picture the phone has, 0 for none; only if the status says `live_screen`): the answer comes when something changed, or after 4 s as `{"same": true}`. Other commands do not wait behind it | `screenshot` |
 
 `tool.invoke` from a device is treated like `manual.input` (requires human control); AI actions only come from tasks.
 
