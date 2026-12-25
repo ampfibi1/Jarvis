@@ -30,7 +30,7 @@ from typing import Any, Literal
 from jarvis_desktop import __version__
 from jarvis_desktop import window_kit as kit
 from jarvis_desktop.client import open_here
-from jarvis_desktop.config import ConfigError, Settings
+from jarvis_desktop.config import ConfigError, Settings, make_folder
 from jarvis_desktop.controller import Controller, Pairing, qr_matrix
 from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.logging_setup import configure_logging
@@ -79,7 +79,7 @@ def _redirect_stdio(data_dir: Path) -> None:
     """Windowed builds have no console: send output to a log file instead."""
     if sys.stderr is None or sys.stdout is None:
         logs = data_dir / "logs"
-        logs.mkdir(parents=True, exist_ok=True)
+        make_folder(logs)
         path = logs / "jarvis-window.log"
         with contextlib.suppress(OSError):  # not there yet, or still in use
             if path.stat().st_size > LOG_MAX:

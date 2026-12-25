@@ -15,9 +15,10 @@ export default function HistoryScreen() {
   const router = useRouter();
   const tasksMap = useAppState((s) => s.tasks);
   const order = useAppState((s) => s.taskOrder);
+  const today = new Date().toDateString(); // the page may stay open over midnight
   const days = useMemo(
     () => groupByDay(order.map((id) => tasksMap[id]).filter((t): t is Task => t !== undefined)),
-    [tasksMap, order],
+    [tasksMap, order, today],
   );
   const [refreshing, setRefreshing] = useState(false);
 

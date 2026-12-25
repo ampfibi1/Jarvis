@@ -91,6 +91,13 @@ def read_settings_file(path: Path) -> dict[str, str]:
 _writing = threading.Lock()
 
 
+def make_folder(path: Path) -> None:
+    """A file that is in its place is kept under another name."""
+    if path.is_file():
+        path.replace(path.with_name(path.name + ".file"))
+    path.mkdir(parents=True, exist_ok=True)
+
+
 def write_setting(data_dir: Path, key: str, value: str) -> Path:
     """Set one key in the settings file, keeping the other lines."""
     return write_settings(data_dir, {key: value})

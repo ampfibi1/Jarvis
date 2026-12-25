@@ -41,7 +41,7 @@ export class InputQueue {
 
   constructor(
     private readonly send: (p: ManualInputPayload) => Promise<unknown>,
-    private readonly onError: (e: unknown) => void,
+    private readonly onError: (e: unknown, p: ManualInputPayload) => void,
     private readonly onSent: (p: ManualInputPayload) => void = () => {},
     private readonly timers: QueueTimers = defaultTimers,
   ) {}
@@ -125,7 +125,7 @@ export class InputQueue {
         }
         this.current = null;
         // A dropped move is harmless (the next one carries the position).
-        if (!(p.tool === 'mouse_move' && retryable)) this.onError(e);
+        if (!(p.tool === 'mouse_move' && retryable)) this.onError(e, p);
         this.pump();
       },
     );

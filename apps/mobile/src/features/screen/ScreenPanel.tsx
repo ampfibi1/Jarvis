@@ -106,7 +106,11 @@ export function ScreenPanel({
     () =>
       new InputQueue(
         (p) => manualInput(p),
-        (e) => setError(describeError(e)),
+        (e, p) => {
+          setError(describeError(e));
+          // Not to be typed again by hand, unless something new is there already.
+          if (p.tool === 'keyboard_type') setText((now) => now || p.args.text);
+        },
         (p) => {
           if (p.tool !== 'mouse_move') kickRef.current(p.tool === 'mouse_scroll' ? 0 : 150);
         },
@@ -211,8 +215,8 @@ export function ScreenPanel({
   const scroll = (notches: number) =>
     shot && send({ tool: 'mouse_scroll', args: { ...screenCenter(shot), notches } });
   const typeText = () => {
-    // Newlines would act as Enter; the agent rejects control chars.
-    const clean = text.replace(/[\r\n\t]/g, ' ');
+    // Newlines would act as Enter; the agent rejects them and control chars.
+    const clean = text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
     if (!clean) return;
     send({ tool: 'keyboard_type', args: { text: clean } });
     setText('');
