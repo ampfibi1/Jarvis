@@ -1,3 +1,4 @@
+import { later, said, t } from '../i18n/language';
 import { AgentClient, AgentRequestError, toWsUrl } from './agentClient';
 import {
   authHeader,
@@ -46,8 +47,9 @@ export function clockOffset(): number {
   return clockOffsetMs;
 }
 
-export const REMOVED_NOTICE =
-  'This device is no longer paired with the PC (it was removed there, or JARVIS was reinstalled). Pair it again.';
+export const REMOVED_NOTICE = later(
+  'This device is no longer paired with the PC (it was removed there, or JARVIS was reinstalled). Pair it again.',
+);
 
 const sameKey = (a: DeviceCredential | null, b: DeviceCredential) =>
   a !== null && a.deviceId === b.deviceId && a.secret === b.secret;
@@ -62,7 +64,7 @@ async function onCredentialRejected(c: DeviceCredential): Promise<void> {
     return;
   }
   await unpair().catch(() => undefined); // gone from memory at least
-  setPairingNotice(REMOVED_NOTICE);
+  setPairingNotice(t(REMOVED_NOTICE));
   setPairingStatus('unpaired');
 }
 
@@ -134,7 +136,7 @@ function onConnected(c: DeviceCredential, r: Route, about: Record<string, unknow
 export function describeRoute(): string {
   if (!credential?.link) return credential?.baseUrl ?? '—';
   if (store.getState().connection !== 'online') return '—';
-  return route === 'direct' ? 'Directly over your Wi-Fi' : 'Through the relay, which cannot read it';
+  return route === 'direct' ? t('Directly over your Wi-Fi') : t('Through the relay, which cannot read it');
 }
 
 export function endSession(): void {
@@ -278,28 +280,28 @@ export function describeError(e: unknown): string {
   if (e instanceof AgentRequestError) {
     switch (e.code) {
       case 'NOT_CONNECTED':
-        return 'Not connected to the PC.';
+        return t('Not connected to the PC.');
       case 'CONNECTION_LOST':
-        return 'Connection lost before the PC answered. Check the task list before retrying.';
+        return t('Connection lost before the PC answered. Check the task list before retrying.');
       case 'TIMEOUT':
-        return 'The PC did not answer in time.';
+        return t('The PC did not answer in time.');
       case 'NOT_IN_CONTROL':
-        return 'Take control first.';
+        return t('Take control first.');
       case 'CONTROL_HELD_BY_HUMAN':
-        return 'Someone has manual control of the PC. Open Remote control and press "Give back to AI" first.';
+        return t('Someone has manual control of the PC. Open Remote control and press "Give back to AI" first.');
       case 'AGENT_STOPPED':
-        return 'JARVIS is stopped. Press "Resume JARVIS" to use it again.';
+        return t('JARVIS is stopped. Press "Resume JARVIS" to use it again.');
       case 'PLANNER_UNAVAILABLE':
-        return 'No AI key is set up on the PC. Open the JARVIS window there and add a free one.';
+        return t('No AI key is set up on the PC. Open the JARVIS window there and add a free one.');
       case 'APPROVAL_MISMATCH':
-        return 'This approval expired or no longer matches the step.';
+        return t('This approval expired or no longer matches the step.');
       case 'CLOCK_SKEW':
       case 'EXPIRED':
-        return "The phone's and PC's clocks disagree. Turn on automatic date & time on both, then try again.";
+        return t("The phone's and PC's clocks disagree. Turn on automatic date & time on both, then try again.");
       default:
-        return `${e.code}: ${e.message}`;
+        return said(e.message) === e.message ? `${e.code}: ${e.message}` : said(e.message);
     }
   }
-  if (e instanceof Error) return e.message;
+  if (e instanceof Error) return said(e.message);
   return String(e);
 }

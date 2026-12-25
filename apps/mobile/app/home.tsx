@@ -13,6 +13,7 @@ import {
 
 import { cannotListen, needsAi } from '../src/features/ai/needsAi';
 import { TurnOnAi } from '../src/features/ai/TurnOnAi';
+import { InstallCard } from '../src/features/install/InstallCard';
 import { ApprovalCard } from '../src/features/approvals/ApprovalCard';
 import { RoutineRow } from '../src/features/routines/RoutineRow';
 import { SaveRoutine } from '../src/features/routines/SaveRoutine';
@@ -36,31 +37,32 @@ import { Tap } from '../src/ui/Tap';
 import { colors, font, radius, space, type } from '../src/ui/theme';
 import { useLayout } from '../src/ui/useLayout';
 import { TalkButton, type TalkLook } from '../src/ui/TalkButton';
+import { isRtl, later, said, t, useLanguage } from '../src/i18n/language';
 
 /** The water in the talk button tells what JARVIS is doing. */
 const TALK: Record<TalkPhase, { label: string } & TalkLook> = {
-  off: { label: 'Tap to talk', colour: 'blue', pace: 0.7, busy: 0 },
-  listening: { label: 'Listening…', colour: 'blue', pace: 0.9, busy: 0.2 },
-  hearing: { label: 'Hearing you…', colour: 'green', pace: 1.2, busy: 0.2 },
-  thinking: { label: 'Understanding…', colour: 'blue', pace: 2.6, busy: 1 },
-  working: { label: 'Working on it…', colour: 'blue', pace: 3.2, busy: 1 },
-  approval: { label: 'Needs your OK', colour: 'amber', pace: 1, busy: 0 },
-  speaking: { label: 'Speaking…', colour: 'green', pace: 1.6, busy: 0.4 },
+  off: { label: later('Tap to talk'), colour: 'blue', pace: 0.7, busy: 0 },
+  listening: { label: later('Listening…'), colour: 'blue', pace: 0.9, busy: 0.2 },
+  hearing: { label: later('Hearing you…'), colour: 'green', pace: 1.2, busy: 0.2 },
+  thinking: { label: later('Understanding…'), colour: 'blue', pace: 2.6, busy: 1 },
+  working: { label: later('Working on it…'), colour: 'blue', pace: 3.2, busy: 1 },
+  approval: { label: later('Needs your OK'), colour: 'amber', pace: 1, busy: 0 },
+  speaking: { label: later('Speaking…'), colour: 'green', pace: 1.6, busy: 0.4 },
 };
 
 const SIDE_SIZE = 56;
 
 const TASK_ENDED: Partial<Record<string, string>> = {
-  completed: 'Done',
-  failed: 'That did not work',
-  cancelled: 'Cancelled',
+  completed: later('Done'),
+  failed: later('That did not work'),
+  cancelled: later('Cancelled'),
 };
 
 /** Put into the text box, never sent by themselves. */
 const EXAMPLES = [
-  "Open Chrome and search today's weather",
-  'Write a shopping list in Notepad',
-  'Tell me what is on my screen',
+  later("Open Chrome and search today's weather"),
+  later('Write a shopping list in Notepad'),
+  later('Tell me what is on my screen'),
 ];
 
 /**
@@ -68,6 +70,7 @@ const EXAMPLES = [
  * The agent's individual steps are not shown here (Task details has them).
  */
 export default function HomeScreen() {
+  const language = useLanguage();
   const router = useRouter();
   const layout = useLayout();
   const desktop = layout === 'desktop';
@@ -99,7 +102,9 @@ export default function HomeScreen() {
   // In a conversation the answer comes through talk.reply, and the task before is
   // still the current one while the next request is understood.
   const result =
-    current && !running && !(talk.active && talk.heard) ? current.message ?? TASK_ENDED[current.state] : null;
+    current && !running && !(talk.active && talk.heard)
+      ? said(current.message ?? TASK_ENDED[current.state] ?? '') || null
+      : null;
   const you = talk.heard ?? (current && (running || result) ? current.instruction : null);
   const reply = talk.reply ?? result;
   const empty = !you && !reply && !running && approvals.length === 0 && !aiCard;
@@ -126,11 +131,11 @@ export default function HomeScreen() {
       return;
     }
     if (d.kind === 'too_long') {
-      setError(`Too long (${d.length}/${MAX_INSTRUCTION_LEN} characters).`);
+      setError(t('Too long ({n}/{max} characters).', { n: d.length, max: MAX_INSTRUCTION_LEN }));
       return;
     }
     if (asking && d.instruction.length > MAX_ANSWER_LEN) {
-      setError(`Too long (${d.instruction.length}/${MAX_ANSWER_LEN} characters).`);
+      setError(t('Too long ({n}/{max} characters).', { n: d.instruction.length, max: MAX_ANSWER_LEN }));
       return;
     }
     setBusy(true);
@@ -138,7 +143,7 @@ export default function HomeScreen() {
     try {
       // While JARVIS waits for an answer, what you type is that answer.
       if (asking) await answerTask(current.task_id, d.instruction);
-      else await submitTask(d.instruction, 'text', null);
+      else await submitTask(d.instruction, 'text', language);
       setText('');
       setTyping(false);
     } catch (e) {
@@ -169,14 +174,16 @@ export default function HomeScreen() {
       {empty ? (
         <View style={{ gap: space.md }}>
           <View style={{ gap: space.xs }}>
-            <Text style={type.title}>What should JARVIS do?</Text>
-            <Text style={type.secondary}>Talk or type in your own language. The answer comes back in the same one.</Text>
+            <Text style={type.title}>{t('What should JARVIS do?')}</Text>
+            <Text style={type.secondary}>
+              {t('Talk or type in your own language. The answer comes back in the same one.')}
+            </Text>
           </View>
           <View style={styles.group}>
-            {EXAMPLES.map((e, i) => (
+            {EXAMPLES.map((x) => t(x)).map((e, i) => (
               <Tap
                 key={e}
-                title={`Example: ${e}`}
+                title={t('Example: {text}', { text: e })}
                 onPress={() => {
                   setText(e);
                   write();
@@ -197,7 +204,7 @@ export default function HomeScreen() {
 
       {you ? (
         <FadeIn key={you} style={st.you}>
-          <Text style={type.body} numberOfLines={8} accessibilityLabel={`You: ${you}`}>
+          <Text style={type.body} numberOfLines={8} accessibilityLabel={t('You: {text}', { text: you })}>
             {you}
           </Text>
         </FadeIn>
@@ -219,20 +226,20 @@ export default function HomeScreen() {
               accessibilityLiveRegion="polite"
             >
               {asking
-                ? current.question ?? 'JARVIS needs an answer.'
+                ? said(current.question ?? later('JARVIS needs an answer.'))
                 : paused
-                  ? current.message ?? 'Paused.'
-                  : step?.description ?? 'Working on it…'}
+                  ? said(current.message ?? later('Paused.'))
+                  : said(step?.description ?? later('Working on it…'))}
             </Text>
           </View>
           {paused || asking ? (
             <View style={[styles.row, { flexWrap: 'wrap' }]}>
               {paused ? (
-                <Button title="Resume" onPress={() => onTask('task.resume')} />
+                <Button title={t('Resume')} onPress={() => onTask('task.resume')} />
               ) : (
-                <Button title="Type an answer" onPress={write} />
+                <Button title={t('Type an answer')} onPress={write} />
               )}
-              <Button title="Cancel task" variant="secondary" onPress={() => onTask('task.cancel')} />
+              <Button title={t('Cancel task')} variant="secondary" onPress={() => onTask('task.cancel')} />
             </View>
           ) : null}
         </Said>
@@ -263,7 +270,7 @@ export default function HomeScreen() {
           ) : (
             <Said>
               <Text style={type.body} accessibilityLiveRegion="polite">
-                You can talk now
+                {t('You can talk now')}
               </Text>
             </Said>
           )}
@@ -280,7 +287,7 @@ export default function HomeScreen() {
         ref={box}
         value={text}
         onChangeText={setText}
-        placeholder={asking ? 'Type your answer' : 'Type what to do'}
+        placeholder={asking ? t('Type your answer') : t('Type what to do')}
         multiline
         autoFocus={!desktop}
         maxLength={MAX_INSTRUCTION_LEN}
@@ -292,7 +299,7 @@ export default function HomeScreen() {
         }}
       />
       <Tap
-        title="Send to PC"
+        title={t('Send to PC')}
         disabled={!canSend}
         onPress={() => void onSendTyped()}
         look={({ hovered, pressed }) => [
@@ -315,7 +322,7 @@ export default function HomeScreen() {
   const talkButton = (
     <View style={{ alignItems: 'center', gap: space.md }}>
       <TalkButton
-        title={talk.active ? 'End conversation' : 'Talk to JARVIS'}
+        title={talk.active ? t('End conversation') : t('Talk to JARVIS')}
         icon={talk.phase === 'speaking' ? 'sound' : 'mic'}
         look={now}
         level={talk.level}
@@ -323,7 +330,7 @@ export default function HomeScreen() {
         onPress={onTalk}
       />
       <Text style={type.small} accessibilityLiveRegion="polite">
-        {online ? TALK[talk.phase].label : 'Connect to your PC first'}
+        {online ? t(TALK[talk.phase].label) : t('Connect to your PC first')}
       </Text>
     </View>
   );
@@ -333,10 +340,11 @@ export default function HomeScreen() {
   if (desktop) {
     return (
       <View style={styles.screen}>
-        <PageHeader title="Assistant" />
+        <PageHeader title={t('Assistant')} />
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           <ScrollView style={{ flex: 1 }} contentContainerStyle={st.stage}>
             <StatusHero />
+            <InstallCard />
             {picture}
             <Recent />
           </ScrollView>
@@ -362,7 +370,7 @@ export default function HomeScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <PageHeader title="Assistant" stop={false} />
+      <PageHeader title={t('Assistant')} stop={false} />
       <ScrollView
         ref={scroller}
         onContentSizeChange={follow}
@@ -370,6 +378,7 @@ export default function HomeScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <StatusHero />
+        <InstallCard />
         {picture}
         {conversation}
         {running || stopped || !online ? null : <RoutineRow onError={setError} />}
@@ -377,7 +386,7 @@ export default function HomeScreen() {
       {typing ? <View style={st.typing}>{composer}</View> : null}
       <Glass style={st.dock}>
         <Tap
-          title={typing ? 'Hide the text box' : 'Type instead'}
+          title={typing ? t('Hide the text box') : t('Type instead')}
           onPress={() => setTyping((t) => !t)}
           look={({ pressed, hovered }) => [
             st.side,
@@ -389,7 +398,7 @@ export default function HomeScreen() {
         </Tap>
         {talkButton}
         <Tap
-          title="Emergency stop"
+          title={t('Emergency stop')}
           onPress={() => {
             void talk.end();
             void emergencyStop().catch((e) => setError(describeError(e)));
@@ -399,7 +408,7 @@ export default function HomeScreen() {
             { backgroundColor: hovered || pressed ? colors.redHover : colors.red, transform: [{ scale: pressed ? 0.95 : 1 }] },
           ]}
         >
-          <Text style={st.stopText}>STOP</Text>
+          <Text style={[st.stopText, isRtl() ? { letterSpacing: 0 } : null]}>{t('STOP')}</Text>
         </Tap>
       </Glass>
     </KeyboardAvoidingView>
@@ -419,17 +428,17 @@ function Recent() {
   return (
     <View style={{ gap: space.sm, marginTop: space.sm }}>
       <View style={[styles.row, { justifyContent: 'space-between' }]}>
-        <Text style={type.heading}>Recent tasks</Text>
-        <Button title="See all" variant="ghost" small onPress={() => router.push('/history')} />
+        <Text style={type.heading}>{t('Recent tasks')}</Text>
+        <Button title={t('See all')} variant="ghost" small onPress={() => router.push('/history')} />
       </View>
       <View>
-        {last.map((t, i) => (
+        {last.map((task, i) => (
           <TaskRow
-            key={t.task_id}
-            task={t}
+            key={task.task_id}
+            task={task}
             first={i === 0}
             last={i === last.length - 1}
-            onPress={() => router.push(`/task/${t.task_id}`)}
+            onPress={() => router.push(`/task/${task.task_id}`)}
           />
         ))}
       </View>
@@ -454,7 +463,7 @@ function LivePicture({ online, onPress }: { online: boolean; onPress: () => void
   const shot = useAppState((s) => s.screenshot);
   return (
     <Tap
-      title="Open remote control"
+      title={t('Open remote control')}
       onPress={onPress}
       look={({ hovered }) => [st.picture, hovered ? { borderColor: colors.borderHi } : null]}
     >
@@ -470,12 +479,12 @@ function LivePicture({ online, onPress }: { online: boolean; onPress: () => void
           ) : (
             <View style={st.placeholder}>
               <Icon name="monitor" size={24} color={colors.muted} />
-              <Text style={type.small}>{online ? 'Loading your PC screen…' : 'Your PC screen appears here'}</Text>
+              <Text style={type.small}>{online ? t('Loading your PC screen…') : t('Your PC screen appears here')}</Text>
             </View>
           )}
           <Glass style={[st.tag, hovered ? { borderColor: colors.borderHi } : null]}>
             <Icon name="pointer" size={14} color={colors.text} />
-            <Text style={[type.small, font.medium, { color: colors.text }]}>Take control</Text>
+            <Text style={[type.small, font.medium, { color: colors.text }]}>{t('Take control')}</Text>
           </Glass>
         </>
       )}
@@ -485,7 +494,7 @@ function LivePicture({ online, onPress }: { online: boolean; onPress: () => void
 
 const st = StyleSheet.create({
   stage: { padding: space.xl, gap: space.lg, width: '100%', maxWidth: 1200, alignSelf: 'center' },
-  panel: { width: 400, borderLeftWidth: 1, borderLeftColor: colors.border, backgroundColor: colors.deep },
+  panel: { width: 400, borderStartWidth: 1, borderStartColor: colors.border, backgroundColor: colors.deep },
   panelFoot: {
     gap: space.lg,
     padding: space.lg,
@@ -503,7 +512,7 @@ const st = StyleSheet.create({
   placeholder: { aspectRatio: 16 / 9, alignItems: 'center', justifyContent: 'center', gap: space.sm },
   tag: {
     position: 'absolute',
-    right: 12,
+    end: 12,
     bottom: 12,
     flexDirection: 'row',
     alignItems: 'center',
@@ -519,16 +528,23 @@ const st = StyleSheet.create({
     maxWidth: '85%',
     backgroundColor: colors.cardHi,
     borderRadius: radius.lg,
-    borderBottomRightRadius: 4,
+    borderBottomEndRadius: 4,
     paddingHorizontal: 14,
     paddingVertical: 10,
   },
   typing: { width: '100%', maxWidth: 760, alignSelf: 'center', paddingHorizontal: space.lg, paddingTop: space.sm },
   composer: { position: 'relative' },
-  box: { minHeight: 52, maxHeight: 160, paddingVertical: 14, paddingLeft: 14, paddingRight: 56, borderRadius: radius.lg },
+  box: {
+    minHeight: 52,
+    maxHeight: 160,
+    paddingVertical: 14,
+    paddingStart: 14,
+    paddingEnd: 56,
+    borderRadius: radius.lg,
+  },
   send: {
     position: 'absolute',
-    right: 8,
+    end: 8,
     bottom: 8,
     width: 36,
     height: 36,

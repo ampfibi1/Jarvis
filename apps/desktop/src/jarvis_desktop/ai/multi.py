@@ -55,8 +55,10 @@ class MultiProvider:
             "decide", lambda p: p.decide(prompt, screenshot_jpeg, closeup_jpeg)
         )
 
-    async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
-        return await self._first("transcribe", lambda p: p.transcribe(audio, mime_type))
+    async def transcribe(
+        self, audio: bytes, mime_type: str, language: str | None = None
+    ) -> Transcript:
+        return await self._first("transcribe", lambda p: p.transcribe(audio, mime_type, language))
 
     async def check(self) -> dict[str, Any]:
         out: dict[str, Any] = {}

@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { TASK_STATE_LABEL, TASK_TONE } from '../features/tasks/format';
+import { TASK_TONE, stateLabel } from '../features/tasks/format';
 import { currentCredential, describeError, reconnectNow, send } from '../services/session';
 import { isTerminal } from '../state/reducer';
 import { useAppState } from '../state/store';
@@ -8,6 +8,7 @@ import { Badge, Button, Dot, TONE, type Tone } from './components';
 import { notify } from './dialog';
 import { FadeIn } from './FadeIn';
 import { colors, radius, space, type } from './theme';
+import { t } from '../i18n/language';
 
 export type HeroTone = Extract<Tone, 'ok' | 'busy' | 'warn' | 'bad'>;
 
@@ -18,16 +19,16 @@ export function heroText(
   working: boolean,
 ): { title: string; detail: string; tone: HeroTone } {
   if (conn === 'online') {
-    if (stopped) return { title: 'Stopped', detail: 'Nothing runs until you resume.', tone: 'bad' };
-    if (working) return { title: 'Working…', detail: 'Doing your task on the PC.', tone: 'busy' };
-    return { title: 'Ready', detail: 'Tap the button and say what to do.', tone: 'ok' };
+    if (stopped) return { title: t('Stopped'), detail: t('Nothing runs until you resume.'), tone: 'bad' };
+    if (working) return { title: t('Working…'), detail: t('Doing your task on the PC.'), tone: 'busy' };
+    return { title: t('Ready'), detail: t('Tap the button and say what to do.'), tone: 'ok' };
   }
   if (conn === 'connecting' || conn === 'reconnecting') {
-    return { title: 'Connecting…', detail: 'Reaching your PC.', tone: 'warn' };
+    return { title: t('Connecting…'), detail: t('Reaching your PC.'), tone: 'warn' };
   }
   return {
-    title: "Can't reach your PC",
-    detail: 'Check that the PC is on, JARVIS runs there, and both have internet or share a Wi-Fi.',
+    title: t("Can't reach your PC"),
+    detail: t('Check that the PC is on, JARVIS runs there, and both have internet or share a Wi-Fi.'),
     tone: 'bad',
   };
 }
@@ -37,8 +38,8 @@ export function useAgentState() {
   const stopped = useAppState((s) => s.status?.state === 'stopped');
   const state = useAppState((s) => {
     const known = s.status?.active_task;
-    const t = (s.currentTaskId && s.tasks[s.currentTaskId]) || (known && (s.tasks[known.task_id] ?? known));
-    return t && !isTerminal(t) ? t.state : null;
+    const task = (s.currentTaskId && s.tasks[s.currentTaskId]) || (known && (s.tasks[known.task_id] ?? known));
+    return task && !isTerminal(task) ? task.state : null;
   });
   const working = state !== null;
   const inControl = useAppState((s) => s.connection === 'online' && s.controlOwner === 'human');
@@ -47,9 +48,9 @@ export function useAgentState() {
     ...text,
     // It waits for you, so it is not working.
     ...(text.tone === 'busy' && state && TASK_TONE[state] === 'warn'
-      ? { title: TASK_STATE_LABEL[state], tone: 'warn' as const }
+      ? { title: stateLabel(state), tone: 'warn' as const }
       : {}),
-    pc: currentCredential()?.agentName ?? 'Your PC',
+    pc: currentCredential()?.agentName ?? t('Your PC'),
     online: conn === 'online',
     offline: conn === 'offline' || conn === 'idle',
     stopped,
@@ -59,7 +60,7 @@ export function useAgentState() {
 }
 
 export function resumeAgent(): void {
-  void send('resume', {}).catch((e) => notify('Could not resume', describeError(e)));
+  void send('resume', {}).catch((e) => notify(t('Could not resume'), describeError(e)));
 }
 
 /** One quiet line: the dot, the PC, how it is. */
@@ -72,7 +73,7 @@ export function StatusLine({ name = true }: { name?: boolean }) {
         {name ? <Text style={{ color: colors.secondary }}>{s.pc}  </Text> : null}
         {s.title}
       </Text>
-      {s.inControl ? <Badge tone="warn">You have control</Badge> : null}
+      {s.inControl ? <Badge tone="warn">{t('You have control')}</Badge> : null}
     </View>
   );
 }
@@ -87,8 +88,8 @@ export function StatusHero() {
         <Text style={type.heading}>{s.title}</Text>
         <Text style={type.secondary}>{s.detail}</Text>
       </View>
-      {s.offline ? <Button title="Try again" variant="secondary" small onPress={reconnectNow} /> : null}
-      {s.online && s.stopped ? <Button title="Resume JARVIS" small onPress={resumeAgent} /> : null}
+      {s.offline ? <Button title={t('Try again')} variant="secondary" small onPress={reconnectNow} /> : null}
+      {s.online && s.stopped ? <Button title={t('Resume JARVIS')} small onPress={resumeAgent} /> : null}
     </FadeIn>
   );
 }

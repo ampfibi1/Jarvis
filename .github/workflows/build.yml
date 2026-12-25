@@ -75,6 +75,26 @@ jobs:
           # screen capture, UI Automation and the app list must work when frozen
           & $exe doctor
           if ($LASTEXITCODE -ne 0) { throw "a Windows feature is missing from the packaged app" }
+      - name: Pack it for the Microsoft Store
+        working-directory: .
+        env:
+          # From the app's page in Partner Center; public. Without them: a name for tests.
+          STORE_IDENTITY: ${{ vars.STORE_IDENTITY }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_NAME: ${{ vars.STORE_PUBLISHER_NAME }}
+          STORE_NAME: ${{ vars.STORE_NAME }}
+        run: |
+          python packaging\windows\store\make_msix.py
+          if ($LASTEXITCODE -ne 0) { throw "packing failed" }
+      - name: Install the Store package, open it and remove it
+        shell: powershell # Windows PowerShell: its commands for app packages are complete
+        working-directory: .
+        run: packaging\windows\store\try_msix.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Microsoft-Store
+          path: apps/desktop/dist/JARVIS.msix
+          retention-days: 30
       - name: Build installer (Inno Setup)
         shell: pwsh
         working-directory: .
@@ -144,6 +164,27 @@ jobs:
             echo "::warning::No signing key in the secrets: this APK has Android's public debug key."
           fi
           "$tools/apksigner" verify --print-certs JARVIS-Android.apk
+      - name: Bundle for Google Play
+        # Google Play takes only this form, signed with a key of our own.
+        if: github.event_name != 'pull_request'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          [ -n "$KEYSTORE" ] || { echo "No signing key in the secrets: no bundle."; exit 0; }
+          (cd android && ./gradlew bundleRelease --no-daemon)
+          cp android/app/build/outputs/bundle/release/app-release.aab JARVIS-Android.aab
+          zip -qd JARVIS-Android.aab 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.MF' # the debug signature
+          trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
+          printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          jarsigner -keystore "$RUNNER_TEMP/release.keystore" -storepass:env KS_PASS JARVIS-Android.aab "$KS_ALIAS"
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('apps/mobile/JARVIS-Android.aab') != ''
+        with:
+          name: JARVIS-Google-Play
+          path: apps/mobile/JARVIS-Android.aab
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Android

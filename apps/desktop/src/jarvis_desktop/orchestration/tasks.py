@@ -30,6 +30,7 @@ from pydantic import ValidationError
 from jarvis_desktop.ai.models import AgentDecision, ProposedAction
 from jarvis_desktop.ai.prompts import build_step_prompt
 from jarvis_desktop.ai.provider import AgentProvider, ProviderError
+from jarvis_desktop.languages import english_name
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor
 from jarvis_desktop.orchestration.instant import Instant, done_word, match
@@ -459,7 +460,8 @@ class TaskManager:
             task.message = "You did not approve it, so I stopped."
             raise TaskCancelledError
         if ok and step.state == "succeeded":
-            self._update(task, "completed", done_word(found.language))
+            chosen = task.language if english_name(task.language) else found.language
+            self._update(task, "completed", done_word(chosen))
             return True
         if self._provider_factory() is None:
             self._update(task, "failed", f"I could not do this (error: {code or step.error_code}).")
@@ -580,6 +582,7 @@ class TaskManager:
                 notes=task.notes,
                 savable=self.executor.ctx.finished[0] if self.executor.ctx.finished else None,
                 routines=self._known_routines(),
+                language=task.language,
             )
             try:
                 decision = await self._cancellable(

@@ -5,6 +5,7 @@ import { Button } from './components';
 import { setDialogHost, type Dialog } from './dialog';
 import { FadeIn } from './FadeIn';
 import { colors, radius, space, type } from './theme';
+import { t } from '../i18n/language';
 
 /** Shows what dialog.ts is asked to; once in the app, above everything. */
 export function DialogHost() {
@@ -19,16 +20,16 @@ export function DialogHost() {
   return (
     <Modal transparent visible animationType="none" onRequestClose={close} statusBarTranslucent>
       <View style={st.back}>
-        <Pressable accessibilityLabel="Close" style={StyleSheet.absoluteFill} onPress={close} />
+        <Pressable accessibilityLabel={t('Close')} style={StyleSheet.absoluteFill} onPress={close} />
         <FadeIn style={st.box}>
           <View accessibilityRole="alert" style={{ gap: space.sm }}>
             <Text style={[type.heading, { fontSize: 17, lineHeight: 24 }]}>{d.title}</Text>
             <Text style={type.secondary}>{d.message}</Text>
           </View>
           <View style={st.actions}>
-            {d.action ? <Button title="Cancel" variant="secondary" onPress={close} /> : null}
+            {d.action ? <Button title={t('Cancel')} variant="secondary" onPress={close} /> : null}
             <Button
-              title={d.action ?? 'OK'}
+              title={d.action ?? t('OK')}
               variant={d.action ? 'danger' : 'primary'}
               onPress={() => {
                 close();

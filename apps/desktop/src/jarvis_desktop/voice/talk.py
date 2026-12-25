@@ -17,6 +17,7 @@ from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol
 
+from jarvis_desktop.languages import chosen, said, tr
 from jarvis_desktop.voice import phrases
 from jarvis_desktop.voice.hearing import FRAME_MS, SILENCE, Ear, level, wav
 from jarvis_desktop.voice.microphone import MicrophoneError
@@ -184,7 +185,7 @@ class Talk:
     def _problem(self, ended: threading.Event, text: str, help_: str | None) -> None:
         with self._lock:
             if not ended.is_set():
-                self.view = replace(self.view, problem=text, help=help_)
+                self.view = replace(self.view, problem=said(text), help=help_)
 
     def _check(self) -> None:
         status = self._agent.status()
@@ -218,8 +219,8 @@ class Talk:
                 return False  # nothing runs until Resume is pressed
             task_id = self._give(text, language)
         except TalkError as e:
-            self._show(ended, problem=str(e), help=e.help)
-            self._aloud(ended, str(e))
+            self._show(ended, problem=said(str(e)), help=e.help)
+            self._aloud(ended, said(str(e)))
             return e.help is None
         self._show(ended, phase="working")
         self._follow(ended, task_id)
@@ -243,7 +244,7 @@ class Talk:
                     self._sound = self._sound or db != SILENCE
                     frames_read += 1
                     if frames_read * FRAME_MS == MUTED_MS and not self._sound:
-                        self._show(ended, problem=NO_SOUND)
+                        self._show(ended, problem=tr(NO_SOUND))
                     frames.append(frame)
                     before, now = ear.state, ear.feed(db)
                     self.loudness = ear.loudness
@@ -310,7 +311,7 @@ class Talk:
 
     def _aloud(self, ended: threading.Event, text: str) -> None:
         if text and self.aloud() and not ended.is_set():
-            self._speak(text, self._language, ended)
+            self._speak(text, self._language or chosen(), ended)
 
 
 def _from_here(task: dict[str, Any]) -> bool:
@@ -319,7 +320,7 @@ def _from_here(task: dict[str, Any]) -> bool:
 
 def _words(task: dict[str, Any], language: str | None) -> str:
     """What JARVIS says when a task ends or asks, like reply.ts on the phone."""
-    message = str(task.get("message") or "").strip()
+    message = said(str(task.get("message") or "").strip())
     state = task.get("state")
     if state == "completed":
         return message or phrases.say("done", language)

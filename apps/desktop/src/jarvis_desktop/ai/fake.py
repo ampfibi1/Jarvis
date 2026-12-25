@@ -22,6 +22,7 @@ class ScriptedProvider:
     name: str = "scripted"
     # Answer the agent's proof check for "done" without a scripted decision.
     confirm_done: bool = True
+    listened_for: str | None = None
     _done: AgentDecision | None = None
 
     async def decide(
@@ -42,7 +43,10 @@ class ScriptedProvider:
         self._done = decision if decision.status == "done" else None
         return decision
 
-    async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
+    async def transcribe(
+        self, audio: bytes, mime_type: str, language: str | None = None
+    ) -> Transcript:
+        self.listened_for = language
         return self.transcript
 
     async def check(self) -> dict[str, Any]:

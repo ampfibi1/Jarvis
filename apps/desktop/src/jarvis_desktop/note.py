@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from jarvis_desktop.languages import chosen, said, tr
 from jarvis_desktop.voice.talk import View
 
 Action = Literal[
@@ -60,30 +61,36 @@ def pending(status: dict[str, Any] | None) -> dict[str, Any] | None:
     return None
 
 
+def _in_our_words(button: Button) -> Button:
+    return (tr(button[0]), *button[1:])
+
+
 def note_for(view: View, status: dict[str, Any] | None) -> Note | None:
     approval = pending(status)
     if approval is not None:
         return _question(approval)
     heard = view.heard or ""
+    end = _in_our_words(_END)
     task = (status or {}).get("active_task") or {}
     if view.phase in ("off", "working") and from_here(task) and task.get("state") == "paused":
         return _paused(status or {})
     if view.phase in ("listening", "hearing"):
-        said = view.problem or view.reply or "Say what to do, in any language."
-        return Note("Listening", _short(said), buttons=(_END,))
+        first = tr("Say what to do.") if chosen() else tr("Say what to do, in any language.")
+        text = view.problem or view.reply or first
+        return Note(tr("Listening"), _short(text), buttons=(end,))
     if view.phase == "thinking":
-        return Note("One moment", buttons=(_END,))
+        return Note(tr("One moment"), buttons=(end,))
     if view.phase == "speaking":
-        return Note("JARVIS", _short(view.reply or ""), heard, buttons=(_END,))
+        return Note("JARVIS", _short(view.reply or ""), heard, buttons=(end,))
     if view.phase in ("working", "approval"):
-        return Note("Working", heard=heard, seconds=WORKING_SECONDS)
+        return Note(tr("Working"), heard=heard, seconds=WORKING_SECONDS)
     if from_here(task) and task.get("state") == "needs_user_input" and task.get("question"):
-        answer: Button = ("Answer", "talk", "Primary")
+        answer: Button = (tr("Answer"), "talk", "Primary")
         small = (view.problem,) if view.problem else ()
-        question = _short(str(task["question"]))
-        return Note("JARVIS asks", question, small=small, buttons=(answer,), asks=True)
+        question = _short(said(str(task["question"])))
+        return Note(tr("JARVIS asks"), question, small=small, buttons=(answer,), asks=True)
     if view.problem:
-        button = _HELP.get(view.help or "", ("Try again", "talk", "Primary"))
+        button = _in_our_words(_HELP.get(view.help or "", ("Try again", "talk", "Primary")))
         return Note("JARVIS", view.problem, buttons=(button,), seconds=PROBLEM_SECONDS)
     return None
 
@@ -91,47 +98,51 @@ def note_for(view: View, status: dict[str, Any] | None) -> Note | None:
 def _paused(status: dict[str, Any]) -> Note:
     """Somebody took control from a phone. The task waits until that is over."""
     if status.get("control_owner") == "human":
-        who = status.get("control_by") or "Somebody"
-        return Note("Paused", f"{who} is controlling this PC. The task waits.", asks=True)
-    go_on: Button = ("Continue", "continue", "Primary")
-    return Note("Paused", "The task waits for you.", buttons=(go_on,), asks=True)
+        who = status.get("control_by") or tr("Somebody")
+        text = tr("{name} is controlling this PC. The task waits.", name=who)
+        return Note(tr("Paused"), text, asks=True)
+    go_on: Button = (tr("Continue"), "continue", "Primary")
+    return Note(tr("Paused"), tr("The task waits for you."), buttons=(go_on,), asks=True)
 
 
 def _question(a: dict[str, Any]) -> Note:
     """The same words as on the phone (ApprovalCard.tsx)."""
-    description, scope = str(a.get("description") or ""), a.get("scope")
+    description, scope = said(str(a.get("description") or "")), a.get("scope")
     if scope:
-        where = "on" if scope["kind"] == "website" else "in"
-        does = (
-            f"open {scope['name']} and work in it"
-            if scope.get("opens")
-            else f"work {where} {scope['name']}"
-        )
+        name = scope["name"]
+        if scope.get("opens"):
+            question = tr("Let JARVIS open {name} and work in it for this task?", name=name)
+        elif scope["kind"] == "website":
+            question = tr("Let JARVIS work on {name} for this task?", name=name)
+        else:
+            question = tr("Let JARVIS work in {name} for this task?", name=name)
         return Note(
-            "Approval needed",
-            f"Let JARVIS {does} for this task?",
+            tr("Approval needed"),
+            question,
             small=(
-                f"First: {description}",
-                "It still asks before it sends, deletes or pays for something.",
+                tr("First: {step}", step=description),
+                tr("It still asks before it sends, deletes or pays for something."),
             ),
             buttons=(
-                ("No", "reject", ""),
-                ("Only this step", "approve", ""),
-                ("OK", "approve_task", "Primary"),
+                (tr("No"), "reject", ""),
+                (tr("Only this step"), "approve", ""),
+                (tr("OK"), "approve_task", "Primary"),
             ),
             asks=True,
             approval=str(a["approval_id"]),
         )
     reason = re.sub(r"\s*\(JARVIS_\w+=\w+\)", "", str(a.get("reason") or ""))
+    reason = said(reason)
     small = [reason[:1].upper() + reason[1:]] if reason else []
     if window := a.get("target_window"):
-        small.append(f"Window: {window.get('title') or '(untitled)'} ({window.get('process')})")
+        title = f"{window.get('title') or tr('(untitled)')} ({window.get('process')})"
+        small.append(tr("Window: {title}", title=title))
     return Note(
-        "Approval needed",
+        tr("Approval needed"),
         description,
         small=tuple(small),
         exact=f"{a.get('tool')} {json.dumps(a.get('args') or {}, ensure_ascii=False)}",
-        buttons=(("Reject", "reject", "Danger"), ("Approve", "approve", "Primary")),
+        buttons=((tr("Reject"), "reject", "Danger"), (tr("Approve"), "approve", "Primary")),
         asks=True,
         approval=str(a["approval_id"]),
     )

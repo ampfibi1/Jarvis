@@ -38,9 +38,9 @@ class AgentClient:
         path: str,
         body: dict[str, Any] | None = None,
         sound: bytes | None = None,
+        kind: str = "application/json",
     ) -> tuple[int, Any]:
         data = json.dumps(body).encode() if body is not None else sound
-        kind = "audio/wav" if sound is not None else "application/json"
         req = urllib.request.Request(  # noqa: S310 - fixed http://<loopback> base URL
             self.base + path,
             data=data,
@@ -72,9 +72,10 @@ class AgentClient:
         }
         return self._request("POST", "/v1/commands", env)
 
-    def transcribe(self, sound: bytes) -> tuple[int, Any]:
+    def transcribe(self, sound: bytes, language: str = "") -> tuple[int, Any]:
         """The words in a WAV recording."""
-        return self._request("POST", "/v1/transcribe", sound=sound)
+        kind = f"audio/wav; language={language}" if language else "audio/wav"
+        return self._request("POST", "/v1/transcribe", sound=sound, kind=kind)
 
     def invoke(self, tool: str, args: dict[str, Any] | None = None) -> tuple[int, Any]:
         return self.command("tool.invoke", {"tool": tool, "args": args or {}})

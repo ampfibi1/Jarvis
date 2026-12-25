@@ -1,6 +1,8 @@
 node_modules/
 .expo/
 dist/
+# copied by scripts/qr-reader.mjs
+public/zxing_reader.wasm
 web-build/
 android/
 ios/

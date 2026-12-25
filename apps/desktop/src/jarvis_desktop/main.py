@@ -317,7 +317,7 @@ def _doctor() -> int:
     from jarvis_desktop.security.apps import AppResolver, load_apps
     from jarvis_desktop.security.catalog import build_catalog
     from jarvis_desktop.security.secrets import get_api_keys, service_name
-    from jarvis_desktop.tools import win32
+    from jarvis_desktop.tools import package, win32
 
     win32.set_dpi_awareness()
     adapter = win32.Win32DesktopAdapter(threading.Event())
@@ -332,6 +332,9 @@ def _doctor() -> int:
         return f"{len(adapter.read_controls(window.hwnd))} controls" if window else "no window"
 
     checks: dict[str, Any] = {
+        "Installed": lambda: (
+            "from the Microsoft Store" if package.is_packaged() else "as a program"
+        ),
         "Screen capture": screen,
         "Buttons by name": controls,
         "Start menu apps": lambda: f"{len(build_catalog(adapter.installed_apps()))} apps",

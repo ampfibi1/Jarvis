@@ -30,7 +30,11 @@ from jarvis_desktop.ai.models import (
     AgentDecision,
     Transcript,
 )
-from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION, TRANSCRIBE_INSTRUCTION
+from jarvis_desktop.ai.prompts import (
+    SYSTEM_INSTRUCTION,
+    TRANSCRIBE_INSTRUCTION,
+    transcribe_request,
+)
 from jarvis_desktop.ai.provider import ProviderError
 
 log = logging.getLogger(__name__)
@@ -426,7 +430,9 @@ class OpenRouterProvider:
             await self._available(), ask, parse_decision, self.decide_budget_s
         )
 
-    async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
+    async def transcribe(
+        self, audio: bytes, mime_type: str, language: str | None = None
+    ) -> Transcript:
         models = [m for m in await self._available() if m.audio]
         if not models:
             raise ProviderError(
@@ -434,7 +440,7 @@ class OpenRouterProvider:
                 "or add a free Gemini key in the JARVIS window."
             )
         content: list[dict[str, Any]] = [
-            {"type": "text", "text": "Transcribe this audio."},
+            {"type": "text", "text": transcribe_request(language)},
             {
                 "type": "input_audio",
                 "input_audio": {

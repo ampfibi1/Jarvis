@@ -15,6 +15,7 @@ import { apiOf, uploaderOf } from '../../services/reach';
 import { deleteFile, fileSize } from '../../services/upload';
 import { isAlreadyPrepared } from './vad';
 import { webRecordingType } from './webMime';
+import { chosenLanguage, t } from '../../i18n/language';
 
 /** Mono AAC in an MP4 (.m4a) container, 16 kHz, ~32 kbps: ~240 KB per minute. */
 export const VOICE_RECORDING: RecordingOptions = {
@@ -67,16 +68,11 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
       await recorder.stop();
       uri = recorder.uri;
       const cred = currentCredential();
-      if (!uri) throw new Error('Nothing was recorded');
-      if (!cred) throw new Error('Not paired with a PC');
+      if (!uri) throw new Error(t('Nothing was recorded.'));
+      if (!cred) throw new Error(t('Not paired with a PC.'));
       const size = await fileSize(uri);
-      const r = await transcribe(
-        apiOf(cred),
-        uri,
-        size,
-        uploaderOf(cred),
-      );
-      if (!r.text.trim()) throw new Error('No speech was recognised. Try again.');
+      const r = await transcribe(apiOf(cred), uri, size, uploaderOf(cred), chosenLanguage());
+      if (!r.text.trim()) throw new Error(t('No speech was recognised. Try again.'));
       onResultRef.current(r);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -93,7 +89,7 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
     try {
       const perm = await requestRecordingPermissionsAsync();
       if (!perm.granted) {
-        setError('Microphone permission is needed for voice commands.');
+        setError(t('Microphone permission is needed to talk to JARVIS.'));
         return;
       }
       await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
@@ -109,7 +105,7 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
         // A tap, or the first-time permission prompt: don't start a 60 s recording,
         // and release the prepared session so the next prepare works.
         await recorder.stop().catch(() => undefined);
-        setError('Hold the mic button while you speak.');
+        setError(t('Hold the mic button while you speak.'));
         return;
       }
       recorder.record({ forDuration: MAX_AUDIO_SECONDS });
@@ -117,7 +113,7 @@ export function useVoiceRecorder(onResult: (r: VoiceResult) => void) {
       setStartedAt(Date.now());
       limitTimer.current = setTimeout(() => void finish(), MAX_AUDIO_SECONDS * 1000);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not start recording');
+      setError(e instanceof Error ? e.message : t('Could not start recording'));
       setP('idle');
     }
   }, [recorder, finish]);

@@ -1,4 +1,4 @@
-import type { RawUploader } from './http';
+import { withType, type RawUploader } from './http';
 
 /** The recording is a blob: address in a browser. Its type depends on the browser. */
 export const nativeUploader: RawUploader = async (url, fileUri, headers) => {
@@ -9,7 +9,7 @@ export const nativeUploader: RawUploader = async (url, fileUri, headers) => {
   try {
     const res = await fetch(url, {
       method: 'POST',
-      headers: { ...headers, 'Content-Type': type || 'audio/webm' },
+      headers: withType(headers, type || 'audio/webm'),
       body: blob,
       signal: ctrl.signal,
     });

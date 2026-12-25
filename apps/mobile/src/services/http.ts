@@ -1,3 +1,4 @@
+import { t } from '../i18n/language';
 import {
   LANGUAGE_RE,
   type Language,
@@ -37,21 +38,21 @@ async function fetchWithTimeout(
   timeoutMs = TIMEOUT_MS,
 ): Promise<Answer> {
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await f(url, { ...init, signal: ctrl.signal });
     // Read here, as it can break off halfway: the time limit is for all of it.
     const body = await res.text();
     return { ok: res.ok, status: res.status, json: async () => JSON.parse(body) as unknown };
   } catch (e) {
-    if (ctrl.signal.aborted) throw new HttpError(0, 'TIMEOUT', 'The PC did not answer in time');
+    if (ctrl.signal.aborted) throw new HttpError(0, 'TIMEOUT', t('The PC did not answer in time.'));
     throw new HttpError(
       0,
       'NETWORK',
-      'Cannot reach the PC. Is it on, with JARVIS running and connected to the internet?',
+      t('Cannot reach the PC. Is it on, with JARVIS running and connected to the internet?'),
     );
   } finally {
-    clearTimeout(t);
+    clearTimeout(timer);
   }
 }
 
@@ -170,6 +171,11 @@ export type RawUploader = (
   headers: Record<string, string>,
 ) => Promise<{ status: number; body: string }>;
 
+/** The browser recorded another type; what else the header says stays. */
+export function withType(headers: Record<string, string>, type: string): Record<string, string> {
+  return { ...headers, 'Content-Type': type + (/;.*/.exec(headers['Content-Type'] ?? '')?.[0] ?? '') };
+}
+
 /**
  * POST /v1/transcribe with the raw m4a bytes as the body (Content-Type: audio/mp4).
  */
@@ -178,20 +184,22 @@ export async function transcribe(
   fileUri: string,
   fileSize: number | null,
   upload: RawUploader,
+  expected: Language | null = null,
 ): Promise<TranscribeResponse> {
   if (fileSize !== null && fileSize > MAX_AUDIO_BYTES) {
-    throw new HttpError(413, 'PAYLOAD_TOO_LARGE', 'Recording is larger than 4 MB');
+    throw new HttpError(413, 'PAYLOAD_TOO_LARGE', t('Recording is larger than 4 MB'));
   }
   let r: { status: number; body: string };
   try {
     r = await upload(`${opts.baseUrl}/v1/transcribe`, fileUri, {
-      'Content-Type': TRANSCRIBE_MIME,
+      // Beside the type, because a PC with an older JARVIS ignores it there.
+      'Content-Type': expected ? `${TRANSCRIBE_MIME}; language=${expected}` : TRANSCRIBE_MIME,
       Accept: 'application/json',
       Authorization: opts.authorization ?? '',
     });
   } catch (e) {
     const why = e instanceof Error && e.message ? ` (${e.message.slice(0, 160)})` : '';
-    throw new HttpError(0, 'NETWORK', `Could not upload the recording to the PC${why}`);
+    throw new HttpError(0, 'NETWORK', t('Could not upload the recording to the PC') + why);
   }
   let body: Record<string, unknown> = {};
   try {
@@ -204,7 +212,7 @@ export async function transcribe(
     throw new HttpError(
       r.status,
       typeof p.code === 'string' ? p.code : null,
-      typeof p.message === 'string' ? p.message : `Transcription failed (HTTP ${r.status})`,
+      typeof p.message === 'string' ? p.message : t('Transcription failed (HTTP {n})', { n: r.status }),
     );
   }
   const lang = body.language;

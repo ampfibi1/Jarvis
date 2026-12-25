@@ -6,6 +6,7 @@ import { notify } from './dialog';
 import { Icon } from './Icon';
 import { Tap } from './Tap';
 import { colors, font, radius } from './theme';
+import { isRtl, t } from '../i18n/language';
 
 /** What else has to end when STOP is pressed anywhere, such as a conversation. */
 const alsoStop = new Set<() => void>();
@@ -30,14 +31,14 @@ export function StopButton({ wide }: { wide?: boolean }) {
     try {
       await emergencyStop();
     } catch (e) {
-      notify('STOP could not be delivered', describeError(e));
+      notify(t('STOP could not be delivered'), describeError(e));
     } finally {
       setBusy(false);
     }
   };
   return (
     <Tap
-      title="Emergency stop"
+      title={t('Emergency stop')}
       onPress={() => void onPress()}
       look={({ pressed, hovered }) => [
         s.btn,
@@ -46,7 +47,7 @@ export function StopButton({ wide }: { wide?: boolean }) {
       ]}
     >
       <Icon name="stop" size={16} color="#fff" />
-      <Text style={s.text}>{busy ? 'Stopping…' : 'STOP'}</Text>
+      <Text style={[s.text, isRtl() ? { letterSpacing: 0 } : null]}>{busy ? t('Stopping…') : t('STOP')}</Text>
     </Tap>
   );
 }

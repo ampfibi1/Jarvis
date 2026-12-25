@@ -61,9 +61,10 @@ def _phrasebook() -> dict[str, tuple[str, str]]:
     return book
 
 
-def done_word(language: str) -> str:
+def done_word(language: str | None) -> str:
     """ "Done" in this language, or in English."""
     book = _phrases()
+    language = language or "en"
     row = book.get(language) or book.get(language.split("-")[0]) or book["en"]
     return str(row["done"])
 

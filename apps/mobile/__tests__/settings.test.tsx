@@ -53,3 +53,23 @@ it('leaves the PC also when the key cannot be deleted, and says so', async () =>
   setDialogHost(null);
   await act(async () => root.unmount());
 });
+
+it('turns the whole page into the language that was picked, and back', async () => {
+  const root = createRoot();
+  await act(async () => root.render(createElement(SettingsScreen)));
+  const pick = (name: string) =>
+    act(async () => {
+      const [row] = root.container.queryAll(
+        (n) => typeof n.props.onClick === 'function' && n.props.accessibilityLabel === name,
+      );
+      await row!.props.onClick({ stopPropagation: () => undefined });
+    });
+  await pick('Español');
+  expect(textOf(root.container)).toContain('Este dispositivo');
+  expect(textOf(root.container)).not.toContain('This device');
+  await pick('हिन्दी');
+  expect(textOf(root.container)).toContain('यह डिवाइस');
+  await pick('अपने-आप');
+  expect(textOf(root.container)).toContain('This device');
+  await act(async () => root.unmount());
+});

@@ -160,7 +160,9 @@ class NoteWindow:
         wide = px(WIDTH - 44)
 
         def words(text: str, style: str, above: int = 0, **more: Any) -> ttk.Label:
-            label = ttk.Label(page, text=text, style=style, wraplength=wide, justify="left", **more)
+            label = ttk.Label(
+                page, text=text, style=style, wraplength=wide, justify=kit.start(), **more
+            )
             label.pack(anchor="w", pady=(px(above), 0))
             return label
 

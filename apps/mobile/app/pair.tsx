@@ -3,7 +3,9 @@ import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View } from 're
 
 import { PairForm } from '../src/features/pairing/PairForm';
 import { pairTarget, type PairFields } from '../src/features/pairing/pairLink';
+import { useLanguage } from '../src/i18n/language';
 import { styles } from '../src/ui/components';
+import { LanguageLine } from '../src/ui/LanguagePicker';
 import { space } from '../src/ui/theme';
 
 /**
@@ -11,6 +13,7 @@ import { space } from '../src/ui/theme';
  * jarvis://pair?k=... opens this screen. The user still taps Connect.
  */
 export default function PairScreen() {
+  useLanguage();
   const router = useRouter();
   const initial = pairTarget(useLocalSearchParams() as PairFields);
   return (
@@ -19,6 +22,9 @@ export default function PairScreen() {
         <View style={{ width: '100%', maxWidth: 400 }}>
           {/* The key: another link may be opened while this page is open already. */}
           <PairForm key={initial?.code} initial={initial} onPaired={() => router.replace('/home')} />
+          <View style={{ marginTop: space.xl, marginHorizontal: -10 }}>
+            <LanguageLine />
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>

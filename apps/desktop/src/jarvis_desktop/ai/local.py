@@ -185,7 +185,9 @@ class LocalProvider:
                 "context: 16384 or more (in Ollama: Settings, Context length)"
             )
 
-    async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
+    async def transcribe(
+        self, audio: bytes, mime_type: str, language: str | None = None
+    ) -> Transcript:
         raise ProviderError(
             "The AI on your computer cannot listen. Type instead, or add a free Gemini key "
             "in the JARVIS window; it is then used for your voice only."

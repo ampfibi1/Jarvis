@@ -1,6 +1,6 @@
 import type { SocketFactory } from './agentClient';
 import { authHeader, type DeviceCredential } from './credentials';
-import type { HttpClientOptions, RawUploader } from './http';
+import { withType, type HttpClientOptions, type RawUploader } from './http';
 import { linkFetch, linkRequest, linkSocket } from './link/api';
 import type { Route } from './link/dial';
 import { nativeUploader, readRecording } from './upload';
@@ -36,7 +36,7 @@ export function uploaderOf(c: DeviceCredential): RawUploader {
     try {
       const r = await linkRequest(link, url, {
         method: 'POST',
-        headers: type ? { ...headers, 'Content-Type': type } : headers,
+        headers: type ? withType(headers, type) : headers,
         body: data,
         signal: ctrl.signal,
       });

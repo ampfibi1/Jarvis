@@ -59,7 +59,7 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | Browser app: only files built into the program are open without sign-in, matched by exact name; they hold no data. A strict Content-Security-Policy allows scripts and connections only to the PC itself, and no other site may frame the page. **Weaker than the phone app:** the device secret is in the browser's site storage, not in a hardware-backed store, so whoever can use that browser profile can use it until it is removed on the PC | `api/webapp.py`, mobile `*.web.ts` | `test_webapp.py` |
 | Browser sign-in on the WebSocket: the credential is offered as a sub-protocol (a request header) because browsers cannot set `Authorization`; never in the address, never sent back; same Host, Origin and revocation checks as other clients | `api/app.py::ws_credential` | `test_webapp.py` |
 | Remote Host allowed only if listed in `JARVIS_PUBLIC_HOSTNAMES` (lowercased); Origin allowed only if it is one of our own https origins | `api/app.py::check_transport` | `test_remote.py` |
-| WebSocket: `hello` within 10 s, credential re-checked on every command, 64 KiB frame cap (`ws_max_size`), max 3 connections per device, revocation closes sockets with 1008 even when the queue is backlogged | `api/app.py`, `main.py` | `test_remote.py`, `test_process.py` |
+| WebSocket: `hello` within 10 s, credential re-checked on every command, 64 KiB frame cap (`ws_max_size`), max 5 connections per device (a new one replaces the oldest), revocation closes sockets with 1008 even when the queue is backlogged | `api/app.py`, `main.py` | `test_remote.py`, `test_process.py` |
 | Event replay buffer holds only broadcast events, redacted (typed text and screenshots removed) | `api/app.py::_redact_for_buffer` | `test_api.py`, `test_remote.py` |
 | Transcription: audio MIME allowlist, 4 MB cap, rate limited; audio is not stored | `api/app.py` | `test_remote.py` |
 | Silence is not a command: the model must first say whether the recording holds speech; "no speech" always becomes empty text. A small fallback model can still get this wrong, and a transcript runs as a task with the same policy and approvals | `ai/models.py`, `ai/gemini.py` | `test_gemini.py` |
@@ -136,7 +136,7 @@ Phases 2–5, from `docs/research/security-code-review-phases2-5.md` (no Critica
 | M3 revoked/slow client kept receiving events | **Fixed**: backlog drained, close marker always delivered, socket closed. |
 | M4 replay buffer held secrets, shared by all devices | **Fixed**: only broadcast events, redacted. |
 | L1 deep JSON / SDK errors → 500 or dropped socket | **Fixed.** |
-| L2 no WS frame or connection limits | **Fixed**: 64 KiB frames, 3 connections per device. |
+| L2 no WS frame or connection limits | **Fixed**: 64 KiB frames, a limit of connections per device. |
 | L3 anyone on the tailnet can burn a pairing code (DoS only) | **Accepted**: start a new code; brute force is not feasible. |
 | L4 mixed-case hostnames rejected; any paired device can resume after stop or approve | **Fixed** (lowercased). **Accepted and documented**: every paired phone is fully trusted; revoke lost phones. |
 

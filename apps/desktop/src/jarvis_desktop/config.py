@@ -16,6 +16,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlsplit
 
+from jarvis_desktop.languages import OWN_NAMES
+
 
 class ConfigError(ValueError):
     pass
@@ -54,6 +56,7 @@ FILE_KEYS = frozenset(
         "JARVIS_ISLAND",
         "JARVIS_PC_VOICE",
         "JARVIS_SPEAK",
+        "JARVIS_LANGUAGE",
         "JARVIS_ISLAND_PLACE",  # up to 0.8 the bar could be moved: still in some files, unused
         "JARVIS_RELAY_URL",
         "JARVIS_DIRECT",
@@ -303,6 +306,13 @@ def _bool(env: Mapping[str, str], key: str, default: bool) -> bool:
     raise ConfigError(f"{key} must be true/false, got {raw!r}")
 
 
+def _language(env: Mapping[str, str]) -> str:
+    tag = env.get("JARVIS_LANGUAGE", "").strip().lower()
+    if tag not in ("", *OWN_NAMES):
+        raise ConfigError("JARVIS_LANGUAGE must be en, es, ar or hi, or empty for any language")
+    return tag
+
+
 def _int(env: Mapping[str, str], key: str, default: int, lo: int, hi: int) -> int:
     raw = env.get(key)
     if raw is None or raw == "":
@@ -349,6 +359,7 @@ class Settings:
     island: bool = True  # the water ball at the top of the screen
     pc_voice: bool = True  # talking with the microphone of the PC: the button and the keys
     speak: bool = True  # say the answers to that aloud
+    language: str = ""  # en, es, ar or hi; empty: any language, and the window is English
 
     @property
     def address(self) -> str:
@@ -419,6 +430,7 @@ class Settings:
             island=_bool(env, "JARVIS_ISLAND", True),
             pc_voice=_bool(env, "JARVIS_PC_VOICE", True),
             speak=_bool(env, "JARVIS_SPEAK", True),
+            language=_language(env),
             bind_host=validate_bind_host(env.get("JARVIS_BIND_HOST", "127.0.0.1")),
             port=_int(env, "JARVIS_PORT", 8765, 1024, 65535),
             log_level=level,

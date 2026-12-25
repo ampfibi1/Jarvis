@@ -29,6 +29,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from jarvis_desktop import __version__
 from jarvis_desktop.ai.provider import AgentProvider, ProviderError
 from jarvis_desktop.api.webapp import WebApp
+from jarvis_desktop.languages import english_name
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor, Origin
 from jarvis_desktop.orchestration.tasks import TaskManager, screenshot_payload
@@ -78,7 +79,7 @@ AUDIO_TYPES = frozenset(
 )
 HEARTBEAT_S = 15.0
 HELLO_TIMEOUT_S = 10.0
-MAX_CONNECTIONS_PER_PRINCIPAL = 3
+MAX_CONNECTIONS_PER_PRINCIPAL = 5
 
 
 class PairRequest(BaseModel):
@@ -116,7 +117,7 @@ class Connection:
 
 class Hub:
     def __init__(self) -> None:
-        self.connections: set[Connection] = set()
+        self.connections: dict[Connection, None] = {}  # in the order they came
 
     def broadcast(self, event: dict[str, Any]) -> None:
         for conn in list(self.connections):
@@ -128,11 +129,18 @@ class Hub:
     def close_device(self, device_id: str) -> None:
         for conn in list(self.connections):
             if conn.principal.device_id == device_id:
-                self.connections.discard(conn)  # no further broadcasts
+                self.connections.pop(conn, None)  # no further broadcasts
                 conn.close_soon(revoked=True)
 
-    def count_for(self, principal: Principal) -> int:
-        return sum(1 for c in self.connections if c.principal == principal)
+    def add(self, conn: Connection) -> None:
+        """The newest is the live one: a page that was reloaded, or a phone that changed
+        networks, leaves connections behind that look open for a while. So a device with
+        too many loses its oldest."""
+        self.connections[conn] = None
+        same = [c for c in self.connections if c.principal == conn.principal]
+        for old in same[:-MAX_CONNECTIONS_PER_PRINCIPAL]:
+            del self.connections[old]
+            old.close_soon(revoked=False)
 
 
 # --------------------------------------------------------------------------
@@ -689,6 +697,15 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
     def content_type(request: Request) -> str:
         return request.headers.get("content-type", "").split(";")[0].strip().lower()
 
+    def spoken_language(request: Request) -> str | None:
+        """The one the user chose, from "audio/mp4; language=es". It is not in the address,
+        because a PC with an older JARVIS would refuse that."""
+        for part in request.headers.get("content-type", "").split(";")[1:]:
+            name, _, value = part.strip().partition("=")
+            if name.lower() == "language" and english_name(value):
+                return value
+        return None
+
     @app.get("/v1/healthz")
     async def healthz() -> dict[str, Any]:
         return {"ok": True}
@@ -817,7 +834,9 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         if provider is None:
             return _error(state, ErrorCode.PLANNER_UNAVAILABLE, "no AI key is set up on the PC")
         try:
-            result = await provider.transcribe(body, "audio/mp4" if mime == "audio/m4a" else mime)
+            result = await provider.transcribe(
+                body, "audio/mp4" if mime == "audio/m4a" else mime, spoken_language(request)
+            )
         except ProviderError as e:
             code = ErrorCode.PLANNER_UNAVAILABLE if e.unavailable else ErrorCode.PLANNER_ERROR
             log.warning("transcription failed", extra={"fields": {"error": str(e)}})
@@ -843,9 +862,6 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
                 state.executor.audit.write("auth_failed", path="/v1/ws")
             await ws.close(code=1008)
             return
-        if state.hub.count_for(principal) >= MAX_CONNECTIONS_PER_PRINCIPAL:
-            await ws.close(code=1008)
-            return
         await ws.accept(subprotocol=protocol)
         conn = Connection(ws, principal)
         try:
@@ -856,15 +872,14 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
             with contextlib.suppress(Exception):
                 await ws.close(code=1002)
             return
-        # The hello may take seconds: the phone may be removed by now, or have more sockets.
-        gone = principal.kind == "device" and not _still_valid(state, principal)
-        if gone or state.hub.count_for(principal) >= MAX_CONNECTIONS_PER_PRINCIPAL:
+        # The hello may take seconds: the phone may be removed by now.
+        if principal.kind == "device" and not _still_valid(state, principal):
             await ws.close(code=1008)
             return
         # Nothing is awaited here, so no event falls between the greeting and the rest.
         conn.offer(state.event("hello_ok", status_payload(state), record=False))
         _replay(state, conn, hello)
-        state.hub.connections.add(conn)
+        state.hub.add(conn)
         control = state.executor.control
         if principal.device_id and control.device_id == principal.device_id:
             control.lost = False
@@ -894,7 +909,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         except WebSocketDisconnect:
             pass
         finally:
-            state.hub.connections.discard(conn)
+            state.hub.connections.pop(conn, None)
             beat.cancel()
             # Before the wait below, which may be cut off or hang on a phone that is gone.
             state.executor.audit.write("ws_disconnected", actor=principal.name)

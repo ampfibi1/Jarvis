@@ -23,7 +23,11 @@ from jarvis_desktop.ai.models import (
     Transcript,
 )
 from jarvis_desktop.ai.openrouter import parse_decision
-from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION, TRANSCRIBE_INSTRUCTION
+from jarvis_desktop.ai.prompts import (
+    SYSTEM_INSTRUCTION,
+    TRANSCRIBE_INSTRUCTION,
+    transcribe_request,
+)
 from jarvis_desktop.ai.provider import ProviderError
 
 log = logging.getLogger(__name__)
@@ -277,12 +281,14 @@ class GeminiProvider:
             log.warning("gemini returned an invalid decision")
         raise ProviderError("model returned an invalid decision")
 
-    async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:
+    async def transcribe(
+        self, audio: bytes, mime_type: str, language: str | None = None
+    ) -> Transcript:
         from google.genai import types
 
         contents: list[Any] = [
             types.Part.from_bytes(data=audio, mime_type=mime_type),
-            "Transcribe this audio.",
+            transcribe_request(language),
         ]
         raw = await self._generate(
             self.transcribe_model,

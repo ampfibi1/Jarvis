@@ -12,7 +12,7 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
      ```
 
      It downloads JARVIS from this project's releases, compares it with the published checksum and installs it. You can [read the script](../scripts/windows/install.ps1) first.
-   - **With a file.** Download **JARVIS-Setup.exe** from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest) and double-click it. If Windows says *"Windows protected your PC"*: see [About the warnings](#about-the-warnings).
+   - **With a file.** Download **JARVIS-Setup.exe** from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest) and double-click it. If Edge or Windows warns about it: see [About the warnings](#about-the-warnings).
 
    It installs for your user only (no administrator needed) and opens when done. JARVIS also starts by itself when you sign in to Windows.
 2. The JARVIS window shows a QR code. Scan it with your phone's camera. It works once and for 2 minutes; **New code** makes another. Seeing and controlling the PC needs nothing else.
@@ -47,11 +47,14 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
 
 ## On the phone
 
-**Without installing anything:** point the phone's camera at the QR code, open the link and press **Connect**. JARVIS runs in the browser. This also works on an iPhone, a tablet, a Mac or another PC. Allow the microphone when the browser asks.
+**On any device, without a warning:** point the phone's camera at the QR code, open the link and press **Connect**. JARVIS runs in the browser. This also works on an iPhone, a tablet, a Mac or another PC. Allow the microphone when the browser asks.
 
-To get an icon like an app: on iPhone and iPad, open the page in Safari and tap **Share → Add to Home Screen** before you pair. In Chrome or Edge use **Install** in the menu.
+To keep it as an app, with its own icon and window:
 
-**With the Android app:** download **JARVIS-Android.apk** from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest), open it, and allow your browser to install apps when Android asks. Open JARVIS, tap **Scan QR code** and point at the code on the PC. That is all. The app keeps its key in the phone's protected storage and connects directly when both are on the same Wi-Fi and that is switched on, so it is the better choice for a phone you use every day.
+- **Android, Windows, Mac, Chromebook** (Chrome or Edge): press **Install** on JARVIS' first page. The browser installs it; there is no file to download and nothing to allow. On Android use Chrome, not the camera's small preview window.
+- **iPhone and iPad:** tap **Share → Add to Home Screen**. Open JARVIS from the Home Screen, tap **Scan QR code** and point at the code on the PC. The icon is an app of its own, so it has to be connected itself, also when Safari was connected before.
+
+**With the Android app file:** download **JARVIS-Android.apk** from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest), open it, and allow your browser to install apps when Android asks. Open JARVIS, tap **Scan QR code** and point at the code on the PC. That is all. The app keeps its key in the phone's protected storage and connects directly when both are on the same Wi-Fi and that is switched on, which the browser version cannot. Android asks before it installs files from outside the Play Store.
 
 **Updating from 0.8 or older:** install the new version on the PC and the phone, then scan the new QR code once. JARVIS no longer needs Tailscale; you can keep it or remove it.
 
@@ -61,8 +64,9 @@ On a computer you can click, right-click, double-click and use the wheel directl
 
 ## About the warnings
 
-Windows and Android warn about programs whose maker has not paid for a certificate or is not in their store. JARVIS is free and open source and does not have one yet, so:
+Windows and Android warn about programs whose maker has not paid for a certificate or is not in their store. JARVIS is free and open source and does not have one yet. The one-line install on the PC and the browser version on the phone avoid these warnings:
 
+- **Edge, "JARVIS-Setup.exe isn't commonly downloaded":** Edge says this about any new file that few people have downloaded. It is not a virus report. First check that the file came from this project's [releases page](https://github.com/ampfibi1/Jarvis/releases/latest). Then, in the list of downloads, point at the file and choose **… → Keep → Show more → Keep anyway**. The one-line install does not go through the browser, so it does not ask.
 - **Windows, "Windows protected your PC":** appears for the file from the browser. Click **More info → Run anyway**. It does not appear with the one-line install, which checks the file itself. *Smart App Control*, on some new PCs, may still refuse any program without a certificate.
 - **Android, "App not installed" or "package appears to be invalid":** remove the JARVIS that is already on the phone (also under other users or in the Secure Folder), download the file again and open it. The browser version above always works in the meantime.
 - **Android, "install unknown apps":** Android asks this for every app from outside the Play Store. The browser version needs no installation at all.
@@ -71,6 +75,7 @@ You do not have to take our word for it. Every file is built in public by GitHub
 
 ## Using it
 
+- **Language:** under **Settings → Language**, on the phone and in the JARVIS window, choose English, Español, العربية or हिन्दी. JARVIS then listens for that language, answers in it, and the app itself is in it. **Automatic** understands any language and answers in the same one; the app stays in English. Each device keeps its own choice. The PC reads answers aloud only if Windows has a voice for the language; the settings offer to add one.
 - **Tap the round button and just talk** in your own language, e.g. *"open Edge and search weather in Dhaka"*, *"notepad khulo ar likho ami bhalo achi"*. When you stop speaking, JARVIS does it on the PC while you watch the screen on your phone, then says what it did and listens again. Tap the button again to end; it also stops listening after 15 seconds of silence.
 - JARVIS says *"I need your OK"* and shows an **Approve** card before it sends, submits, deletes or opens a website. Nothing like that happens without your tap.
 - The **keyboard button** lets you type an instruction instead.

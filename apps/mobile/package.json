@@ -1,13 +1,13 @@
 {
   "name": "jarvis-mobile",
-  "version": "0.10.0",
+  "version": "0.11.0",
   "private": true,
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start --dev-client",
     "android": "expo run:android",
     "ios": "expo run:ios",
-    "build:web": "expo export -p web --output-dir ../desktop/src/jarvis_desktop/web",
+    "build:web": "node scripts/qr-reader.mjs && expo export -p web --clear --output-dir ../desktop/src/jarvis_desktop/web",
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "doctor": "expo-doctor"
@@ -20,6 +20,7 @@
     "@noble/ciphers": "2.5.0",
     "@noble/curves": "2.5.2",
     "@noble/hashes": "2.5.1",
+    "barcode-detector": "^3.2.6",
     "expo": "~58.1.3",
     "expo-asset": "~58.0.21",
     "expo-audio": "~58.0.12",
@@ -43,7 +44,8 @@
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "~4.31.0",
     "react-native-svg": "15.16.0",
-    "react-native-web": "^0.21.4"
+    "react-native-web": "^0.21.4",
+    "zxing-wasm": "3.1.9"
   },
   "devDependencies": {
     "@react-native/jest-preset": "0.88.2",

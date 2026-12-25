@@ -1280,3 +1280,10 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **Checked:** the whole program with a made-up voice and a pretend desktop, Gemini with a computer-made voice, the owner's microphone (loudness only), and that the program in front stays in front.
 - **Not checked:** a person really talking to it, other microphones, noisy rooms, OpenRouter for speech.
 - **Not there:** a wake word. It would need a microphone that is always on.
+
+## 2026-12-26: four languages, and installing without warnings (v0.11.0)
+
+- **Languages**: English, Spanish, Arabic and Hindi on the phone and on the PC (`languages.py`, `i18n/language.ts`); the words live in `words.json` and `app_words.json`, kept alike by `scripts/sync_words.py`. Real speech in them was tried only with a stand-in AI.
+- **Phones**: the browser version offers **Install** itself (`features/install`), and scans the QR code in the page (`QrScanner.web.tsx`). An iPhone's Home Screen icon needs that: it does not share Safari's memory.
+- **Windows**: `packaging/windows/store` makes and tries a Microsoft Store package on every build. It needs the owner's Store account; `docs/STORES.md` has the steps. In it, programs and pages must be started through `tools/package.py`.
+- **Connections**: a device with too many loses its oldest one, not its newest. Before, a page that was reloaded a few times stayed on "Connecting...".

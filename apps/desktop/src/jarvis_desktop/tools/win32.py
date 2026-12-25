@@ -14,7 +14,6 @@ import ctypes
 import io
 import logging
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -25,6 +24,7 @@ from pathlib import Path
 from typing import Any
 
 from jarvis_desktop.text import whole
+from jarvis_desktop.tools import package
 from jarvis_desktop.tools.com_worker import ComWorker
 from jarvis_desktop.tools.desktop import (
     ActionAbortedError,
@@ -548,30 +548,13 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         # Absolute, allowlisted path; no shell, no PATH lookup. The only argument
         # ever passed is one pre-validated https:// URL (cannot start with "-").
         argv = [str(exe)] if url is None else [str(exe), url]
-        proc = subprocess.Popen(  # noqa: S603
-            argv,
-            shell=False,
-            cwd=str(exe.parent),
-            close_fds=True,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=CREATE_NEW_PROCESS_GROUP,
-        )
-        return proc.pid
+        return package.start(argv, cwd=exe.parent, flags=CREATE_NEW_PROCESS_GROUP)
 
     def launch_app(self, launch_id: str) -> None:
         # ``launch_id`` comes from Windows' own app list (installed_apps), never
         # from the model. Explorer is how the Start menu opens every kind of app.
         explorer = Path(os.environ["SYSTEMROOT"]) / "explorer.exe"
-        subprocess.Popen(  # noqa: S603
-            [str(explorer), f"shell:AppsFolder\\{launch_id}"],
-            shell=False,
-            close_fds=True,
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
+        package.start([str(explorer), f"shell:AppsFolder\\{launch_id}"])
 
     def installed_apps(self) -> list[tuple[str, str, str]]:
         """(name, launch id, target path) of everything in the Start menu."""

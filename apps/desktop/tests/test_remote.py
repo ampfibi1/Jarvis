@@ -15,7 +15,7 @@ from starlette.websockets import WebSocketDisconnect
 from conftest import PORT, TOKEN, envelope
 from jarvis_desktop.ai.fake import ScriptedProvider
 from jarvis_desktop.ai.models import Transcript
-from jarvis_desktop.api.app import AgentState, create_app
+from jarvis_desktop.api.app import MAX_CONNECTIONS_PER_PRINCIPAL, AgentState, create_app
 from jarvis_desktop.orchestration.executor import Executor
 from jarvis_desktop.security.devices import CODE_ALPHABET, DeviceRegistry, PairingError
 from jarvis_desktop.storage.database import Database
@@ -420,34 +420,29 @@ def test_a_phone_removed_before_its_hello_hears_nothing(local, rstate) -> None:
     assert not rstate.hub.connections
 
 
-def test_sockets_that_wait_with_their_hello_count_too(local, rstate) -> None:
+def test_the_newest_connection_replaces_the_oldest(local, rstate) -> None:
+    # A page that was reloaded, or a phone that changed networks, leaves dead ones behind.
     device_id, secret = pair_device(local)
     c = TestClient(local.app, base_url=f"https://{PUBLIC}")
     h = ws_headers(device_id, secret)
+    most = MAX_CONNECTIONS_PER_PRINCIPAL
     with contextlib.ExitStack() as stack:
-        socks = [stack.enter_context(c.websocket_connect(WS_URL, headers=h)) for _ in range(4)]
-        for ws in socks[:3]:
+        socks = [
+            stack.enter_context(c.websocket_connect(WS_URL, headers=h)) for _ in range(most + 1)
+        ]
+        first = None
+        for ws in socks:
             ws.send_json({"type": "hello"})
-            ws.receive_json()
-        socks[3].send_json({"type": "hello"})
+            assert ws.receive_json()["type"] == "hello_ok"
+            first = first or next(iter(rstate.hub.connections))
+        assert len(rstate.hub.connections) == most and first not in rstate.hub.connections
         with pytest.raises(WebSocketDisconnect):
-            socks[3].receive_json()
-        assert len(rstate.hub.connections) == 3
-
-
-def test_connection_limit_per_device(local) -> None:
-    device_id, secret = pair_device(local)
-    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
-    h = ws_headers(device_id, secret)
-    with c.websocket_connect(WS_URL, headers=h) as a, c.websocket_connect(WS_URL, headers=h) as b:
-        for ws in (a, b):
-            ws.send_json({"type": "hello"})
-            ws.receive_json()
-        with c.websocket_connect(WS_URL, headers=h) as third:
-            third.send_json({"type": "hello"})
-            third.receive_json()
-            with pytest.raises(WebSocketDisconnect), c.websocket_connect(WS_URL, headers=h) as w4:
-                w4.receive_json()
+            for _ in range(5):
+                socks[0].receive_json()
+        rstate.publish("control_changed", {"owner": "ai", "by": "x"})
+        assert socks[-1].receive_json()["type"] == "control_changed"
+        # The phone is still there: nothing that depends on it was ended.
+        assert rstate.hub.device_connected(device_id)
 
 
 def test_deeply_nested_json_is_rejected_cleanly(local) -> None:
@@ -506,7 +501,7 @@ def test_live_screen_rate_allows_four_per_second(phone) -> None:
 def test_failed_transcription_is_reported_and_audited(phone, rstate, provider, monkeypatch) -> None:
     from jarvis_desktop.ai.provider import ProviderError
 
-    async def fail(_audio: bytes, _mime: str) -> Transcript:
+    async def fail(_audio: bytes, _mime: str, _language: str | None) -> Transcript:
         raise ProviderError("Gemini is overloaded right now", retryable=True)
 
     monkeypatch.setattr(provider, "transcribe", fail)

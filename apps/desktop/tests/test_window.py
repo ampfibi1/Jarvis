@@ -14,13 +14,14 @@ from concurrent.futures import Future
 from dataclasses import replace
 from pathlib import Path
 from tkinter import font as tkfont
+from tkinter import ttk
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from PIL import Image
 
-from jarvis_desktop import gui, water_ball
+from jarvis_desktop import gui, languages, water_ball
 from jarvis_desktop import window_kit as kit
 from jarvis_desktop.config import Settings
 from jarvis_desktop.controller import Controller, Pairing
@@ -587,3 +588,76 @@ def _all(parent: tk.Misc) -> Iterator[tk.Misc]:
     for w in parent.winfo_children():
         yield w
         yield from _all(w)
+
+
+@pytest.fixture
+def back_to_english(window: gui.JarvisWindow) -> Iterator[None]:
+    yield
+    window.use_language("")
+
+
+@pytest.mark.usefixtures("back_to_english")
+@pytest.mark.parametrize("tag", ["es", "ar", "hi"])
+def test_the_whole_window_changes_its_language(window: gui.JarvisWindow, tag: str) -> None:
+    paired(window)
+    names = {"JARVIS", "Ctrl", "Alt", "Shift", "S", "J"}
+    pages: tuple[gui.Tab, ...] = ("home", "devices", "ai", "settings")
+
+    def everything() -> set[str]:
+        found: set[str] = set()
+        for page in pages:
+            window.go(page)
+            found |= {w.strip("\u202b") for w in (*words(window.body), *words(window.side))}
+        return {w for w in found if w and w not in names}
+
+    before = everything()
+    window.use_language(tag)
+    after = everything()
+    assert {w for w in before & after if w in languages.table()} == set()
+    assert window.c.settings.language == tag
+
+
+@pytest.mark.usefixtures("back_to_english")
+def test_in_arabic_the_menu_is_on_the_right(window: gui.JarvisWindow) -> None:
+    paired(window)
+    window.go("settings")
+    assert window.side.pack_info()["side"] == "left"
+    window.use_language("ar")
+    assert window.side.pack_info()["side"] == "right"
+    window.use_language("hi")
+    assert window.side.pack_info()["side"] == "left"
+
+
+@pytest.mark.usefixtures("back_to_english")
+def test_the_first_page_has_the_language_too(window: gui.JarvisWindow) -> None:
+    window.render(force=True)
+
+    def boxes(parent: tk.Misc) -> list[ttk.Combobox]:
+        found = [w for w in parent.winfo_children() if isinstance(w, ttk.Combobox)]
+        return found + [b for w in parent.winfo_children() for b in boxes(w)]
+
+    (box,) = boxes(window.body)
+    assert box["values"] == ("Automatic", "English", "Español", "العربية", "हिन्दी")
+    window.use_language("es")
+    assert "Código nuevo" in words(window.body)
+    assert boxes(window.body)[0].get() == "Español"
+
+
+def test_arabic_reads_from_the_right_in_every_line(window: gui.JarvisWindow) -> None:
+    text = "افتح JARVIS الآن من هاتفك"
+    lines = kit.lines_from_right(text, 12, len).split("\n")
+    assert [line[0] for line in lines] == ["\u202b"] * 3
+    assert [line[1:] for line in lines] == ["افتح JARVIS", "الآن من", "هاتفك"]
+    # Tk cuts a line after 200 bytes and would put the end first.
+    long = kit.lines_from_right(" ".join(["كلمة"] * 90), 0, len)
+    assert max(len(line.encode()) for line in long.split("\n")) <= 200
+    assert long.replace("\n\u202b", " ") == "\u202b" + " ".join(["كلمة"] * 90)
+
+    # An answer in Arabic, while the window is in English.
+    label = ttk.Label(window.root, text="Ready", style="Card.Muted.TLabel")
+    label.config(text=text)
+    assert label.cget("text") == f"\u202b{text}"
+    assert "Segoe UI" in str(label.cget("font"))
+    label.config(text="Ready")
+    assert (label.cget("text"), str(label.cget("font"))) == ("Ready", "")
+    label.destroy()

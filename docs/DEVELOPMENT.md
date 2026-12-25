@@ -68,7 +68,7 @@ uv venv -p 3.13 .venv && uv pip install -p .venv -e ".[dev,windows]"
 
 ```bash
 cd apps/desktop
-.venv/bin/ruff check src tests ../../scripts && .venv/bin/ruff format --check src tests ../../scripts
+.venv/bin/ruff check src tests ../../scripts ../../packaging && .venv/bin/ruff format --check src tests ../../scripts ../../packaging
 .venv/bin/mypy && .venv/bin/mypy --platform linux --exclude 'tools/win32\.py'
 .venv/bin/python -m pytest -q -rs
 .venv/bin/python ../../scripts/gen_protocol_schemas.py   # after changing protocol/tool models
@@ -93,6 +93,10 @@ CI (`.github/workflows/ci.yml`) runs the desktop checks on `ubuntu-latest` and `
 3. Policy rule in `security/policy.py` (unknown tools are denied).
 4. Adapter method in `tools/desktop.py`, `fake.py`, `win32.py`.
 5. Tests, regenerate `packages/protocol`, update `docs/ARCHITECTURE.md`.
+
+## The Microsoft Store
+
+`packaging/windows/store` packs the built program for the Store; `docs/STORES.md` says how it gets there. In the Store version Windows gives JARVIS its own copy of AppData, so every program it opens has to be started with `tools/package.py`, never with `subprocess`.
 
 ## Signing the Android app
 

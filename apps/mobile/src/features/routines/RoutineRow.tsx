@@ -6,6 +6,7 @@ import { useAppState } from '../../state/store';
 import { Icon } from '../../ui/Icon';
 import { Tap } from '../../ui/Tap';
 import { colors, font, radius, space, type } from '../../ui/theme';
+import { t } from '../../i18n/language';
 
 /** The saved routines, one tap each. */
 export function RoutineRow({ onError }: { onError: (message: string | null) => void }) {
@@ -27,7 +28,7 @@ export function RoutineRow({ onError }: { onError: (message: string | null) => v
 
   return (
     <View style={{ gap: space.sm }}>
-      <Text style={type.small}>Routines</Text>
+      <Text style={type.small}>{t('Routines')}</Text>
       <ScrollView
         horizontal
         showsHorizontalScrollIndicator={false}
@@ -38,7 +39,7 @@ export function RoutineRow({ onError }: { onError: (message: string | null) => v
         {routines.map((r) => (
           <Tap
             key={r.routine_id}
-            title={`Run ${r.name}`}
+            title={t('Run {name}', { name: r.name })}
             disabled={starting}
             onPress={() => void run(r.routine_id)}
             look={({ pressed, hovered }) => [

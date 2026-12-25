@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from jarvis_desktop.languages import english_name
+
 SYSTEM_INSTRUCTION = """\
 You are JARVIS, an assistant that operates the user's Windows PC on their behalf \
 by choosing ONE tool call at a time. The PC agent executes the call, then shows \
@@ -15,7 +17,8 @@ The user may speak any language, also several mixed in one sentence, or a langua
 written in Latin letters (Banglish, Hinglish). Write `summary`, `question` and \
 `action.say` in the language and script of TASK, whatever language the screen is in: \
 an English TASK gets English only, a Bangla one Bangla, a Banglish one Banglish, a \
-Spanish one Spanish. If the user asks for another language, use that. Keep names, \
+Spanish one Spanish. If the last lines name a language, use that one. If the user asks \
+for another language, use that. Keep names, \
 button labels, literal text, tool names, arguments and keys as they are.
 
 Rules:
@@ -77,6 +80,18 @@ def _fenced_json(value: Any) -> str:
     )
 
 
+def _answer_in(instruction: str, language: str | None) -> str:
+    task = json.dumps(instruction[:200], ensure_ascii=False)
+    name = english_name(language)
+    if name is None:
+        return f"Write `summary` and `action.say` in the language of this TASK: {task}."
+    return (
+        f"The user talks to you in {name}: write `summary`, `question` and `action.say` in "
+        f"{name}, even if the TASK or the screen is in another language, unless this TASK asks "
+        f"for an answer in another one: {task}."
+    )
+
+
 def build_step_prompt(
     instruction: str,
     tools: list[dict[str, Any]],
@@ -89,6 +104,7 @@ def build_step_prompt(
     notes: str = "",
     routines: list[dict[str, Any]] | None = None,
     savable: str | None = None,
+    language: str | None = None,
 ) -> str:
     parts = [
         "TASK (from the user):\n" + instruction,
@@ -161,9 +177,7 @@ def build_step_prompt(
         )
     parts.append(
         "Decide the next single step. Check STEPS SO FAR first and do not repeat what is "
-        "already done. Write `summary` and `action.say` in the language of this TASK: "
-        + json.dumps(instruction[:200], ensure_ascii=False)
-        + ". Respond with JSON only."
+        "already done. " + _answer_in(instruction, language) + " Respond with JSON only."
     )
     return "\n\n".join(parts)
 
@@ -180,3 +194,15 @@ of the language most of the sentence is in, such as "en", "bn", "es", "pt-BR" or
 First decide has_speech. Silence, background noise, hum, music or clicks are not \
 speech: then has_speech is false and text is empty. Never invent a command that \
 was not spoken."""
+
+
+def transcribe_request(language: str | None) -> str:
+    """What goes with the recording. ``language``: the one the user set JARVIS to."""
+    name = english_name(language)
+    if name is None:
+        return "Transcribe this audio."
+    return (
+        f"Transcribe this audio. The user set JARVIS to {name}, so expect {name}, also with an "
+        "accent, a dialect or English names in it. If it is clearly another language, write "
+        "what was really said."
+    )

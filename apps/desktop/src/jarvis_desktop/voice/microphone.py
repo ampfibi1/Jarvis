@@ -90,14 +90,17 @@ def _libraries() -> tuple[Any, Any]:
 
 
 def allowed() -> bool:
-    """False when the user, or their company, switched the microphone off for desktop apps."""
+    """False when the user, or their company, switched the microphone off for JARVIS."""
     if sys.platform != "win32":
         return False
     import winreg
 
+    from jarvis_desktop.tools.package import family_name
+
     place = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore"
     for root in (winreg.HKEY_LOCAL_MACHINE, winreg.HKEY_CURRENT_USER):
-        for part in (r"\microphone", r"\microphone\NonPackaged"):
+        # Apps from the Store have a switch of their own, all others share one.
+        for part in (r"\microphone", rf"\microphone\{family_name() or 'NonPackaged'}"):
             try:
                 with winreg.OpenKey(root, place + part) as key:
                     if winreg.QueryValueEx(key, "Value")[0] == "Deny":

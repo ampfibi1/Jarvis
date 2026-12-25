@@ -5,6 +5,7 @@ import { MAX_ROUTINE_NAME, type Task } from '../../protocol/types';
 import { describeError, saveRoutine } from '../../services/session';
 import { useAppState } from '../../state/store';
 import { Button, ErrorText, Input, Muted, styles } from '../../ui/components';
+import { t } from '../../i18n/language';
 
 /** Keeps a finished task under a name. Shown only when the PC says it can be repeated. */
 export function SaveRoutine({ task }: { task: Task }) {
@@ -15,12 +16,12 @@ export function SaveRoutine({ task }: { task: Task }) {
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  if (saved) return <Muted>{`Saved. Say "${saved}" or tap it to do this again.`}</Muted>;
+  if (saved) return <Muted>{t('Saved. Say "{name}" or tap it to do this again.', { name: saved })}</Muted>;
   if (!task.can_save) return null;
   if (!naming) {
     return (
       <View style={{ alignItems: 'flex-start' }}>
-        <Button title="Save as routine" icon="save" variant="secondary" small onPress={() => setNaming(true)} />
+        <Button title={t('Save as routine')} icon="save" variant="secondary" small onPress={() => setNaming(true)} />
       </View>
     );
   }
@@ -47,16 +48,16 @@ export function SaveRoutine({ task }: { task: Task }) {
       <Input
         value={name}
         onChangeText={setName}
-        placeholder="Name, for example Morning start"
-        accessibilityLabel="Name of the routine"
+        placeholder={t('Name, for example Morning start')}
+        accessibilityLabel={t('Name of the routine')}
         maxLength={MAX_ROUTINE_NAME}
         autoFocus
         onSubmitEditing={() => void save()}
       />
-      {replaces ? <Muted>This replaces the routine with the same name.</Muted> : null}
+      {replaces ? <Muted>{t('This replaces the routine with the same name.')}</Muted> : null}
       <View style={styles.row}>
-        <Button title="Save" busy={busy} disabled={wanted.length < 2} onPress={() => void save()} />
-        <Button title="Not now" variant="ghost" onPress={() => setNaming(false)} />
+        <Button title={t('Save')} busy={busy} disabled={wanted.length < 2} onPress={() => void save()} />
+        <Button title={t('Not now')} variant="ghost" onPress={() => setNaming(false)} />
       </View>
       <ErrorText>{error}</ErrorText>
     </View>

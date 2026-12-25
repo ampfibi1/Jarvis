@@ -10,8 +10,10 @@ import { Empty, styles } from '../../src/ui/components';
 import { PageHeader } from '../../src/ui/Shell';
 import { StatusHero } from '../../src/ui/StatusHero';
 import { colors, space } from '../../src/ui/theme';
+import { t, useLanguage } from '../../src/i18n/language';
 
 export default function TaskScreen() {
+  useLanguage();
   const router = useRouter();
   const { id } = useLocalSearchParams<{ id: string }>();
   const task = useAppState((s) => (id ? s.tasks[id] : undefined));
@@ -31,7 +33,7 @@ export default function TaskScreen() {
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <PageHeader title="Task" back={() => (router.canGoBack() ? router.back() : router.replace('/history'))} />
+      <PageHeader title={t('Task')} back={() => (router.canGoBack() ? router.back() : router.replace('/history'))} />
       <ScrollView
         contentContainerStyle={[styles.content, { gap: space.xl, paddingTop: space.xl }]}
         keyboardShouldPersistTaps="handled"
@@ -43,8 +45,10 @@ export default function TaskScreen() {
         {task ? (
           <TaskTimeline task={task} />
         ) : missing?.id === id ? (
-          <Empty icon="history" title={missing.answered ? 'Task not found' : 'Could not load this task'}>
-            {missing.answered ? 'It is not among the latest tasks on the PC' : 'The PC did not answer. Open it again from History'}
+          <Empty icon="history" title={missing.answered ? t('Task not found') : t('Could not load this task')}>
+            {missing.answered
+              ? t('It is not among the latest tasks on the PC')
+              : t('The PC did not answer. Open it again from History')}
           </Empty>
         ) : (
           <ActivityIndicator color={colors.muted} style={{ marginTop: 48 }} />

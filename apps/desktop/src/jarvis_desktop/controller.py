@@ -16,6 +16,7 @@ from urllib.parse import quote, urlencode
 
 import segno
 
+from jarvis_desktop import languages
 from jarvis_desktop.client import AgentClient
 from jarvis_desktop.config import (
     ConfigError,
@@ -91,12 +92,13 @@ class _TalkAgent:
         if self._slow is None:
             self._slow = AgentClient(self._c.settings, timeout_s=self.WAIT_S)
         try:
-            code, body = self._slow.transcribe(sound)
+            chosen = self._c.settings.language
+            code, body = self._slow.transcribe(sound, chosen)
         except OSError:
             raise TalkError("The AI did not answer. Check the internet connection.") from None
         if code != 200:
             raise TalkError(_reason(body))
-        return str(body["text"]), body.get("language")
+        return str(body["text"]), chosen or body.get("language")
 
     def submit(self, text: str, language: str | None) -> str:
         payload = {"instruction": text, "source": "voice", "language": language}
@@ -124,6 +126,7 @@ class _TalkAgent:
 class Controller:
     def __init__(self, settings: Settings, runtime: Any = None) -> None:
         self.settings = settings
+        languages.use(settings.language)
         self.runtime = runtime
         self._client: AgentClient | None = None
         self._live: dict[str, Any] | None = None
@@ -265,6 +268,19 @@ class Controller:
     def set_speak(self, on: bool) -> None:
         write_setting(self.settings.data_dir, "JARVIS_SPEAK", "true" if on else "false")
         self.settings = replace(self.settings, speak=on)
+
+    @staticmethod
+    def has_voice(tag: str) -> bool:
+        """Whether Windows can read this language aloud. Not in the window's thread."""
+        from jarvis_desktop.voice import speaker
+
+        return speaker.has_voice(tag)
+
+    def set_language(self, tag: str) -> None:
+        """For what JARVIS hears, says and shows on this PC. Counts at once."""
+        write_setting(self.settings.data_dir, "JARVIS_LANGUAGE", tag)
+        self.settings = replace(self.settings, language=tag)
+        languages.use(tag)
 
     def answer_approval(self, approval: dict[str, Any], decision: str) -> str | None:
         """The user's click on the PC. Returns an error message, or None on success."""

@@ -62,6 +62,28 @@ def _installed(speech: Any, create: Any) -> list[tuple[str, Any]]:
     return found
 
 
+def has_voice(tag: str) -> bool:
+    """Whether Windows can read this language aloud, or has the words only."""
+    number = _number(phrases.voice_for("", tag))
+    if not number or sys.platform != "win32":
+        return False
+    import comtypes
+    import comtypes.client
+
+    com: Any = comtypes
+    com.CoInitialize()
+    speech = None
+    try:
+        speech = comtypes.client.CreateObject("SAPI.SpVoice", dynamic=True)
+        return best(number, _installed(speech, comtypes.client.CreateObject)) is not None
+    except Exception:  # then nothing can be read at all
+        log.warning("could not ask Windows for its voices", exc_info=True)
+        return False
+    finally:
+        del speech
+        com.CoUninitialize()
+
+
 def say(text: str, language: str | None, ended: threading.Event) -> None:
     """Returns when it is said, or as soon as ``ended`` is set."""
     number = _number(phrases.voice_for(text, language))

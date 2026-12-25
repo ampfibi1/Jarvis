@@ -8,6 +8,7 @@ import { Tap } from '../../ui/Tap';
 import { colors, font, radius, type } from '../../ui/theme';
 import { screenToView } from './coords';
 import { Touchpad, type TouchpadHandlers } from './Touchpad';
+import { fromLeft, t } from '../../i18n/language';
 
 /** Turns a drag on the phone into a drag on the picture when it is rotated 90° clockwise. */
 export function unrotate(dx: number, dy: number, rotated: boolean): { dx: number; dy: number } {
@@ -130,7 +131,7 @@ export function FullScreen({
             position: 'absolute',
             top: 36,
             right: 12,
-            flexDirection: 'row',
+            ...fromLeft(),
             gap: 8,
             flexWrap: 'wrap',
             justifyContent: 'flex-end',
@@ -139,13 +140,13 @@ export function FullScreen({
         >
           {inControl ? (
             <>
-              <Chip label="Left" onPress={() => onClick('left', 1)} />
-              <Chip label="Double" onPress={() => onClick('left', 2)} />
-              <Chip label="Right" onPress={() => onClick('right', 1)} />
+              <Chip label={t('Left')} onPress={() => onClick('left', 1)} />
+              <Chip label={t('Double')} onPress={() => onClick('left', 2)} />
+              <Chip label={t('Right')} onPress={() => onClick('right', 1)} />
             </>
           ) : null}
-          <Chip label="Rotate" icon="rotate" onPress={() => setRotated((r) => !r)} />
-          <Chip label="Close" icon="close" onPress={onClose} />
+          <Chip label={t('Rotate')} icon="rotate" onPress={() => setRotated((r) => !r)} />
+          <Chip label={t('Close')} icon="close" onPress={onClose} />
         </View>
       </View>
     </Modal>

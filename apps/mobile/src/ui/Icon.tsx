@@ -1,5 +1,6 @@
 import Svg, { Path } from 'react-native-svg';
 
+import { isRtl } from '../i18n/language';
 import { colors } from './theme';
 
 /** Line icons from Lucide (ISC licence, see THIRD_PARTY_NOTICES.md), 24 x 24. */
@@ -34,10 +35,19 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
+/** They point where reading goes, or back. */
+const TURNS: ReadonlySet<IconName> = new Set(['back', 'chevron'] as const);
+
 /** Decoration only: the button around it carries the name for screen readers. */
 export function Icon({ name, size = 18, color = colors.secondary }: { name: IconName; size?: number; color?: string }) {
   return (
-    <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      style={TURNS.has(name) && isRtl() ? { transform: [{ scaleX: -1 }] } : undefined}
+    >
       <Path d={ICONS[name]} stroke={color} strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );

@@ -10,15 +10,17 @@ import { useAppState } from '../src/state/store';
 import { Empty, IconButton, styles } from '../src/ui/components';
 import { PageHeader } from '../src/ui/Shell';
 import { colors, space, type } from '../src/ui/theme';
+import { t, useLanguage } from '../src/i18n/language';
 
 export default function HistoryScreen() {
+  const language = useLanguage();
   const router = useRouter();
   const tasksMap = useAppState((s) => s.tasks);
   const order = useAppState((s) => s.taskOrder);
   const today = new Date().toDateString(); // the page may stay open over midnight
   const days = useMemo(
     () => groupByDay(order.map((id) => tasksMap[id]).filter((t): t is Task => t !== undefined)),
-    [tasksMap, order, today],
+    [tasksMap, order, today, language],
   );
   const [refreshing, setRefreshing] = useState(false);
 
@@ -36,13 +38,13 @@ export default function HistoryScreen() {
 
   return (
     <View style={styles.screen}>
-      <PageHeader title="History">
+      <PageHeader title={t('History')}>
         {refreshing ? (
           <View style={[styles.center, { width: 36, height: 36 }]}>
             <ActivityIndicator size="small" color={colors.muted} />
           </View>
         ) : (
-          <IconButton icon="refresh" title="Refresh" size={36} onPress={() => void load()} />
+          <IconButton icon="refresh" title={t('Refresh')} size={36} onPress={() => void load()} />
         )}
       </PageHeader>
       <SectionList
@@ -54,8 +56,8 @@ export default function HistoryScreen() {
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void load()} tintColor={colors.text} />}
         ListEmptyComponent={
           refreshing ? undefined : (
-            <Empty icon="history" title="No tasks yet">
-              Everything you ask JARVIS is listed here, with each step it took
+            <Empty icon="history" title={t('No tasks yet')}>
+              {t('Everything you ask JARVIS is listed here, with each step it took')}
             </Empty>
           )
         }

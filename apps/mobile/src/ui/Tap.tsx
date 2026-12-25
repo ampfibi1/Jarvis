@@ -21,7 +21,7 @@ export function Tap({
   title: string;
   look: (touch: Touch) => StyleProp<ViewStyle>;
   children: ReactNode | ((touch: Touch) => ReactNode);
-  role?: 'button' | 'link' | 'tab';
+  role?: 'button' | 'link' | 'tab' | 'radio';
   selected?: boolean;
 }) {
   const touch = (s: { pressed: boolean }): Touch => ({
@@ -32,7 +32,10 @@ export function Tap({
     <Pressable
       accessibilityRole={role}
       accessibilityLabel={title}
-      accessibilityState={{ disabled: Boolean(rest.disabled), ...(selected === undefined ? {} : { selected }) }}
+      accessibilityState={{
+        disabled: Boolean(rest.disabled),
+        ...(selected === undefined ? {} : role === 'radio' ? { checked: selected } : { selected }),
+      }}
       {...rest}
       style={(s) => [EASE, look(touch(s))]}
     >

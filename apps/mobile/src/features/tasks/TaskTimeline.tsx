@@ -7,7 +7,8 @@ import { Badge, Button, Card, ErrorText, Input, styles } from '../../ui/componen
 import { Icon } from '../../ui/Icon';
 import { colors, space, type } from '../../ui/theme';
 import { SaveRoutine } from '../routines/SaveRoutine';
-import { STEP_ICON, TASK_STATE_LABEL, TASK_TONE, canCancel, canPause, canResume, formatTime } from './format';
+import { STEP_ICON, TASK_TONE, canCancel, canPause, canResume, formatTime, stateLabel } from './format';
+import { atStart, later, said, t } from '../../i18n/language';
 
 const STEP_COLOR: Record<string, string> = {
   succeeded: colors.green,
@@ -37,38 +38,38 @@ export function TaskTimeline({ task }: { task: Task }) {
   };
 
   const from = [
-    task.source === 'voice' ? 'Spoken' : 'Typed',
-    task.origin_device ? `on ${task.origin_device}` : null,
+    task.source === 'voice' ? t('Spoken') : t('Typed'),
+    task.origin_device ? t('on {name}', { name: said(task.origin_device) }) : null,
     formatTime(task.created_at),
   ].filter(Boolean);
 
   return (
     <View style={{ gap: space.xl }}>
       <View style={{ gap: space.md }}>
-        <Badge tone={TASK_TONE[task.state] ?? 'neutral'}>{TASK_STATE_LABEL[task.state] ?? task.state}</Badge>
+        <Badge tone={TASK_TONE[task.state] ?? 'neutral'}>{stateLabel(task.state)}</Badge>
         <View style={{ gap: space.xs }}>
-          <Text style={type.title} selectable>
+          <Text style={[type.title, atStart()]} selectable>
             {task.instruction}
           </Text>
           <Text style={type.small}>{from.join(', ')}</Text>
         </View>
         {task.message ? (
-          <Text style={[type.body, { color: colors.secondary }]} selectable>
-            {task.message}
+          <Text style={[type.body, { color: colors.secondary }, atStart()]} selectable>
+            {said(task.message)}
           </Text>
         ) : null}
         {canCancel(task.state) ? (
           <View style={styles.row}>
             {canResume(task.state) ? (
               <Button
-                title="Resume"
+                title={t('Resume')}
                 icon="play"
                 busy={busy === 'resume'}
                 onPress={() => void run('resume', () => taskCommand('task.resume', task.task_id))}
               />
             ) : (
               <Button
-                title="Pause"
+                title={t('Pause')}
                 icon="pause"
                 variant="secondary"
                 disabled={!canPause(task.state)}
@@ -77,7 +78,7 @@ export function TaskTimeline({ task }: { task: Task }) {
               />
             )}
             <Button
-              title="Cancel task"
+              title={t('Cancel task')}
               variant="secondary"
               busy={busy === 'cancel'}
               onPress={() => void run('cancel', () => taskCommand('task.cancel', task.task_id))}
@@ -90,16 +91,16 @@ export function TaskTimeline({ task }: { task: Task }) {
 
       {task.state === 'needs_user_input' ? (
         <Card style={{ gap: space.md }}>
-          <Text style={type.heading}>{task.question ?? 'Please answer to continue.'}</Text>
+          <Text style={type.heading}>{said(task.question ?? later('Please answer to continue.'))}</Text>
           <Input
             value={answer}
             onChangeText={setAnswer}
-            placeholder="Your answer"
+            placeholder={t('Your answer')}
             maxLength={MAX_ANSWER_LEN}
             multiline
           />
           <Button
-            title="Send answer"
+            title={t('Send answer')}
             busy={busy === 'answer'}
             disabled={!answer.trim()}
             onPress={async () => {
@@ -110,8 +111,8 @@ export function TaskTimeline({ task }: { task: Task }) {
       ) : null}
 
       <View style={{ gap: space.md }}>
-        <Text style={type.heading}>Steps</Text>
-        {task.steps.length === 0 ? <Text style={type.secondary}>No steps yet</Text> : null}
+        <Text style={type.heading}>{t('Steps')}</Text>
+        {task.steps.length === 0 ? <Text style={type.secondary}>{t('No steps yet')}</Text> : null}
         <View>
           {task.steps.map((s, i) => (
             <View key={s.step_id} style={{ flexDirection: 'row', gap: space.md }}>
@@ -126,8 +127,8 @@ export function TaskTimeline({ task }: { task: Task }) {
                 {i < task.steps.length - 1 ? <View style={st.line} /> : null}
               </View>
               <View style={{ flex: 1, paddingTop: 3, paddingBottom: space.lg, gap: 2 }}>
-                <Text style={type.body}>{s.description}</Text>
-                <Text style={[type.mono, { color: colors.muted }]}>
+                <Text style={[type.body, atStart()]}>{said(s.description)}</Text>
+                <Text style={[type.mono, { color: colors.muted }, atStart()]}>
                   {s.tool}
                   {s.error_code ? <Text style={{ color: colors.redText }}>  {s.error_code}</Text> : null}
                 </Text>
