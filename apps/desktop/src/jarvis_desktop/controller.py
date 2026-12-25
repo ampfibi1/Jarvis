@@ -7,6 +7,7 @@ That keeps every agent action on the server's own event loop.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import time
 from collections.abc import Callable
@@ -23,6 +24,7 @@ from jarvis_desktop.config import (
     Settings,
     validate_local_ai_url,
     validate_local_model,
+    validate_other_ai_url,
     write_setting,
     write_settings,
 )
@@ -33,9 +35,11 @@ from jarvis_desktop.voice.talk import Talk, TalkError
 log = logging.getLogger(__name__)
 
 PAIR_SCHEME = "jarvis"
+# AI service -> the setting with its model
+PAID_MODELS = {"claude": "CLAUDE_MODEL", "openai": "OPENAI_MODEL", "grok": "GROK_MODEL"}
 KEY_NOT_USABLE = (
-    "This is not a Gemini key or an OpenRouter key (sk-or-...). "
-    "OpenCode's free models only run inside OpenCode."
+    "JARVIS does not know this kind of key. Open the page of its AI service and paste it "
+    "there. For a service that is not in the list, choose Another AI service."
 )
 
 
@@ -155,19 +159,27 @@ class Controller:
 
         return list(get_api_keys())
 
-    def save_api_key(self, key: str) -> str | None:
+    def save_api_key(
+        self, key: str, page: str | None = None, model: str | None = None
+    ) -> str | None:
         """Check the key with its service and store it. Blocks for a few seconds.
 
         Returns an error message, or None on success. The service is read off the
-        key itself, so pasting it on the wrong page still works.
+        key itself, so pasting it on the wrong page still works; ``page`` decides for
+        keys that do not tell. ``model`` is for that page's service. Without a key, only
+        the model of a saved one changes.
         """
         from jarvis_desktop.security.secrets import clean_key, detect_service, store_api_key
 
         key = clean_key(key)
-        service = detect_service(key)
+        if not key and page in self.saved_services() and model:
+            return self._use_model(page, model)
+        service = detect_service(key, page)
         if service is None:
             return KEY_NOT_USABLE
         if problem := self.refused(service, key):
+            return problem
+        if service == page and model and (problem := self._use_model(page, model)):
             return problem
         try:
             store_api_key(key, service)
@@ -176,6 +188,78 @@ class Controller:
         if self.runtime is not None:
             self.runtime.reload_api_key()
         return None
+
+    def _use_model(self, service: str, model: str) -> str | None:
+        """Which of the paid models to ask. Counts at once."""
+        name = PAID_MODELS[service]
+        return self._change({name: model}, **{name.lower(): model})
+
+    def _change(self, lines: dict[str, str], **values: Any) -> str | None:
+        """Save settings of the AI and use them now. Returns an error message or None."""
+        try:
+            write_settings(self.settings.data_dir, lines)
+        except OSError:
+            return "The setting could not be saved. Is the disk full?"
+        self.settings = replace(self.settings, **values)
+        if self.runtime is not None:
+            self.runtime.settings = replace(self.runtime.settings, **values)
+            self.runtime.reload_api_key()
+        return None
+
+    def other_models(self, url: str, key: str) -> list[str]:
+        """The models of a service JARVIS has no page for. Raises ProviderError with the
+        reason if it does not answer. Blocks for a few seconds."""
+        import asyncio
+
+        from jarvis_desktop.ai.compatible import CompatibleProvider, other_service
+        from jarvis_desktop.ai.provider import ProviderError
+        from jarvis_desktop.security.secrets import clean_key
+
+        try:
+            service = other_service(validate_other_ai_url(url))
+        except ConfigError as e:
+            raise ProviderError(str(e)) from None
+        key = clean_key(key) or self._other_key(service.url)
+        if not key.isascii() or not key or any(c.isspace() for c in key):
+            raise ProviderError("Paste the key of this service first.")
+        return asyncio.run(CompatibleProvider(service, key, "").models())
+
+    def _other_key(self, url: str) -> str:
+        """The saved key, but only for the address it was saved with."""
+        from jarvis_desktop.security.secrets import OTHER, get_api_key
+
+        same = self.settings.other_ai is not None and self.settings.other_ai[0] == url
+        return (get_api_key(service=OTHER) or "") if same else ""
+
+    def save_other_ai(self, url: str, key: str, model: str) -> str | None:
+        """Use a service JARVIS has no page for. Blocks for a few seconds."""
+        from jarvis_desktop.ai.provider import ProviderError
+        from jarvis_desktop.security.secrets import OTHER, clean_key, delete_api_key, store_api_key
+
+        if not model.strip():
+            return "Press Search and choose a model first."
+        try:
+            choice = validate_other_ai_url(url), validate_local_model(model.strip())
+        except ConfigError as e:
+            return str(e)
+        key = clean_key(key) or self._other_key(choice[0])
+        try:
+            self.other_models(choice[0], key)
+        except ProviderError as e:
+            if e.unavailable or not key:  # else it may only be offline, or has no list
+                return str(e)
+        try:
+            store_api_key(key, OTHER)
+        except Exception as e:
+            return f"Could not save the key ({type(e).__name__})."
+        problem = self._change(
+            {"JARVIS_OTHER_AI_URL": choice[0], "JARVIS_OTHER_AI_MODEL": choice[1]},
+            other_ai=choice,
+        )
+        if problem:  # the new key must not go to the address of the one before
+            with contextlib.suppress(Exception):
+                delete_api_key(OTHER)
+        return problem
 
     def refused(self, service: str, key: str) -> str | None:
         """Why the service refuses this key; None if it is fine or cannot be asked now."""
@@ -192,12 +276,14 @@ class Controller:
 
     def remove_api_key(self, service: str) -> str | None:
         """Delete a saved key; returns an error message or None on success."""
-        from jarvis_desktop.security.secrets import AI_SERVICES, delete_api_key, get_api_key
+        from jarvis_desktop.security.secrets import AI_SERVICES, OTHER, delete_api_key, get_api_key
 
         try:
             delete_api_key(service)
         except Exception as e:
             return f"Could not remove the key ({type(e).__name__})."
+        if service == OTHER:
+            self._change({"JARVIS_OTHER_AI_URL": "", "JARVIS_OTHER_AI_MODEL": ""}, other_ai=None)
         if self.runtime is not None:
             self.runtime.reload_api_key()
         if get_api_key(service=service):
@@ -221,18 +307,10 @@ class Controller:
             model = validate_local_model(choice[1]) if choice else ""
         except ConfigError as e:
             return str(e)
-        try:
-            write_settings(  # one without the other would keep JARVIS from starting
-                self.settings.data_dir,
-                {"JARVIS_LOCAL_AI_URL": url, "JARVIS_LOCAL_AI_MODEL": model},
-            )
-        except OSError:
-            return "The setting could not be saved. Is the disk full?"
-        self.settings = replace(self.settings, local_ai=(url, model) if choice else None)
-        if self.runtime is not None:
-            self.runtime.settings = replace(self.runtime.settings, local_ai=self.settings.local_ai)
-            self.runtime.reload_api_key()
-        return None
+        return self._change(  # one without the other would keep JARVIS from starting
+            {"JARVIS_LOCAL_AI_URL": url, "JARVIS_LOCAL_AI_MODEL": model},
+            local_ai=(url, model) if choice else None,
+        )
 
     # --- the connection to phones -------------------------------------------
     @property

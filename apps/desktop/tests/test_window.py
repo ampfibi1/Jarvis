@@ -566,6 +566,30 @@ def test_a_key_being_checked_leaves_the_next_one_alone(
     checks[1](None)
 
 
+@pytest.mark.parametrize("service", list(KEY_HELP))
+def test_the_page_of_every_ai(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch, service: str
+) -> None:
+    saved: list[tuple[Any, ...]] = []
+    monkeypatch.setattr(window, "in_background", lambda work, done: done(work()))
+    monkeypatch.setattr(window.c, "save_api_key", lambda *a: saved.append(a) or "no")
+    monkeypatch.setattr(window.c, "save_other_ai", lambda *a: saved.append(a) or "no")
+    monkeypatch.setattr(window.c, "other_models", lambda *_a: ["sees", "blind"])
+    window.open_ai(service)
+    window.key_entry.insert(0, "a key")
+    if service == "other":
+        window.address_box.set("https://api.example.com/v1")
+        window.search_models()
+        assert window.model_box.get() == "sees"
+        window.save_other()
+        assert saved == [("https://api.example.com/v1", "a key", "sees")]
+    else:
+        window.save_key()
+        models = KEY_HELP[service].models
+        assert saved == [("a key", service, models[0][0] if models else None)]
+    assert "no" in str(window.key_msg.cget("text"))
+
+
 def test_one_error_does_not_end_what_repeats(
     window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
 ) -> None:

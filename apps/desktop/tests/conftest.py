@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import gc
 import os
 import uuid
 from collections.abc import Callable, Iterator
@@ -23,6 +24,14 @@ os.environ["JARVIS_RELAY_URL"] = ""
 
 TOKEN = "test-token-" + "x" * 32
 PORT = 8765
+
+
+@pytest.fixture(scope="module", autouse=True)
+def windows_end_in_their_own_thread() -> Iterator[None]:
+    """Tcl ends the whole program if what is left of a window is cleared away by another
+    thread, for example one of a later test."""
+    yield
+    gc.collect()
 
 
 @pytest.fixture

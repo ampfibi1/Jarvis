@@ -33,7 +33,8 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 
 | Control | Where | Test |
 |---|---|---|
-| AI keys only on the PC: env var or Windows Credential Manager (`keyring`); never sent to the phone, logged or stored in the DB | `security/secrets.py`, `ai/gemini.py`, `ai/openrouter.py` | `test_gemini.py`, `test_openrouter.py` |
+| AI keys only on the PC: env var or Windows Credential Manager (`keyring`); never sent to the phone, logged or stored in the DB | `security/secrets.py`, `ai/` | `test_gemini.py`, `test_openrouter.py`, `test_paid_ai.py` |
+| Paid services are asked only with a key the user added on their page. The key of another service goes only to the https address it was saved with | `controller.py::save_other_ai`, `config.py::validate_other_ai_url` | `test_another_service`, `test_the_key_only_goes_to_an_encrypted_address` |
 | OpenRouter: only models listed as free, with every price at zero, are asked, so a key with credit on it is not charged | `ai/openrouter.py::free_models`, `config.py::_free_models` | `test_only_usable_free_models_are_listed_best_first`, `test_paid_models_can_never_be_configured` |
 | The model never runs commands: it returns one structured decision (JSON schema) naming a registered tool; args are re-validated, policy-checked and executed by the same executor as manual calls | `ai/models.py`, `orchestration/tasks.py` | `test_tasks.py` |
 | Untrusted text (window titles, tool results, history) is fenced, with `<`, `>`, `&` escaped so it cannot close the fence | `ai/prompts.py` | `test_window_title_cannot_close_the_fence`, `test_untrusted_screen_text_is_fenced_as_data` |
@@ -52,7 +53,7 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | An AI on this PC: when set, the screen and its text go only to that address and never to an online service, also when it fails; an online key is then used only for speech. If the address is another computer, plain `http` is not encrypted | `ai/local.py` | `test_local_ai.py` |
 | MCP: another AI program can give tasks, answer questions, cancel and stop. It cannot call single tools, approve, resume or change settings. It runs as the Windows user with the local token; what it reads back goes to its own AI service | `mcp.py` | `test_mcp.py` |
 | "Done" is checked: text quoted as proof must really be on the screen or in a step result, otherwise the task goes on or ends as not confirmed. It catches false claims; it does not prove that a result is right | `orchestration/tasks.py::_proof_problem` | `test_smarter.py` |
-| Text of the front window (never password fields) goes to the AI together with the screenshot: to Gemini, or to OpenRouter and the company behind the free model (which may store it and train on it). With both keys either may receive it; `JARVIS_PLANNER_SEND_SCREENSHOT=false` turns off both | `tools/uia.py`, `orchestration/tasks.py` | `test_screen_text_is_not_sent_when_screenshots_are_off` |
+| Text of the front window (never password fields) goes to the AI together with the screenshot: to Gemini, or to OpenRouter and the company behind the free model (which may store it and train on it). A paid service whose key the user added gets the same. With several keys any of them may receive it; `JARVIS_PLANNER_SEND_SCREENSHOT=false` turns off both | `tools/uia.py`, `orchestration/tasks.py` | `test_screen_text_is_not_sent_when_screenshots_are_off` |
 | A task paused by a lost connection continues only when the phone that started it resumes it or answers its question | `orchestration/tasks.py` | `test_tasks.py` |
 | Step limit (25), 3 consecutive failures or a repeated failing action stop the task; tasks left running at restart are marked failed | `tasks.py` | `test_tasks.py` |
 | Pairing: started only with the local token; 8-char code, 120 s, single use, 5 attempts, 5/min limit; device secret 256-bit, stored as SHA-256; revocable; phone keeps it in Android Keystore (SecureStore) | `security/devices.py`, `api/app.py`, mobile `credentials.ts` | `test_remote.py` |
@@ -146,6 +147,7 @@ Phases 2–5, from `docs/research/security-code-review-phases2-5.md` (no Critica
 - Token file protection on Windows relies on `%LOCALAPPDATA%` being user-only by default (unverified; check with `icacls`).
 - Any process running as the same Windows user can read the token file and drive the agent. Malware already running as the user is out of scope (it could drive the desktop directly).
 - **OpenRouter has not run with a real key yet.** Its public model list and its refusal of a wrong key were checked live; answers and voice only against a stand-in.
+- **Claude, OpenAI, Grok and other paid services have not run with a real key yet**, only against stand-ins built from their documentation.
 - **An AI on this PC has not run with a real model yet**, only against a stand-in server.
 - **This version has not run on a real Android phone.** Check the AI keys and models with `jarvis-desktop check-ai`.
 - Every paired phone is fully trusted: it can approve steps, take control and clear an emergency stop. A stolen unlocked phone is a full remote control; remove it in the JARVIS window or with `jarvis-desktop devices revoke`.

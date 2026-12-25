@@ -4,11 +4,11 @@ import type {
   ControlOwner,
   ErrorPayload,
   Routine,
-  ScreenshotPayload,
   StatusPayload,
   Step,
   Task,
 } from '../protocol/types';
+import { follow, type Shot } from '../features/screen/picture';
 import type { ConnectionState } from '../services/agentClient';
 
 export type ApprovalOutcome = 'approved' | 'rejected' | 'expired';
@@ -30,7 +30,7 @@ export interface AppState {
   approvals: Record<string, Approval>;
   /** Final outcome of approvals we saw resolved. */
   approvalOutcomes: Record<string, ApprovalOutcome>;
-  screenshot: ScreenshotPayload | null;
+  screenshot: Shot | null;
   /** Server said our resume point is gone; fetch /v1/tasks. */
   needsResync: boolean;
   lastError: (ErrorPayload & { at: string }) | null;
@@ -129,7 +129,7 @@ export function applyEvent(state: AppState, ev: AgentEvent): AppState {
     case 'routines_changed':
       return { ...state, routines: ev.payload.routines };
     case 'screenshot':
-      return { ...state, screenshot: ev.payload };
+      return { ...state, screenshot: follow(state.screenshot, ev.payload) };
     default:
       return state;
   }

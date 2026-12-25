@@ -153,7 +153,7 @@ class LocalProvider:
             if status == 200:
                 self._pictures, self._schema = sees, schema
                 self._check_context(answer, len(text))
-                decision = parse_decision(_content(answer))
+                decision = parse_decision(content_of(answer))
                 if decision is not None:
                     return decision
                 if invalid:
@@ -194,7 +194,7 @@ class LocalProvider:
         )
 
 
-def _content(answer: Any) -> str:
+def content_of(answer: Any) -> str:
     try:
         text = answer["choices"][0]["message"]["content"]
     except (KeyError, LookupError, TypeError):
@@ -209,9 +209,10 @@ class OwnAiFirst:
         self.own = own
         self.online = online
         self.name = own.name + (f"+{online.name} (voice)" if online else "")
-        self.can_listen = online is not None
+        self.can_listen = online is not None and getattr(online, "can_listen", True)
         self.decide: Callable[..., Any] = own.decide
-        self.transcribe: Callable[..., Any] = (online or own).transcribe
+        listener = online if online is not None and self.can_listen else own
+        self.transcribe: Callable[..., Any] = listener.transcribe
 
     async def check(self) -> dict[str, Any]:
         out = await self.own.check()

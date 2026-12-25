@@ -20,14 +20,20 @@ class MultiProvider:
         self, providers: list[AgentProvider], clock: Callable[[], float] = time.monotonic
     ) -> None:
         self.providers = providers
+        self.can_listen = any(getattr(p, "can_listen", True) for p in providers)
         self.name = "+".join(p.name for p in providers)
         self._clock = clock
         # (service, kind of request) -> ask the others first until then
         self._cooldown: dict[tuple[str, str], float] = {}
 
-    async def _first[T](self, kind: str, call: Callable[[AgentProvider], Awaitable[T]]) -> T:
+    async def _first[T](
+        self,
+        kind: str,
+        providers: list[AgentProvider],
+        call: Callable[[AgentProvider], Awaitable[T]],
+    ) -> T:
         now = self._clock()
-        order = sorted(self.providers, key=lambda p: self._cooldown.get((p.name, kind), 0.0) > now)
+        order = sorted(providers, key=lambda p: self._cooldown.get((p.name, kind), 0.0) > now)
         errors: list[ProviderError] = []
         for provider in order:
             try:
@@ -52,13 +58,20 @@ class MultiProvider:
         self, prompt: str, screenshot_jpeg: bytes | None, closeup_jpeg: bytes | None = None
     ) -> AgentDecision:
         return await self._first(
-            "decide", lambda p: p.decide(prompt, screenshot_jpeg, closeup_jpeg)
+            "decide", self.providers, lambda p: p.decide(prompt, screenshot_jpeg, closeup_jpeg)
         )
 
     async def transcribe(
         self, audio: bytes, mime_type: str, language: str | None = None
     ) -> Transcript:
-        return await self._first("transcribe", lambda p: p.transcribe(audio, mime_type, language))
+        # Gemini first: it knows the most languages, and when nobody spoke.
+        able = [p for p in self.providers if getattr(p, "can_listen", True)]
+        able.sort(key=lambda p: p.name != "gemini")
+        return await self._first(
+            "transcribe",
+            able or self.providers,
+            lambda p: p.transcribe(audio, mime_type, language),
+        )
 
     async def check(self) -> dict[str, Any]:
         out: dict[str, Any] = {}

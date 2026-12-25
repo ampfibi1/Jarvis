@@ -3,12 +3,12 @@
     "name": "JARVIS",
     "slug": "jarvis-mobile",
     "scheme": "jarvis",
-    "version": "0.11.0",
+    "version": "0.12.0",
     "orientation": "portrait",
     "backgroundColor": "#0c0d0f",
     "android": {
       "package": "com.jarvis.mobile",
-      "versionCode": 1100,
+      "versionCode": 1200,
       "permissions": [
         "android.permission.RECORD_AUDIO"
       ],
@@ -57,7 +57,8 @@
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "extraProguardRules": "# The water: expo-gl finds these by name. Without this the app closes as soon as it is paired.\n-keep class expo.modules.gl.** { *; }\n-keepclassmembers class * extends android.view.View { public <init>(android.content.Context, expo.modules.kotlin.AppContext); }"
           }
         }
       ],

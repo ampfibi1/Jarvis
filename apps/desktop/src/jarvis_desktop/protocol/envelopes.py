@@ -213,6 +213,9 @@ class ManualInputPayload(_Strict):
 class ScreenCapturePayload(_Strict):
     monitor: Annotated[int, Field(ge=0, le=16)] = 0
     max_width: Annotated[int, Field(ge=320, le=1600)] = 1280
+    # The number of the picture that the phone has (0: none). The answer comes when there is
+    # another one, and may hold only the part that changed.
+    after: Annotated[int, Field(ge=0)] | None = None
 
 
 class RoutineSavePayload(_Strict):

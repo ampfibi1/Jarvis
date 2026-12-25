@@ -16,6 +16,7 @@ from jarvis_desktop.tools.desktop import (
     ActionAbortedError,
     ImageFormat,
     MouseButton,
+    Picture,
     Program,
     Rect,
     Screenshot,
@@ -52,6 +53,8 @@ class FakeDesktopAdapter:
     # (tests point it at the fake %ProgramFiles%). None -> image path unknown.
     image_root: str | None = None
     indicator: str | None = None
+    # Rectangles on the picture: left, top, width, height, colour.
+    painted: list[tuple[int, int, int, int, str]] = field(default_factory=list)
     name: str = "fake"
     _next_hwnd: int = 1000
     _next_pid: int = 5_000_000  # above any real one
@@ -118,6 +121,21 @@ class FakeDesktopAdapter:
             monitor=monitor,
             scale=scale,
         )
+
+    def picture(
+        self, monitor: int = 0, max_width: int = 1600, unless: bytes = b""
+    ) -> Picture | None:
+        from PIL import Image
+
+        self.calls.append(("picture", monitor))
+        rect = self.virtual_screen() if monitor == 0 else self.monitor_rects[monitor - 1]
+        scale = min(1.0, max_width / rect.width)
+        size = (round(rect.width * scale), round(rect.height * scale))
+        image = Image.new("RGB", size, "#27343f")
+        for left, top, width, height, colour in list(self.painted):
+            image.paste(colour, (left, top, left + width, top + height))
+        raw = image.tobytes()
+        return None if raw == unless else Picture(image, rect.left, rect.top, monitor, scale, raw)
 
     def capture_region(
         self, left: int, top: int, width: int, height: int, enlarge: int = 1

@@ -149,7 +149,7 @@ export interface CommandPayloads {
   /** Opens the page on the PC where AI is turned on. */
   'ai.setup': Record<string, never>;
   'manual.input': ManualInputPayload;
-  'screen.capture': { monitor: number; max_width: number };
+  'screen.capture': { monitor: number; max_width: number; after?: number };
   'routine.save': { task_id: string; name: string };
   'routine.run': { routine_id: number };
   'routine.delete': { routine_id: number };
@@ -296,6 +296,8 @@ export interface StatusPayload {
   planner?: 'configured' | 'not_configured' | string;
   /** Whether the AI on the PC understands speech (since 0.9). */
   can_listen?: boolean;
+  /** Whether the PC answers screen.capture when something changes (since 0.12). */
+  live_screen?: boolean;
   /** The current task, or the last one after it ended (check its state). */
   active_task?: Task | null;
   pending_approvals?: Approval[];
@@ -312,6 +314,12 @@ export interface ScreenshotPayload {
   /** screen_px = image_px / scale + origin */
   scale: number;
   monitor: number;
+  /** Since 0.12, for a phone that said which picture it has. */
+  id?: number;
+  /** Nothing changed; there is no picture in this answer. */
+  same?: boolean;
+  /** This is only a part of the picture with the number `base`. */
+  part?: { base: number; left: number; top: number; width: number; height: number };
 }
 
 // ---------------------------------------------------------------------------

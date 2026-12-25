@@ -2,6 +2,19 @@
 
 You need a Windows 10/11 PC, a phone (or any device with a browser), and a free AI key. It takes about 5 minutes, and there is nothing else to install and no JARVIS account. After that, the phone controls the PC from anywhere. Only devices you pair can control it.
 
+## Which one for which device
+
+| Device | Take this |
+|---|---|
+| **Windows 10/11 PC** that is to be controlled | The one line below, or **JARVIS-Setup.exe** |
+| The same, without installing | **JARVIS-Windows-Portable.zip**: unpack it and start `JARVIS.exe` |
+| **Android phone** from about 2017 on | **JARVIS-Android-arm64.apk** (small), or the browser |
+| Older or unknown Android | **JARVIS-Android.apk** (for every processor) |
+| **iPhone, iPad** | The browser, then **Add to Home Screen** |
+| **Linux, Mac, Chromebook**, another Windows PC as the remote | The browser (Chrome or Edge), then **Install** |
+
+All files are on the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest). JARVIS can control Windows PCs only; every other device is the remote for it.
+
 ## On the PC
 
 1. Install JARVIS, one of two ways:
@@ -18,6 +31,8 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
 2. The JARVIS window shows a QR code. Scan it with your phone's camera. It works once and for 2 minutes; **New code** makes another. Seeing and controlling the PC needs nothing else.
 3. After pairing, the window closes and only the **water ball** stays at the top of the screen.
 4. To talk to JARVIS or let it do tasks, turn on AI: on the phone press **Turn on**, or in the JARVIS window open **Talking and AI**. Choose **Google Gemini** (best for voice, in any language) or **OpenRouter** (free models from many companies). The next page shows how to get that key, with buttons for the right websites. Paste it and press **Save key**; JARVIS checks it first. With both keys, one takes over when the other is busy.
+
+   Do you pay for an AI already? The same page has **Claude**, **OpenAI** (ChatGPT, Codex), **Grok** and **Another AI service** (DeepSeek, Mistral, Kimi, paid models of OpenRouter and every other service that works like OpenAI's). See [Paid AI](#paid-ai).
 
 ### Talking to the PC itself, without a phone
 
@@ -54,7 +69,11 @@ To keep it as an app, with its own icon and window:
 - **Android, Windows, Mac, Chromebook** (Chrome or Edge): press **Install** on JARVIS' first page. The browser installs it; there is no file to download and nothing to allow. On Android use Chrome, not the camera's small preview window.
 - **iPhone and iPad:** tap **Share → Add to Home Screen**. Open JARVIS from the Home Screen, tap **Scan QR code** and point at the code on the PC. The icon is an app of its own, so it has to be connected itself, also when Safari was connected before.
 
-**With the Android app file:** download **JARVIS-Android.apk** from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest), open it, and allow your browser to install apps when Android asks. Open JARVIS, tap **Scan QR code** and point at the code on the PC. That is all. The app keeps its key in the phone's protected storage and connects directly when both are on the same Wi-Fi and that is switched on, which the browser version cannot. Android asks before it installs files from outside the Play Store.
+**With the Android app file:** download **JARVIS-Android-arm64.apk** (or **JARVIS-Android.apk** for an old phone) from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest), open it, and allow your browser to install apps when Android asks. Open JARVIS, tap **Scan QR code** and point at the code on the PC. That is all. The app keeps its key in the phone's protected storage and connects directly when both are on the same Wi-Fi and that is switched on, which the browser version cannot. Android asks before it installs files from outside the Play Store.
+
+**Different networks are fine.** The PC on Wi-Fi and the phone on mobile data, or on another Wi-Fi in another country: there is nothing to set up. Both connect to the relay, which passes on what it cannot read. The picture of the PC comes as soon as something changes, mostly only the changed part, so it needs little data.
+
+**Did the Android app close right after pairing?** Versions 0.8 to 0.11 did that. Install 0.12 over it; there is no need to delete anything.
 
 **Updating from 0.8 or older:** install the new version on the PC and the phone, then scan the new QR code once. JARVIS no longer needs Tailscale; you can keep it or remove it.
 
@@ -104,6 +123,18 @@ With Ollama, LM Studio, llama.cpp or Jan, pictures of your screen never leave th
 
 Your own AI cannot listen. To talk to JARVIS, add a Gemini key too: it then gets your voice and nothing else.
 
+## Paid AI
+
+1. In the JARVIS window open **Talking and AI** and press **Add key** next to the service.
+2. Its page has buttons for the billing page and the key page. A key needs credit on that account; an app subscription such as ChatGPT Plus is billed separately. Set a spending limit there: every step of a task is one request with a picture of your screen.
+3. Choose a model, paste the key and press **Save**. JARVIS asks the company whether the key is right, which costs nothing.
+
+JARVIS asks the paid services first and your free keys only when they cannot answer. Gemini, if you have it, always gets the voice. Claude cannot listen, so for talking add a free Gemini key as well. If Claude's safety check stops a request, Anthropic lets another Claude model answer it.
+
+For **Another AI service**, choose or paste its address (its website calls it *base URL*), paste the key, press **Search**, and choose a model that sees pictures. Without pictures JARVIS still works, but it finds less.
+
+To change only the model later, press **Change** and leave the key field empty. **Remove** deletes the key from this PC; to be sure that it is dead, delete it on the company's website too.
+
 ## If something goes wrong
 
 | Problem | Fix |
@@ -118,6 +149,8 @@ Your own AI cannot listen. To talk to JARVIS, add a Gemini key too: it then gets
 | Voice says *Could not upload the recording to the PC (…)* | The text in brackets says why. Check the phone shows **Connected**, then try again; if it keeps happening, send that text to whoever set JARVIS up. |
 | *Gemini is overloaded* or *rate limit* | Google's free models are busy. JARVIS already tried its backup models; wait a minute and try again. |
 | *Gemini rejected the API key* or *OpenRouter rejected the API key* | In the JARVIS window open **Talking and AI**, press **Change**, copy the whole key again and press **Save key**. |
+| *Your … account has no credit left* | The key is right, but the account has no money on it. Add credit on the company's billing page. |
+| *… has no model … for this key* | Press **Change** and choose another model. |
 | *Your OpenRouter privacy settings block its free models* | Allow free models at https://openrouter.ai/settings/privacy. |
 | *Today's free OpenRouter requests are used up* | OpenRouter allows 50 free requests a day (1,000 once you have bought 10 credits). They start again at midnight UTC. Adding a free Gemini key as well gives you more. |
 | *I can't see the PC's screen* | The PC is locked or asleep. Unlock it and try again. |
@@ -128,4 +161,4 @@ Your own AI cannot listen. To talk to JARVIS, add a Gemini key too: it then gets
 | Lost or old phone | In the JARVIS window open **Devices** and press **Remove** next to it. |
 | Uninstall | Windows Settings → Apps → JARVIS → Uninstall. |
 
-Privacy: while an AI task runs, screenshots and the text of the window in front are sent to the AI services you added a key for: Google Gemini, or OpenRouter and the company that runs the chosen model. Free OpenRouter models may be run by companies that store and train on what they receive. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task. With an AI on your own PC, the screen goes only to that AI.
+Privacy: while an AI task runs, screenshots and the text of the window in front are sent to the AI services you added a key for: Google Gemini, OpenRouter and the company that runs the chosen model, or the paid service. Free OpenRouter models may be run by companies that store and train on what they receive. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task. With an AI on your own PC, the screen goes only to that AI.

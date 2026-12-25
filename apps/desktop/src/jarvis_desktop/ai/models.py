@@ -109,6 +109,23 @@ DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
 }
 
 
+def strict(schema: dict[str, Any]) -> dict[str, Any]:
+    """The same schema for services that insist on every field: optional ones may be null."""
+    if schema.get("type") != "object":
+        return schema
+    needed = schema.get("required", [])
+    fields = {name: strict(field) for name, field in schema["properties"].items()}
+    return {
+        "type": "object",
+        "properties": {
+            name: field if name in needed else {"anyOf": [field, {"type": "null"}]}
+            for name, field in fields.items()
+        },
+        "required": list(fields),
+        "additionalProperties": False,
+    }
+
+
 class Transcript(BaseModel):
     model_config = ConfigDict(extra="ignore")
 

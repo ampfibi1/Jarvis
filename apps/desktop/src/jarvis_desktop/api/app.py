@@ -10,6 +10,7 @@ end-to-end encrypted channel of jarvis_desktop.link, which forwards to 127.0.0.1
 from __future__ import annotations
 
 import asyncio
+import base64
 import collections
 import contextlib
 import json
@@ -58,6 +59,7 @@ from jarvis_desktop.security.ratelimit import TokenBucket
 from jarvis_desktop.security.replay import FreshnessError, ReplayGuard
 from jarvis_desktop.storage.audit import redact_args
 from jarvis_desktop.storage.database import Database
+from jarvis_desktop.tools.live import LiveScreen
 from jarvis_desktop.tools.registry import TOOLS, ToolError
 
 log = logging.getLogger(__name__)
@@ -192,6 +194,8 @@ class AgentState:
     open_ai_setup: Callable[[], None] | None = field(default=None, init=False)
     # Phones that listen or think right now, and until when that is believed.
     voices: dict[str, tuple[str, float]] = field(default_factory=dict, init=False)
+    # What each phone that watches the screen has seen of it.
+    live: dict[str, LiveScreen] = field(default_factory=dict, init=False)
 
     def __post_init__(self) -> None:
         self.replay = ReplayGuard(self.boot_time)
@@ -532,11 +536,13 @@ async def _run_command(
 
     if t == "screen.capture":
         cap = ScreenCapturePayload.model_validate(cmd.payload)
-        if not state.screen_shots.try_take():
-            raise ToolError(ErrorCode.RATE_LIMITED, "too many screenshots")
         adapter = ex.ctx.adapter
         if cap.monitor > len(adapter.monitors()):
             raise ToolError(ErrorCode.INVALID_ARGS, "no such monitor")
+        if cap.after is not None:
+            return state.event("screenshot", await _live(state, principal, cap), rid, tid)
+        if not state.screen_shots.try_take():
+            raise ToolError(ErrorCode.RATE_LIMITED, "too many screenshots")
         try:
             shot = await asyncio.to_thread(adapter.capture, cap.monitor, cap.max_width, "jpeg")
         except Exception:
@@ -545,6 +551,25 @@ async def _run_command(
         return state.event("screenshot", screenshot_payload(shot), rid, tid)
 
     raise ToolError(ErrorCode.UNKNOWN_COMMAND, "unsupported command")
+
+
+async def _live(
+    state: AgentState, principal: Principal, cap: ScreenCapturePayload
+) -> dict[str, Any]:
+    """The next picture for a phone that watches; {"same": True} when nothing changed."""
+    live = state.live.setdefault(principal.device_id or principal.name, LiveScreen())
+    if not cap.after:  # not each picture: the log would hold nothing else
+        state.executor.audit.write("screen_view", actor=principal.name, live=True)
+    try:
+        found = await live.next(
+            state.executor.ctx.adapter, cap.monitor, cap.max_width, cap.after or 0
+        )
+    except Exception:
+        raise ToolError(ErrorCode.TOOL_FAILED, "screen capture failed") from None
+    if found is None:
+        return {"same": True}
+    data = found.pop("data")
+    return {**found, "image_base64": base64.b64encode(data).decode("ascii")}
 
 
 def _hands_control_back(ex: Executor, principal: Principal) -> bool:
@@ -604,6 +629,7 @@ def status_payload(state: AgentState) -> dict[str, Any]:
         "control_owner": ex.control.owner,
         "control_by": ex.control.by,
         "voice": state.voice,
+        "live_screen": True,  # screen.capture knows "after"
         "planner": "configured" if ai is not None else "not_configured",
         "can_listen": ai is not None and getattr(ai, "can_listen", True),
         "active_task": active.to_dict() if active is not None else None,
@@ -886,6 +912,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         state.executor.audit.write("ws_connected", actor=principal.name)
         writer = asyncio.create_task(_writer(conn))
         beat = asyncio.create_task(_heartbeat(state, conn))
+        watching: asyncio.Task[None] | None = None
         try:
             while True:
                 try:
@@ -904,6 +931,12 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
                 except (ValueError, RecursionError):
                     conn.offer(_err_event(state, ErrorCode.INVALID_ENVELOPE, "invalid JSON"))
                     continue
+                if _is_live(raw):
+                    # This answer waits for a change; clicks and keys do not wait with it.
+                    if watching is not None:
+                        watching.cancel()  # a phone that asks again has given up on that one
+                    watching = asyncio.create_task(_watch(state, conn, raw))
+                    continue
                 _, event = await dispatch(state, principal, raw)
                 conn.offer(event)
         except WebSocketDisconnect:
@@ -911,10 +944,13 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         finally:
             state.hub.connections.pop(conn, None)
             beat.cancel()
+            if watching is not None:
+                watching.cancel()
             # Before the wait below, which may be cut off or hang on a phone that is gone.
             state.executor.audit.write("ws_disconnected", actor=principal.name)
             if principal.device_id and not state.hub.device_connected(principal.device_id):
                 state.set_voice(principal.device_id, "off")
+                state.live.pop(principal.device_id, None)
                 if control.device_id == principal.device_id:
                     control.lost = True
                 state.tasks.on_device_disconnected(principal.device_id)
@@ -923,6 +959,20 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
                 await writer
 
     return app
+
+
+def _is_live(raw: Any) -> bool:
+    if not isinstance(raw, dict) or raw.get("type") != "screen.capture":
+        return False
+    payload = raw.get("payload")
+    return isinstance(payload, dict) and payload.get("after") is not None
+
+
+async def _watch(state: AgentState, conn: Connection, raw: Any) -> None:
+    _, event = await dispatch(state, conn.principal, raw)
+    # The phone may have been removed on the PC while it waited.
+    if conn in state.hub.connections:
+        conn.offer(event)
 
 
 def _still_valid(state: AgentState, principal: Principal) -> bool:

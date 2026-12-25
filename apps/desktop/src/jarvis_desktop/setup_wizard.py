@@ -1,4 +1,4 @@
-"""First-run setup in a terminal: asks for a free AI key (stored in Windows Credential
+"""First-run setup in a terminal: asks for an AI key (stored in Windows Credential
 Manager). It can be run again with ``jarvis-desktop setup``. Most people use the window.
 """
 
@@ -13,15 +13,17 @@ def run_setup(settings: Settings, *, force: bool = False) -> Settings:
     """Interactive setup. Returns settings re-read after any change."""
     from jarvis_desktop.controller import KEY_NOT_USABLE
     from jarvis_desktop.key_help import KEY_HELP
-    from jarvis_desktop.security.secrets import detect_service, get_api_keys, store_api_key
+    from jarvis_desktop.security.secrets import OTHER, detect_service, get_api_keys, store_api_key
 
     print("\n=== JARVIS setup ===")
     if force or (settings.local_ai is None and not get_api_keys()):
         import getpass
 
-        print("JARVIS needs a free AI key from one of these. You can add the other one later.")
-        for help_ in KEY_HELP.values():
-            print(f"\n{help_.title}: {help_.summary}")
+        print("JARVIS needs an AI key from one of these. You can add others later.")
+        for service, help_ in KEY_HELP.items():
+            if service == OTHER:  # needs an address, too: only in the window
+                continue
+            print(f"\n{help_.title} ({'paid' if help_.paid else 'free'}): {help_.summary}")
             for label, url in help_.links:
                 print(f"  {label}: {url}")
             print(f"  {help_.note}")

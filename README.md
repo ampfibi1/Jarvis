@@ -60,7 +60,9 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
   see. For tiny print it takes a closer look.
 - **It opens your apps.** Anything in your Start menu, after you allow it once. Terminals are never offered.
 - **It runs on free AI.** Use a free Google Gemini key, a free [OpenRouter](https://openrouter.ai) key, or both. If one
-  model is busy, JARVIS switches to another. It never picks a paid OpenRouter model.
+  model is busy, JARVIS switches to another. It never picks a paid OpenRouter model by itself.
+- **Or on the AI you pay for.** Add your own key for Claude, OpenAI, Grok or any service that works like OpenAI's, and
+  choose the model. JARVIS then asks that one first.
 - **Or on your own AI.** With [Ollama](https://ollama.com) or LM Studio and a strong graphics card, your screen never
   leaves the PC. *(New and experimental.)*
 - **Other AI tools can use it.** Claude Code, Cursor and others can give JARVIS tasks through
@@ -94,18 +96,19 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 | **Your keys stay home** | AI keys are kept in Windows Credential Manager, never on the phone. |
 
 **Good to know:** while a task runs, a picture and the text of your screen go to the AI you
-chose: Google Gemini, or OpenRouter and the company behind the model. On free plans they may keep this and train on it,
+chose: Google Gemini, OpenRouter and the company behind the model, or the paid service whose key you added. On free plans they may keep this and train on it,
 so close private things first. With an AI on your own PC, only your voice goes to Gemini, and only if you talk. Details:
 [docs/SECURITY.md](docs/SECURITY.md).
 
 ## Get started
 
-You need a Windows 10/11 PC, a phone or any device with a browser, and one free AI key:
+You need a Windows 10/11 PC, a phone or any device with a browser, and one AI key. Free ones are enough:
 
 | | Good for | Free limit |
 |---|---|---|
 | [Google Gemini](https://aistudio.google.com/app/apikey) | Voice, in any language | Set by Google per model |
 | [OpenRouter](https://openrouter.ai/settings/keys) | A choice of free models with one key; voice is experimental | 50 requests a day, about 10 to 15 short tasks |
+| Paid: Claude, OpenAI, Grok, others | If you already pay for one. OpenAI and Grok also hear your voice; Claude does not | None; the company charges your account |
 | Your own: Ollama, LM Studio | Privacy; no key needed. Typing only, unless you add a Gemini key | None, but it needs a strong graphics card |
 
 
