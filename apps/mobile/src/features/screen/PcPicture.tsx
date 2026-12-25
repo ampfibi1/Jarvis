@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Image, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { fit, pictureUri, type Part, type Shot } from './picture';
@@ -10,19 +10,37 @@ interface Shown {
 
 /**
  * The PC's screen. A new picture lies over the old one until the phone has unpacked it,
- * so nothing flickers, however fast they come.
+ * so nothing flickers. That one is finished before the newest is begun: on a slow phone
+ * they would otherwise push each other out, and none would ever be seen.
  */
 export function PcPicture({ shot, style }: { shot: Shot; style?: StyleProp<ViewStyle> }) {
-  const next: Shown = { whole: pictureUri(shot), over: shot.over ?? null };
-  const [ready, setReady] = useState<Shown>(next);
+  const newest: Shown = { whole: pictureUri(shot), over: shot.over ?? null };
+  const [ready, setReady] = useState<Shown>(newest);
+  const [coming, setComing] = useState<Shown | null>(null);
+  const unpacked = useRef(new Set<string>());
   const [box, setBox] = useState<{ w: number; h: number } | null>(null);
   const place = box && fit(box, shot);
+  const next = coming ?? newest;
+  const newWhole = next.whole !== ready.whole;
+  const newOver = next.over !== null && (newWhole || next.over.uri !== ready.over?.uri);
+  if (coming === null && (newWhole || newOver)) setComing(newest);
 
-  const part = (p: Part, done?: () => void) => (
+  /** Also when it cannot be unpacked: then the next one has to come. */
+  const done = (uri: string) => {
+    unpacked.current.add(uri);
+    if (newWhole && !unpacked.current.has(next.whole)) return;
+    if (newOver && next.over && !unpacked.current.has(next.over.uri)) return;
+    unpacked.current.clear();
+    setReady(next);
+    setComing(null);
+  };
+
+  const part = (p: Part, isNew = false) => (
     <Image
       key={p.uri}
       source={{ uri: p.uri }}
-      onLoad={done}
+      onLoad={isNew ? () => done(p.uri) : undefined}
+      onError={isNew ? () => done(p.uri) : undefined}
       fadeDuration={0}
       style={{
         position: 'absolute',
@@ -33,18 +51,16 @@ export function PcPicture({ shot, style }: { shot: Shot; style?: StyleProp<ViewS
       }}
     />
   );
-  const whole = (at: string, done?: () => void) => (
+  const whole = (at: string, isNew = false) => (
     <Image
       key={at}
       source={{ uri: at }}
-      onLoad={done}
+      onLoad={isNew ? () => done(at) : undefined}
+      onError={isNew ? () => done(at) : undefined}
       fadeDuration={0}
       style={{ position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' }}
     />
   );
-  const newWhole = next.whole !== ready.whole;
-  const newOver = next.over !== null && next.over.uri !== ready.over?.uri;
-  const done = () => setReady(next);
   return (
     <View
       style={[{ overflow: 'hidden' }, style]}
@@ -54,8 +70,8 @@ export function PcPicture({ shot, style }: { shot: Shot; style?: StyleProp<ViewS
         <View pointerEvents="none" style={{ position: 'absolute', ...place }}>
           {whole(ready.whole)}
           {ready.over ? part(ready.over) : null}
-          {newWhole ? whole(next.whole, newOver ? undefined : done) : null}
-          {newOver && next.over ? part(next.over, done) : null}
+          {newWhole ? whole(next.whole, true) : null}
+          {newOver && next.over ? part(next.over, true) : null}
         </View>
       ) : null}
     </View>
