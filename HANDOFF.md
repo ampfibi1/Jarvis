@@ -1248,3 +1248,11 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **Installing:** one-line install that checks a checksum, `SHA256SUMS.txt` and GitHub's proof of origin in each release, an own Android key when the secrets exist.
 - **Checked:** the same tests against the Python relay and Cloudflare's runtime on this PC; the browser version through it: pair, live screen, STOP, reconnect after the relay went away, removal on the PC.
 - **Not checked:** a real phone, a direct connection on real Wi-Fi with the Windows firewall question, and an outside security review.
+
+## The island and logo B (branch `claude/built-in-link`)
+
+- **Island** (`island.py` decides, `island_art.py` draws, `island_window.py` shows it): only a ball of smooth water at the top centre, in every moment, because everything else is on the phone (owner's choice). No words, logo, border or button. It vibrates while the phone listens (`voice.state`), its water runs from right to left while JARVIS works, amber means a question, green done, red stopped. A click opens the window, where STOP is. The vibration is made up: the PC does not hear how loud the voice is. A version made of ASCII characters was tried and dropped.
+- **One water for all:** `assets/water.glsl` also draws the talk button of the phone app, the browser version and the website (`Water.tsx`, `water/ball.ts`, `site/src/water.ts`). After a change run `python scripts/sync_water.py`, then `npm run site:water` in `relay/`; a test compares the copies. This replaces the sloshing water with drops of v0.8.0, and `expo-sensors` with it.
+- **Everything else is formal** (owner's choice): STOP is a solid red button, the other buttons are plain, and the logo is a flat white ring with two waves (`scripts/make_icon.py`).
+- **Website:** buttons lean towards the mouse on a PC, and a pill glides between the tabs and the examples (`site/main.js`). Neither runs with reduced motion; touch screens have no leaning.
+- Still to do: `docs/media/water-bar.gif`, `docs/media/demo.gif`, `site/demo.gif` and `site/og.png` show the old bar and logo.

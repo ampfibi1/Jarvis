@@ -144,7 +144,7 @@ export interface CommandPayloads {
   };
   'control.take': Record<string, never>;
   'control.release': Record<string, never>;
-  /** What the microphone is doing, for the water bar on the PC. */
+  /** What the microphone is doing, for the water ball on the PC. */
   'voice.state': { state: VoiceState };
   'manual.input': ManualInputPayload;
   'screen.capture': { monitor: number; max_width: number };

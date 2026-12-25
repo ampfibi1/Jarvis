@@ -844,13 +844,14 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         finally:
             state.hub.connections.discard(conn)
             beat.cancel()
-            conn.offer(None)
-            with contextlib.suppress(Exception):
-                await writer
+            # Before the wait below, which may be cut off or hang on a phone that is gone.
             state.executor.audit.write("ws_disconnected", actor=principal.name)
             if principal.device_id and not state.hub.device_connected(principal.device_id):
                 state.set_voice(principal.device_id, "off")
                 state.tasks.on_device_disconnected(principal.device_id)
+            conn.offer(None)
+            with contextlib.suppress(Exception):
+                await writer
 
     return app
 

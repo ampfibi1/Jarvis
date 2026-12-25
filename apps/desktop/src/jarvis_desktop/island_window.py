@@ -1,4 +1,4 @@
-"""Puts the water bar on the Windows desktop.
+"""Puts the island on the Windows desktop.
 
 A layered window (per-pixel transparency) owned by the JARVIS window's thread. It
 never takes the keyboard focus, is not in the taskbar, and is left out of screen
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import math
 import sys
 import time
 import tkinter as tk
@@ -20,28 +21,24 @@ from typing import Any
 from PIL import Image
 
 from jarvis_desktop.island import (
-    LEFT,
+    LARGE,
     LOOKS,
-    MAX_OPEN,
-    MAX_SIZE,
-    OPEN_HEIGHT,
-    REST,
     RGB,
-    RIGHT,
-    STOP_SIZE,
+    SIDE,
+    SMALL,
     TOP,
     Island,
     Look,
+    Mode,
     Spring,
-    View,
-    open_width,
+    murmur,
 )
-from jarvis_desktop.water import Body, Scene, Water, draw, lettering, shape_values, studio
+from jarvis_desktop.island_art import Scene, draw
+from jarvis_desktop.water import studio
 
 log = logging.getLogger(__name__)
 
-TOP_GAP = 0  # from the edge of the screen
-IDLE_MS, ACTIVE_MS = 60, 28  # about 16 and 32 pictures a second
+IDLE_MS, ACTIVE_MS = 90, 36  # about 11 and 25 pictures a second
 STILL_MS = 250  # when Windows animations are switched off
 STATUS_SECONDS = 0.2
 THROUGH_SECONDS = 0.4
@@ -117,13 +114,6 @@ def _libraries() -> tuple[Any, Any]:
     user32.MonitorFromWindow.argtypes = (wintypes.HWND, wintypes.DWORD)
     user32.MonitorFromWindow.restype = handle
     user32.GetMonitorInfoW.argtypes = (handle, ctypes.POINTER(_MonitorInfo))
-    user32.DrawTextW.argtypes = (
-        handle,
-        wintypes.LPCWSTR,
-        integer,
-        ctypes.POINTER(wintypes.RECT),
-        wintypes.UINT,
-    )
     user32.UpdateLayeredWindow.argtypes = (
         wintypes.HWND,
         handle,
@@ -150,10 +140,6 @@ def _libraries() -> tuple[Any, Any]:
     gdi32.SelectObject.restype = handle
     gdi32.DeleteObject.argtypes = (handle,)
     gdi32.DeleteDC.argtypes = (handle,)
-    gdi32.CreateFontW.argtypes = (*[integer] * 5, *[wintypes.DWORD] * 8, wintypes.LPCWSTR)
-    gdi32.CreateFontW.restype = handle
-    gdi32.SetTextColor.argtypes = (handle, wintypes.DWORD)
-    gdi32.SetBkMode.argtypes = (handle, integer)
     return user32, gdi32
 
 
@@ -174,7 +160,7 @@ class _Canvas:
             self.dc, ctypes.byref(header), 0, ctypes.byref(self._bits), None, 0
         )
         if not self._bitmap or not self._bits.value:
-            raise OSError("could not create the picture for the water bar")
+            raise OSError("could not create the picture for the island")
         self._old = _gdi32.SelectObject(self.dc, self._bitmap)
 
     def write(self, picture: Image.Image) -> None:
@@ -189,33 +175,6 @@ class _Canvas:
         _gdi32.SelectObject(self.dc, self._old)
         _gdi32.DeleteObject(self._bitmap)
         _gdi32.DeleteDC(self.dc)
-
-
-def text_mask(text: str, scale: float, max_width: int) -> Image.Image:
-    """One line of text as a mask, drawn by Windows so that every script works.
-
-    Pillow would need the right font for each language; Windows finds it itself.
-    """
-    single_line, vcenter, end_ellipsis, no_prefix, measure = 0x20, 0x4, 0x8000, 0x800, 0x400
-    height = round(OPEN_HEIGHT * scale)
-    canvas = _Canvas(max_width, height)
-    font = _gdi32.CreateFontW(-round(14 * scale), 0, 0, 0, 600, 0, 0, 0, 1, 0, 0, 4, 0, "Segoe UI")
-    old = _gdi32.SelectObject(canvas.dc, font)
-    try:
-        _gdi32.SetTextColor(canvas.dc, 0x00FFFFFF)
-        _gdi32.SetBkMode(canvas.dc, 1)
-        line = " ".join(text.split())[:200]
-        box = wintypes.RECT(0, 0, max_width, height)
-        _user32.DrawTextW(canvas.dc, line, -1, ctypes.byref(box), single_line | no_prefix | measure)
-        width = max(1, min(max_width, box.right + 1))
-        box = wintypes.RECT(0, 0, width, height)
-        flags = single_line | no_prefix | vcenter | end_ellipsis
-        _user32.DrawTextW(canvas.dc, line, -1, ctypes.byref(box), flags)
-        return canvas.read().convert("L").crop((0, 0, width, height))
-    finally:
-        _gdi32.SelectObject(canvas.dc, old)
-        _gdi32.DeleteObject(font)
-        canvas.close()
 
 
 def animations_on() -> bool:
@@ -248,24 +207,18 @@ class IslandWindow:
         root: tk.Misc,
         status: Callable[[], dict[str, Any] | None],
         on_open: Callable[[], None],
-        on_stop: Callable[[], None],
-        *,
-        hello: str = "",
     ) -> None:
-        self._status, self._on_open, self._on_stop = status, on_open, on_stop
-        self._island = Island(hello)
-        self._view = View("idle")
+        self._status, self._on_open = status, on_open
+        self._island = Island()
+        self._mode: Mode = "idle"
         self._look = LOOKS["idle"]
         self._read_at = 0.0
-        self._flow = 0.0
-        self._water = Water()
+        self._flow, self._clock = 3.0, 5.0
+        self._voice = self._busy = self._touch = 0.0  # touch: the mouse has just stirred it
         self._picture: Future[Image.Image] | None = None  # being drawn
-        self._pointer_x: int | None = None
         self._last = time.monotonic()
-        self._hover = self._stop_hot = False
         self._shown = True
         self._through_until = 0.0
-        self._mask: tuple[str, Image.Image, Image.Image] | None = None  # words, shape, letters
         self._job: str | None = None
 
         self.top = tk.Toplevel(root)
@@ -275,19 +228,17 @@ class IslandWindow:
         self.top.update_idletasks()
         self.hwnd = int(self.top.wm_frame(), 16)
         self.scale = max(1.0, _user32.GetDpiForWindow(self.hwnd) / 96)
-        self.size = (round(MAX_SIZE[0] * self.scale), round(MAX_SIZE[1] * self.scale))
+        self.size = (round(SIDE * self.scale), round(SIDE * self.scale))
         self._canvas = _Canvas(*self.size)
-        self._w, self._h = Spring(REST[0]), Spring(REST[1])
+        self._across = Spring(SMALL)
         self.x = self._middle()
-        self.y = round(TOP_GAP * self.scale)
+        self.y = 0
         self.top.geometry(f"{self.size[0]}x{self.size[1]}+{self.x}+{self.y}")
         self.top.deiconify()
         self.top.update_idletasks()
         self.hwnd = int(self.top.wm_frame(), 16)
         self._style()
         _user32.SetWindowDisplayAffinity(self.hwnd, _EXCLUDE_FROM_CAPTURE)
-        self.top.bind("<Enter>", lambda _e: self._set_hover(True))
-        self.top.bind("<Leave>", lambda _e: self._set_hover(False))
         self.top.bind("<Motion>", self._motion)
         self.top.bind("<ButtonRelease-1>", self._release)
         self.tick()
@@ -319,55 +270,25 @@ class IslandWindow:
         self._canvas.close()
 
     # --- mouse -------------------------------------------------------------------
-    def _set_hover(self, on: bool) -> None:
-        self._hover = on
-        if not on:
-            self._stop_hot = False
-            self._pointer_x = None
-
     @property
-    def _body(self) -> Body:
-        """Where the water is in the window, in units."""
-        w, h = max(40.0, self._w.value), max(8.0, self._h.value)
-        return MAX_SIZE[0] / 2, TOP + h / 2, w / 2, h / 2
+    def _ball(self) -> tuple[float, float, float]:
+        """Its middle in the window and its radius, in units."""
+        radius = max(8.0, self._across.value / 2)
+        return SIDE / 2, TOP + radius, radius
 
     def _pointer_here(self) -> bool:
-        """The mouse is on the water itself, not on the clear space around it."""
-        x, y = self.top.winfo_pointerxy()
-        left, top, half, thick = self._body
-        side = abs((x - self.x) / self.scale - left)
-        return bool(side <= half and abs((y - self.y) / self.scale - top) <= thick * 1.6)
+        """The mouse is on the ball itself, not on the clear space around it."""
+        px, py = self.top.winfo_pointerxy()
+        x, y, radius = self._ball
+        far = math.hypot((px - self.x) / self.scale - x, (py - self.y) / self.scale - y)
+        return far <= radius
 
-    def _stop_spot(self) -> tuple[float, float]:
-        x, y, half, _thick = self._body
-        return x + half - RIGHT, y
-
-    def _on_stop_button(self, x: int, y: int) -> bool:
-        if not self._view.stop:
-            return False
-        to_x, to_y = self._stop_spot()
-        # A little larger than it looks.
-        near = STOP_SIZE * 0.8
-        return bool(abs(x / self.scale - to_x) <= near and abs(y / self.scale - to_y) <= near)
-
-    def _motion(self, e: Any) -> None:
-        self._stop_hot = self._on_stop_button(e.x, e.y)
-        if self._pointer_x is not None:
-            # The water parts where the mouse goes through it.
-            at = 0.5 + (e.x - self.size[0] / 2) / (self._w.value * self.scale)
-            at, moved = min(1.0, max(0.0, at)), (e.x - self._pointer_x) / (24 * self.scale)
-            self._water.poke(at, 1.6 * min(1.0, abs(moved)))
-            if abs(moved) > 0.8 and len(self._water.drops) < 4:
-                self._water.splash(self._body, at, 0.7, min(1.0, max(-1.0, moved)))
-        self._pointer_x = e.x
+    def _motion(self, _e: Any) -> None:
+        self._touch = min(0.6, self._touch + 0.15)
         self.top.configure(cursor="hand2")
 
-    def _release(self, e: Any) -> None:
-        if not self._pointer_here():  # let go somewhere else: changed their mind
-            return
-        if self._on_stop_button(e.x, e.y):
-            self._on_stop()
-        else:
+    def _release(self, _e: Any) -> None:
+        if self._pointer_here():  # else: let go somewhere else, changed their mind
             self._on_open()
 
     # --- drawing -----------------------------------------------------------------
@@ -379,7 +300,7 @@ class IslandWindow:
         except tk.TclError:  # the window is closing
             return
         except Exception:
-            log.exception("the water bar could not be drawn")
+            log.exception("the island could not be drawn")
             wait = 2000
         self._job = self.top.after(wait, self.tick)
 
@@ -389,13 +310,8 @@ class IslandWindow:
             self._style()
         if now - self._read_at >= STATUS_SECONDS:
             self._read_at = now
-            if self._hover and not self._pointer_here():
-                self._set_hover(False)  # Windows does not always say that the mouse left
-            before = self._view
-            self._view = self._island.view(self._status(), now, self._hover)
-            if (before.mode, before.text) != (self._view.mode, self._view.text):
-                self._water.pour(self._body)  # news falls into the water
-            shown = self._view.mode in ("working", "waiting") or not full_screen_app_in_front()
+            self._mode = self._island.mode(self._status(), now)
+            shown = self._mode in ("working", "waiting") or not full_screen_app_in_front()
             if shown != self._shown:
                 self._shown = shown
                 if shown:
@@ -410,67 +326,38 @@ class IslandWindow:
             return round(STATUS_SECONDS * 1000)
         if self._picture is not None:
             if not self._picture.done():
-                self._last -= dt  # that time still has to pass for the water
+                self._last -= dt  # that time still has to pass
                 return 6
             done, self._picture = self._picture, None
             self._put(done.result())
 
-        view, moving = self._view, animations_on()
-        mask = self._text(view.text)
-        if mask is not None:
-            self._w.target = open_width(mask[1].width / self.scale, view.stop)
-            self._h.target = OPEN_HEIGHT
-        else:
-            self._w.target, self._h.target = REST
+        mode, moving = self._mode, animations_on()
+        self._across.target = SMALL if mode == "idle" else LARGE
+        speak = murmur(self._clock) if mode == "listening" else 0.0
+        works = 1.0 if mode in ("working", "thinking") else 0.0
         if moving:
-            self._w.step(dt)
-            self._h.step(dt)
-        else:
-            self._w.jump()
-            self._h.jump()
-        self._look = _blend(self._look, LOOKS[view.mode], min(1.0, dt * 6) if moving else 1.0)
-        if moving:
+            self._across.step(dt)
+            soon = min(1.0, dt * 6)
+            self._look = _blend(self._look, LOOKS[mode], soon)
+            self._voice += (speak - self._voice) * soon
+            self._busy += (works - self._busy) * soon
             self._flow += self._look.pace * dt
-            self._water.step(dt, self._body, wild=self._look.wild)
+            self._clock += dt
+            self._touch *= math.exp(-3 * dt)
         else:
-            self._water = Water()  # flat
-        self._picture = studio().ask(draw, self._scene(mask, view.stop))
+            self._across.jump()
+            self._look = LOOKS[mode]
+            self._voice = self._busy = self._touch = 0.0
+        x, y, radius = self._ball
+        shakes = max(self._voice, self._touch)
+        scene = Scene(
+            self.scale, (x, y), radius, self._look, self._flow, self._clock, shakes, self._busy
+        )
+        self._picture = studio().ask(draw, scene)
         if not moving:
             return STILL_MS
-        settled = self._water.calm and self._w.settled and self._h.settled
-        calm = view.mode == "idle" and settled
+        calm = mode == "idle" and self._across.settled and self._touch < 0.05
         return IDLE_MS if calm else ACTIVE_MS
-
-    def _text(self, text: str) -> tuple[str, Image.Image, Image.Image] | None:
-        if not text:
-            return None
-        if self._mask is None or self._mask[0] != text:
-            room = MAX_OPEN - LEFT - RIGHT - STOP_SIZE
-            mask = text_mask(text, self.scale, round(room * self.scale))
-            self._mask = (text, mask, lettering(mask, self.scale))
-        return self._mask
-
-    def _scene(self, words: tuple[str, Image.Image, Image.Image] | None, stop: bool) -> Scene:
-        # Words appear only when the stream has nearly grown to its height.
-        grown = min(1.0, max(0.0, (self._h.value - REST[1]) / (OPEN_HEIGHT - REST[1])))
-        alpha = min(1.0, max(0.0, grown * 2.5 - 1.5))
-        body, at = self._body, (0.0, 0.0)
-        if words is not None:
-            wide = words[1].width / self.scale
-            room = 2 * body[2] - LEFT - RIGHT - (STOP_SIZE if stop else 0)
-            at = (body[0] - body[2] + LEFT + max(0.0, room - wide) / 2, body[1])
-        water = shape_values(MAX_SIZE, body, self._look, self._flow, grown)
-        return Scene(
-            MAX_SIZE,
-            self.scale,
-            {**water, **self._water.values()},
-            words=words[2] if words is not None and alpha > 0 else None,
-            words_at=at,
-            words_alpha=alpha,
-            stop_at=self._stop_spot() if stop and grown > 0.8 else None,
-            stop_hot=self._stop_hot,
-            flow=self._flow,
-        )
 
     def _put(self, picture: Image.Image) -> None:
         self._canvas.write(picture)
@@ -500,9 +387,11 @@ def _blend(a: Look, b: Look, by: float) -> Look:
         r, g, blue = (round(mix(p, q)) for p, q in zip(x, y, strict=True))
         return r, g, blue
 
-    apart = max(abs(p - q) for p, q in zip(a.lit + a.deep, b.lit + b.deep, strict=True))
-    if apart < 6 and abs(a.wild - b.wild) < 0.02:
-        return b
-    return Look(
-        colour(a.lit, b.lit), colour(a.deep, b.deep), mix(a.pace, b.pace), mix(a.wild, b.wild)
+    mixed = Look(
+        colour(a.lit, b.lit),
+        colour(a.deep, b.deep),
+        mix(a.pace, b.pace),
+        asks=b.asks,
     )
+    now, then = mixed.lit + mixed.deep, b.lit + b.deep
+    return b if max(abs(p - q) for p, q in zip(now, then, strict=True)) < 6 else mixed

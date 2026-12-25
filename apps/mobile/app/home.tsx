@@ -33,20 +33,19 @@ import { useOnStop } from '../src/ui/StopButton';
 import { Tap } from '../src/ui/Tap';
 import { colors, font, radius, space, type } from '../src/ui/theme';
 import { useLayout } from '../src/ui/useLayout';
-import { ON_WATER, Water, WATER } from '../src/ui/Water';
+import { TalkButton, type TalkLook } from '../src/ui/TalkButton';
 
-/** The water in the talk button tells what JARVIS is doing: its colour, and how lively it is. */
-const ORB: Record<TalkPhase, { label: string; colour: keyof typeof WATER; pace: number; wild: number }> = {
-  off: { label: 'Tap to talk', colour: 'blue', pace: 0.7, wild: 0.1 },
-  listening: { label: 'Listening…', colour: 'blue', pace: 1.2, wild: 0.2 },
-  hearing: { label: 'Hearing you…', colour: 'green', pace: 1.7, wild: 0.35 },
-  thinking: { label: 'Understanding…', colour: 'blue', pace: 2.2, wild: 0.45 },
-  working: { label: 'Working on it…', colour: 'blue', pace: 1.8, wild: 0.6 },
-  approval: { label: 'Needs your OK', colour: 'amber', pace: 0.9, wild: 0.2 },
-  speaking: { label: 'Speaking…', colour: 'green', pace: 1.6, wild: 0.4 },
+/** The water in the talk button tells what JARVIS is doing. */
+const TALK: Record<TalkPhase, { label: string } & TalkLook> = {
+  off: { label: 'Tap to talk', colour: 'blue', pace: 0.7, busy: 0 },
+  listening: { label: 'Listening…', colour: 'blue', pace: 0.9, busy: 0.2 },
+  hearing: { label: 'Hearing you…', colour: 'green', pace: 1.2, busy: 0.2 },
+  thinking: { label: 'Understanding…', colour: 'blue', pace: 2.6, busy: 1 },
+  working: { label: 'Working on it…', colour: 'blue', pace: 3.2, busy: 1 },
+  approval: { label: 'Needs your OK', colour: 'amber', pace: 1, busy: 0 },
+  speaking: { label: 'Speaking…', colour: 'green', pace: 1.6, busy: 0.4 },
 };
 
-const ORB_SIZE = 88;
 const SIDE_SIZE = 56;
 
 const TASK_ENDED: Partial<Record<string, string>> = {
@@ -144,11 +143,8 @@ export default function HomeScreen() {
     void taskCommand(command, current.task_id).catch((e) => setError(describeError(e)));
   };
 
-  const orb = ORB[talk.phase];
-  const [hits, setHits] = useState(0);
-  const [stops, setStops] = useState(0);
   // A typed task moves the water too.
-  const water = running && talk.phase === 'off' ? (approvals.length ? ORB.approval : ORB.working) : orb;
+  const now = running && talk.phase === 'off' ? (approvals.length ? TALK.approval : TALK.working) : TALK[talk.phase];
 
   const conversation = (
     <View style={{ gap: space.lg }}>
@@ -286,26 +282,17 @@ export default function HomeScreen() {
   );
 
   const talkButton = (
-    <View style={{ alignItems: 'center', gap: space.sm }}>
-      <Tap
+    <View style={{ alignItems: 'center', gap: space.md }}>
+      <TalkButton
         title={talk.active ? 'End conversation' : 'Talk to JARVIS'}
+        icon={talk.phase === 'speaking' ? 'sound' : 'mic'}
+        look={now}
+        level={talk.level}
         disabled={!online}
-        onPress={() => {
-          setHits((n) => n + 1);
-          void (talk.active ? talk.end() : talk.start());
-        }}
-        look={({ pressed, hovered }) => [
-          st.orb,
-          { opacity: online ? 1 : 0.4, transform: [{ scale: pressed ? 0.97 : hovered ? 1.02 : 1 }] },
-        ]}
-      >
-        <Water colour={water.colour} pace={water.pace} wild={water.wild} dense={0.6} spill={34} level={talk.level} hits={hits} />
-        <View style={{ zIndex: 1 }}>
-          <Icon name={talk.phase === 'speaking' ? 'sound' : 'mic'} size={28} color="#fff" />
-        </View>
-      </Tap>
+        onPress={() => void (talk.active ? talk.end() : talk.start())}
+      />
       <Text style={type.small} accessibilityLiveRegion="polite">
-        {online ? orb.label : 'Connect to your PC first'}
+        {online ? TALK[talk.phase].label : 'Connect to your PC first'}
       </Text>
     </View>
   );
@@ -373,16 +360,15 @@ export default function HomeScreen() {
         <Tap
           title="Emergency stop"
           onPress={() => {
-            setStops((n) => n + 1);
             void talk.end();
             void emergencyStop().catch((e) => setError(describeError(e)));
           }}
-          look={({ pressed }) => [st.side, st.stop, { transform: [{ scale: pressed ? 0.95 : 1 }] }]}
+          look={({ pressed, hovered }) => [
+            st.side,
+            { backgroundColor: hovered || pressed ? colors.redHover : colors.red, transform: [{ scale: pressed ? 0.95 : 1 }] },
+          ]}
         >
-          <Water colour="red" spill={16} hits={stops} />
-          <View style={{ zIndex: 1 }}>
-            <Text style={st.stopText}>STOP</Text>
-          </View>
+          <Text style={st.stopText}>STOP</Text>
         </Tap>
       </Glass>
     </KeyboardAvoidingView>
@@ -425,7 +411,7 @@ function Said({ children }: { children: ReactNode }) {
   return (
     <View style={{ flexDirection: 'row', gap: space.md }}>
       <View style={{ paddingTop: 2 }}>
-        <Mark size={18} color={colors.muted} />
+        <Mark size={18} color={colors.muted} water={colors.muted} />
       </View>
       <View style={{ flex: 1, gap: space.md }}>{children}</View>
     </View>
@@ -540,12 +526,5 @@ const st = StyleSheet.create({
     justifyContent: 'center',
     backgroundColor: colors.cardHi,
   },
-  stop: { backgroundColor: 'transparent' },
-  stopText: { ...font.medium, ...ON_WATER, color: '#fff', fontSize: 13, letterSpacing: 0.4 },
-  orb: {
-    width: ORB_SIZE,
-    height: ORB_SIZE,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  stopText: { ...font.medium, color: '#fff', fontSize: 13, letterSpacing: 0.4 },
 });

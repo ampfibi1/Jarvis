@@ -63,7 +63,7 @@ The full threat model is in `docs/research/security-specialist-report.md` (threa
 | Transcription: audio MIME allowlist, 4 MB cap, rate limited; audio is not stored | `api/app.py` | `test_remote.py` |
 | Silence is not a command: the model must first say whether the recording holds speech; "no speech" always becomes empty text. A small fallback model can still get this wrong, and a transcript runs as a task with the same policy and approvals | `ai/models.py`, `ai/gemini.py` | `test_gemini.py` |
 | Instant commands (no AI) are ordinary tasks: same allowlist, policy, approvals and audit log, with the actor `instant` | `orchestration/instant.py`, `orchestration/tasks.py::_run_instant` | `test_languages.py` |
-| The water bar can stop JARVIS but never approve anything, because the AI can use the mouse. It is left out of screenshots and steps aside when JARVIS uses the mouse at that place | `island.py`, `island_window.py` | `test_island.py` (what it shows); the window by hand |
+| The water ball only opens the window and can never approve anything, because the AI can use the mouse. It is left out of screenshots and steps aside when JARVIS uses the mouse at that place | `island.py`, `island_window.py` | `test_island.py` (what it shows); the window by hand |
 | `open_url`: https only, hostname required, no userinfo, whitespace or control chars; app must be marked `accepts_url`; argv launch, no shell | `tools/schemas.py`, `security/apps.py` | `test_schemas_policy.py` |
 | Deep JSON nesting and unexpected errors return a typed error instead of crashing the socket | `api/app.py` | `test_remote.py` |
 | On-screen indicator: the agent console title shows when the AI is acting | `tasks.py`, adapters | fake adapter only |

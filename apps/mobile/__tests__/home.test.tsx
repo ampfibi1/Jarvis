@@ -14,7 +14,10 @@ const mockTask = jest.fn((_type: string, _id: string) => Promise.resolve());
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }), usePathname: () => '/home' }));
 jest.mock('../src/features/screen/useLiveScreen', () => ({ useLiveScreen: () => undefined }));
 jest.mock('../src/features/voice/useConversation', () => ({
-  useConversation: () => ({ phase: 'off', heard: null, reply: null, error: null, active: false, level: undefined }),
+  useConversation: () => {
+    const { Animated } = jest.requireActual<typeof import('react-native')>('react-native');
+    return { phase: 'off', heard: null, reply: null, error: null, active: false, level: new Animated.Value(0) };
+  },
 }));
 jest.mock('../src/services/session', () => ({
   answerTask: (id: string, t: string) => mockAnswer(id, t),

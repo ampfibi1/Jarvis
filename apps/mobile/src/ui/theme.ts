@@ -2,8 +2,8 @@ import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
 /**
  * The one design system of the app; the Windows window uses the same values (gui.py).
- * Neutral graphite for every surface and word. Colour belongs to the water: the talk
- * button, STOP and the small dots that say how things are.
+ * Neutral graphite for every surface and word. Colour is rare: the talk button is water,
+ * STOP is red, and small dots say how things are.
  */
 export const colors = {
   /** Beside the page: sidebar and panels. */
@@ -25,7 +25,7 @@ export const colors = {
   primaryHover: '#ffffff',
   onPrimary: '#0e0f11',
 
-  /** Water. Only for the talk button, links, focus and "now running". */
+  /** Water. Only for links, focus and "now running". */
   accent: '#62d2e8',
   accentSoft: 'rgba(98, 210, 232, 0.12)',
   green: '#4cc38a',
@@ -33,6 +33,7 @@ export const colors = {
   amber: '#e8b45a',
   amberSoft: 'rgba(232, 180, 90, 0.12)',
   red: '#d9363e',
+  redHover: '#c22b33',
   redSoft: 'rgba(229, 72, 77, 0.13)',
   /** Red words on the dark background (the button red is too dark to read). */
   redText: '#ff9092',

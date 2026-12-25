@@ -137,7 +137,7 @@ With your own HTTPS proxy in front of the agent, set `JARVIS_PUBLIC_HOSTNAMES=<i
 | `routine.delete` | `{"routine_id": int}` | `routines_changed` |
 | `control.take` | `{}` (human takes over; AI pauses) | `control_changed` |
 | `control.release` | `{}` | `control_changed` |
-| `voice.state` | `{"state": "listening"|"thinking"|"off"}`: what the phone's microphone is doing, shown on the water bar. Forgotten when the phone disconnects or after 2 minutes. No sound is sent with it | `status` |
+| `voice.state` | `{"state": "listening"|"thinking"|"off"}`: what the phone's microphone is doing, shown on the water ball. Forgotten when the phone disconnects or after 2 minutes. No sound is sent with it | `status` |
 | `manual.input` | `{"tool": one of mouse_move/mouse_click/mouse_scroll/keyboard_type/keyboard_press/keyboard_hotkey, "args": {...}}` only while the human owns control | `tool_result` |
 | `screen.capture` | `{"monitor": 0, "max_width": 320–1600 (default 1280)}` | `screenshot` |
 

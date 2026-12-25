@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import io
+import math
 import sys
 import tkinter as tk
 from collections.abc import Callable, Iterator, Sequence
@@ -36,7 +37,7 @@ ACCENT = "#62d2e8"  # water: links, focus, "on"
 GREEN = "#4cc38a"
 AMBER = "#e8b45a"
 RED = "#d9363e"
-RED_HOVER = "#e5484d"
+RED_HOVER = "#c22b33"
 RED_SOFT = "#2f191c"
 RED_TEXT = "#ff9092"  # red words; the button red is too dark to read
 
@@ -146,7 +147,7 @@ def dot(colour: str, size: int = 8) -> Image.Image:
 
 
 def mark(size: int, colour: str = TEXT) -> Image.Image:
-    """The app's mark: a glass with a waterline (Mark in Icon.tsx)."""
+    """The logo, small and flat: a ring with the character ~ twice (Mark in Icon.tsx)."""
     side = px(size) * _FINE
     unit = side / 24
     image = Image.new("RGBA", (side, side))
@@ -154,7 +155,12 @@ def mark(size: int, colour: str = TEXT) -> Image.Image:
     pen.ellipse(
         (2 * unit, 2 * unit, 22 * unit, 22 * unit), outline=colour, width=round(1.75 * unit)
     )
-    pen.chord((5 * unit, 5 * unit, 19 * unit, 19 * unit), 5, 175, fill=colour)
+    for middle, half, y, high in ((12, 5.6, 12.2, 1.6), (12, 3.8, 16.4, 1.1)):
+        for i in range(97):  # a round pen along the wave
+            a = i / 48 - 1
+            x, at = middle + a * half, y + high * math.sin(a * math.pi)
+            box = (x - 1, at - 1, x + 1, at + 1)
+            pen.ellipse([v * unit for v in box], fill=ACCENT)
     return image.resize((side // _FINE, side // _FINE), Image.Resampling.LANCZOS)
 
 
@@ -248,6 +254,7 @@ def setup(root: tk.Tk) -> ttk.Style:
     for name, fill, line, hover, ink in (
         ("", CARD_HI, BORDER, HOVER, TEXT),
         ("Primary.", PRIMARY, None, PRIMARY_HOVER, ON_PRIMARY),
+        ("Stop.", RED, None, RED_HOVER, "#ffffff"),
         ("Danger.", CARD_HI, BORDER, RED_SOFT, RED_TEXT),
         ("Ghost.", CARD, None, CARD_HI, SECONDARY),
     ):
@@ -277,17 +284,6 @@ def setup(root: tk.Tk) -> ttk.Style:
             foreground=[("disabled", MUTED), ("active", TEXT if name == "Ghost." else ink)],
             background=[("active", CARD)],
         )
-    # STOP is water (water_button.py): the picture is the button.
-    style.layout("Water.TButton", [("Button.label", {"sticky": "nswe"})])
-    style.configure(
-        "Water.TButton",
-        background=CARD,
-        foreground="#ffffff",
-        font=font(11, True),
-        anchor="center",
-        padding=0,
-    )
-    style.map("Water.TButton", background=[("active", CARD)])
     style.configure("Ghost.TButton", width=0)  # as wide as its words
     # On the page itself, not on a card.
     body(

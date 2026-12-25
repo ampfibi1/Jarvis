@@ -180,7 +180,7 @@ class Controller:
         if self.runtime is not None:
             self.runtime.set_direct(on)
 
-    # --- water bar ----------------------------------------------------------
+    # --- water ball ---------------------------------------------------------
     def set_island(self, on: bool) -> None:
         write_setting(self.settings.data_dir, "JARVIS_ISLAND", "true" if on else "false")
         self.settings = replace(self.settings, island=on)

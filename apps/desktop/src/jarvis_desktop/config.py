@@ -293,7 +293,7 @@ class Settings:
     approval_timeout_s: int = 120
     ai_click_approval: str = "always"  # "always" | "risky"
     ai_url_allowlist: tuple[str, ...] = DEFAULT_AI_URL_HOSTS
-    island: bool = True  # the water bar at the top of the screen
+    island: bool = True  # the water ball at the top of the screen
 
     @property
     def db_path(self) -> Path:

@@ -4,17 +4,21 @@ const $ = (id) => document.getElementById(id);
 const wait = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.35 : 1;
 
 // --- the parts of the demo ---
-const bar = $('bar');
+const ball = $('ball');
 const LOOKS = {
-  idle: { colour: 'blue', pace: 0.7, wild: 0.1, dense: 0 },
-  working: { colour: 'blue', pace: 1.9, wild: 0.5, dense: 1 },
-  waiting: { colour: 'amber', pace: 1.1, wild: 0.25, dense: 1 },
-  done: { colour: 'green', pace: 1.4, wild: 0.35, dense: 1 },
-  stopped: { colour: 'red', pace: 0.12, wild: 0, dense: 1 },
+  idle: { colour: 'blue', pace: 0.7 },
+  listening: { colour: 'blue', pace: 0.9 },
+  working: { colour: 'blue', pace: 3.2, busy: 1 },
+  waiting: { colour: 'amber', pace: 1 },
+  done: { colour: 'green', pace: 1.2 },
+  stopped: { colour: 'red', pace: 0.12 },
 };
-const barWater = water(bar, LOOKS.idle, 26);
-const micWater = water($('mic'), { colour: 'blue', pace: 0.8, wild: 0.12, dense: 0.35 }, 22);
-water($('stop'), { colour: 'red', pace: 0.7, wild: 0.08, dense: 0.9 }, 14);
+const ballWater = water(ball, LOOKS.idle);
+const micWater = water($('mic'), { ...LOOKS.idle, dense: 0.75 });
+/** How loud the pretend voice is, 0..1; the water vibrates with it. */
+function voice(level) {
+  ballWater.level = micWater.level = level;
+}
 
 const STATES = {
   idle: ['Ready', ''],
@@ -24,12 +28,10 @@ const STATES = {
   done: ['Ready', ''],
   stopped: ['Stopped', 'red'],
 };
-function show(mode, text = '') {
-  bar.classList.toggle('open', Boolean(text));
-  bar.classList.toggle('stoppable', mode === 'working' || mode === 'waiting');
-  $('bar-stop').tabIndex = mode === 'working' || mode === 'waiting' ? 0 : -1;
-  $('bar-text').textContent = text;
-  if (LOOKS[mode]) barWater.look(LOOKS[mode]);
+function show(mode) {
+  ball.classList.toggle('awake', mode !== 'idle');
+  ballWater.look(LOOKS[mode]);
+  micWater.look({ ...LOOKS[mode === 'stopped' ? 'idle' : mode], dense: 0.75 });
   const [word, colour] = STATES[mode];
   $('state').className = colour;
   $('state').replaceChildren(document.createElement('i'), word);
@@ -77,7 +79,7 @@ function clock(me) {
   };
 }
 async function step(t, text, does, lang) {
-  show('working', text);
+  show('working');
   const p = say('step now', text, lang);
   await t.sleep(700);
   await does();
@@ -85,8 +87,8 @@ async function step(t, text, does, lang) {
   await t.sleep(350);
 }
 function finish(text, lang) {
-  show('done', text);
-  barWater.hit(0.5, 1);
+  show('done');
+  ballWater.touch();
   say('answer', text, lang);
 }
 
@@ -142,7 +144,7 @@ const tasks = {
     $('send').className = 'send';
     $('send').textContent = 'Send';
     await step(t, 'Open the draft to Rahim', () => openApp('mail'));
-    show('waiting', 'Needs your OK on your phone');
+    show('waiting');
     $('send').classList.add('asked');
     const yes = await ask('Click “Send” in Mail', 'The report goes to Rahim. This cannot be undone.');
     t.alive();
@@ -196,20 +198,20 @@ async function play(name) {
   const t = clock(me);
   next = Object.keys(tasks).indexOf(name) + 1;
   for (const b of document.querySelectorAll('[data-play]')) b.setAttribute('aria-pressed', String(b.dataset.play === name));
+  glideExamples();
   openApp(null);
   log.replaceChildren();
   show('listening');
-  barWater.look(LOOKS.idle);
-  micWater.hit(0.5, 0.8);
+  micWater.touch();
   try {
     const [words, lang] = WORDS[name];
     const me_ = say('me', '', lang);
     for (const word of words.split(' ')) {
-      micWater.level = 0.4 + 0.6 * Math.random();
+      voice(0.4 + 0.6 * Math.random());
       me_.textContent += (me_.textContent ? ' ' : '') + word;
       await t.sleep(170);
     }
-    micWater.level = 0;
+    voice(0);
     await t.sleep(400);
     await tasks[name](t);
     await t.sleep(5000);
@@ -217,17 +219,17 @@ async function play(name) {
   } catch (e) {
     if (!(e instanceof Ended)) throw e;
   } finally {
-    if (run === me) micWater.level = 0;
+    if (run === me) voice(0);
   }
 }
 
 function stop() {
   run++;
-  micWater.level = 0;
+  voice(0);
   $('send').classList.remove('asked');
   for (const el of log.querySelectorAll('.ask div, .talk > button')) el.remove();
   if ($('state').className === 'red') return;
-  show('stopped', 'Stopped');
+  show('stopped');
   say('answer', 'Stopped. Nothing runs until you resume.');
   const b = document.createElement('button');
   b.type = 'button';
@@ -236,7 +238,7 @@ function stop() {
     openApp(null);
     show('idle');
     log.replaceChildren();
-    say('hint', 'Tap the water and I play the next example');
+    say('hint', 'Tap the microphone and I play the next example');
   });
   log.append(b);
   log.scrollTop = log.scrollHeight;
@@ -250,9 +252,83 @@ for (const b of document.querySelectorAll('[data-play]')) {
 }
 $('mic').addEventListener('click', () => void play(Object.keys(tasks)[next % 3]));
 $('stop').addEventListener('click', stop);
-$('bar-stop').addEventListener('click', stop);
 show('idle');
-say('hint', 'Tap the water and I play an example');
+say('hint', 'Tap the microphone and I play an example');
+
+// --- a pill that glides between tabs ---
+/** Returns a function that brings the pill back to the chosen tab. */
+function pill(box, items, chosen) {
+  const it = document.createElement('i');
+  it.className = 'pill';
+  it.setAttribute('aria-hidden', 'true');
+  box.prepend(it);
+  let shown = false;
+  const to = (el) => {
+    if (!el) {
+      shown = false;
+      it.style.opacity = 0;
+      return;
+    }
+    if (!shown) it.style.transition = 'opacity .2s'; // appears in place, and glides from there
+    it.style.width = `${el.offsetWidth}px`;
+    it.style.height = `${el.offsetHeight}px`;
+    it.style.transform = `translate(${el.offsetLeft}px, ${el.offsetTop}px)`;
+    if (!shown) void it.offsetWidth;
+    it.style.transition = '';
+    it.style.opacity = 1;
+    shown = true;
+  };
+  const back = () => to(items.find(chosen));
+  for (const el of items) {
+    el.addEventListener('pointerenter', (e) => e.pointerType === 'mouse' && to(el));
+    el.addEventListener('focus', () => to(el));
+    el.addEventListener('blur', back);
+  }
+  box.addEventListener('pointerleave', back);
+  new ResizeObserver(back).observe(box);
+  return back;
+}
+const examples = [...document.querySelectorAll('[data-play]')];
+const glideExamples = pill(examples[0].parentElement, examples, (b) => b.getAttribute('aria-pressed') === 'true');
+
+const tabs = [...document.querySelectorAll('nav a')];
+const glideTabs = pill(document.querySelector('nav'), tabs, (a) => a.hasAttribute('aria-current'));
+const parts = tabs.map((a) => document.querySelector(a.hash));
+let part = -1;
+function follow() {
+  // The last part whose beginning has passed the upper third of the window.
+  const now = Math.max(0, parts.findLastIndex((p) => p.getBoundingClientRect().top < innerHeight / 3));
+  if (now === part) return;
+  part = now;
+  tabs.forEach((a, i) => (i === now ? a.setAttribute('aria-current', 'true') : a.removeAttribute('aria-current')));
+  if (!document.querySelector('nav:hover')) glideTabs();
+}
+addEventListener('scroll', follow, { passive: true });
+follow();
+
+// --- buttons that lean towards the mouse, on a PC ---
+if (matchMedia('(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)').matches) {
+  const magnets = [...document.querySelectorAll('.button, #copy, #mic, #stop')].map((el) => ({ el, x: 0, y: 0 }));
+  for (const { el } of magnets) el.classList.add('magnet');
+  const REACH = 36; // how far from its edge a button feels the mouse
+  const MOST = 9; // how far it moves
+  const pull = (e) => {
+    for (const m of magnets) {
+      const at = m.el.getBoundingClientRect();
+      const dx = e.clientX - (at.left + at.width / 2 - m.x);
+      const dy = e.clientY - (at.top + at.height / 2 - m.y);
+      const near = e.type === 'pointermove' && Math.abs(dx) < at.width / 2 + REACH && Math.abs(dy) < at.height / 2 + REACH;
+      const lean = (d, half) => (near ? Math.max(-MOST, Math.min(MOST, (d / (half + REACH)) * MOST * 1.6)) : 0);
+      const [x, y] = [lean(dx, at.width / 2), lean(dy, at.height / 2)];
+      if (x === m.x && y === m.y) continue;
+      [m.x, m.y] = [x, y];
+      m.el.style.setProperty('--pull-x', `${x.toFixed(1)}px`);
+      m.el.style.setProperty('--pull-y', `${y.toFixed(1)}px`);
+    }
+  };
+  addEventListener('pointermove', pull, { passive: true });
+  document.documentElement.addEventListener('pointerleave', pull);
+}
 
 // Play the first one by itself, once, when it can be seen.
 const seen = new IntersectionObserver(
@@ -268,7 +344,6 @@ const seen = new IntersectionObserver(
 seen.observe($('demo'));
 
 // --- the sealed stream ---
-water($('pipe'), { colour: 'blue', pace: 1.5, wild: 0.2, dense: 0.8 }, 26);
 const cipher = $('cipher');
 const scramble = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(14));

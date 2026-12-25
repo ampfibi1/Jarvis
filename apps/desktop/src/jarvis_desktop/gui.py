@@ -5,7 +5,7 @@ First run is a two-step setup:
 1. Choose a free AI and add its key.
 2. Scan the QR code with a phone.
 
-After that only the water bar stays on the screen (island.py). Clicking it, or
+After that only the water ball stays on the screen (island.py). Clicking it, or
 starting JARVIS again, opens this window as a small dashboard: status, STOP /
 Resume, paired phones (add or remove) and settings.
 
@@ -37,7 +37,6 @@ from jarvis_desktop.controller import Controller, Pairing, qr_matrix
 from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.logging_setup import configure_logging
 from jarvis_desktop.security.secrets import GEMINI
-from jarvis_desktop.water_button import WaterButton
 from jarvis_desktop.window_kit import (
     ACCENT,
     BG,
@@ -234,12 +233,12 @@ class JarvisWindow:
         self._key_busy = False
 
         self.island: Any = None
-        self._hidden = False  # only the water bar is on the screen
+        self._hidden = False  # only the water ball is on the screen
 
         root.title("JARVIS")
         root.configure(bg=BG)
         kit.setup(root)
-        # In the middle of the display, clear of the water bar above and the taskbar below.
+        # In the middle of the display, clear of the water ball above and the taskbar below.
         wide, high = root.winfo_screenwidth(), root.winfo_screenheight()
         width, height = px(560), min(px(760), high - 2 * px(72))
         x, y = (wide - width) // 2 - px(7), (high - height) // 2 - px(16)  # less the window's frame
@@ -301,7 +300,7 @@ class JarvisWindow:
             return self._editing_step
         return actual
 
-    # --- the water bar ---------------------------------------------------------------
+    # --- the water ball --------------------------------------------------------------
     @property
     def set_up(self) -> bool:
         return self.step == DONE
@@ -325,11 +324,9 @@ class JarvisWindow:
                 self.root,
                 lambda: None if self.server_failed() else self.c.live_status(),
                 self.show,
-                self.stop,
-                hello="JARVIS is ready · click to open",
             )
         except Exception:  # JARVIS works without it
-            log.exception("the water bar could not start")
+            log.exception("the water ball could not start")
             return False
         self.c.before_pointer(self.island.let_through)
         return True
@@ -639,7 +636,7 @@ class JarvisWindow:
         self.dash_text.pack(fill="x", pady=(px(2), px(16)))
         self.dash_actions = ttk.Frame(status, style="Card.TFrame")
         self.dash_actions.pack(fill="x")
-        self.stop_btn = WaterButton(self.dash_actions, "STOP", self.stop)
+        self.stop_btn = button(self.dash_actions, "STOP", self.stop, "Stop")
         self.stop_btn.pack(side="left", fill="x", expand=True)
         self.resume_btn = button(self.dash_actions, "Resume", self.resume, "Primary")
 
@@ -672,10 +669,12 @@ class JarvisWindow:
             ).pack()
         if sys.platform == "win32":
             self.island_on = tk.BooleanVar(value=self.c.settings.island)
-            side = settings.row("Water bar", "Shows what JARVIS does at the top of the screen")
+            side = settings.row(
+                "Water ball", "Shows at the top of the screen when JARVIS listens or works"
+            )
             ttk.Checkbutton(
                 side,
-                text="Water bar",
+                text="Water ball",
                 style="Switch.TCheckbutton",
                 variable=self.island_on,
                 command=self.toggle_island,
@@ -708,7 +707,6 @@ class JarvisWindow:
                     fill="both",
                     expand=True,
                     padx=(px(8), 0),
-                    pady=px(9),
                     after=self.stop_btn,
                 )
             elif not stopped and self.resume_btn.winfo_manager():

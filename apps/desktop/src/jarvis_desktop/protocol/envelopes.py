@@ -218,7 +218,7 @@ class RoutineSavePayload(_Strict):
 
 
 class VoiceStatePayload(_Strict):
-    """What the phone's microphone is doing, for the water bar."""
+    """What the phone's microphone is doing, for the water ball."""
 
     state: Literal["listening", "thinking", "off"]
 

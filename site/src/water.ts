@@ -2,9 +2,8 @@
  * The water of JARVIS for this page: the same shader and movement as in the app
  * (apps/mobile/src/ui/water). Built by `npm run site:water` in relay/ into ../water.js.
  */
+import { Ball, type WaterLook } from '../../apps/mobile/src/ui/water/ball';
 import { painter, type Paint } from '../../apps/mobile/src/ui/water/paint';
-import type { WaterLook } from '../../apps/mobile/src/ui/water/sim';
-import { Stage } from '../../apps/mobile/src/ui/water/stage';
 
 type Rgb = [number, number, number];
 const c = (r: number, g: number, b: number): Rgb => [r / 255, g / 255, b / 255];
@@ -17,13 +16,13 @@ const COLOURS = {
 interface Look {
   colour: keyof typeof COLOURS;
   pace?: number;
-  wild?: number;
+  busy?: number;
   dense?: number;
 }
-const full = ({ colour, pace = 0.7, wild = 0.1, dense = 0.9 }: Look): WaterLook => ({
+const full = ({ colour, pace = 0.7, busy = 0, dense = 0 }: Look): WaterLook => ({
   ...COLOURS[colour],
   pace,
-  wild,
+  busy,
   dense,
 });
 
@@ -34,7 +33,7 @@ let failed = false;
 
 /** Water behind the content of `box`, which must be positioned and must not clip. */
 class Pool {
-  readonly stage: Stage;
+  readonly ball: Ball;
   readonly canvas = document.createElement('canvas');
   width = 0;
   height = 0;
@@ -44,9 +43,9 @@ class Pool {
   constructor(
     readonly box: HTMLElement,
     look: Look,
-    private readonly spill = 18,
+    private readonly spill = 8,
   ) {
-    this.stage = new Stage(full(look), [0, 0, 1, 1]);
+    this.ball = new Ball(full(look), 0, 0, 1);
     this.canvas.setAttribute('aria-hidden', 'true');
     this.canvas.style.cssText = `position:absolute;pointer-events:none;z-index:0;left:${-spill}px;top:${-spill}px`;
     box.prepend(this.canvas);
@@ -60,22 +59,22 @@ class Pool {
     const { offsetWidth: w, offsetHeight: h } = this.box;
     if (!w || !h) return;
     this.width = w + 2 * this.spill;
-    this.height = h + 2.5 * this.spill;
+    this.height = h + 2 * this.spill;
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
-    this.stage.setBody([this.width / 2, this.spill + h / 2, (w / 2) * 0.98, (h / 2) * 0.9]);
+    this.ball.place(this.width / 2, this.height / 2, Math.min(w, h) / 2);
   }
 
   look(look: Look): void {
-    this.stage.setLook(full(look), still.matches);
+    this.ball.setLook(full(look), still.matches);
   }
 
-  hit(at?: number, force?: number): void {
-    if (!still.matches) this.stage.hit(at, force);
+  touch(): void {
+    if (!still.matches) this.ball.touch();
   }
 
   set level(value: number) {
-    this.stage.level = still.matches ? 0 : value;
+    this.ball.level = still.matches ? 0 : value;
   }
 }
 
@@ -98,12 +97,12 @@ function tick(now: number): void {
   const { canvas, paint } = studio;
   for (const p of all) {
     if (!p.width) continue;
-    if (still.matches ? p.drawn === p.stage.version : now - p.last < (p.stage.lively ? 15 : 30)) continue;
+    if (still.matches ? p.drawn === p.ball.version : now - p.last < (p.ball.lively ? 15 : 30)) continue;
     const at = p.canvas.getBoundingClientRect();
     if (!at.width || at.bottom < 0 || at.top > innerHeight) continue;
-    if (!still.matches) p.stage.step(Math.min(0.1, (now - p.last) / 1000));
+    if (!still.matches) p.ball.step(Math.min(0.1, (now - p.last) / 1000));
     p.last = now;
-    p.drawn = p.stage.version;
+    p.drawn = p.ball.version;
     const unit = Math.min(2, Math.max(1.5, devicePixelRatio));
     const w = Math.round(p.width * unit);
     const h = Math.round(p.height * unit);
@@ -111,7 +110,7 @@ function tick(now: number): void {
       canvas.width = Math.max(canvas.width, w);
       canvas.height = Math.max(canvas.height, h);
     }
-    paint(p.stage, w, h, unit);
+    paint(p.ball, w, h, unit);
     if (p.canvas.width !== w || p.canvas.height !== h) {
       p.canvas.width = w;
       p.canvas.height = h;
@@ -123,18 +122,15 @@ function tick(now: number): void {
 }
 requestAnimationFrame(tick);
 
-/** The water parts where the mouse or a finger goes through it. */
+/** It trembles where the mouse or a finger goes over it. */
 addEventListener(
   'pointermove',
   (e) => {
     if (still.matches) return;
     for (const p of all) {
       const at = p.canvas.getBoundingClientRect();
-      const [x, y, halfWidth, halfHeight] = p.stage.body;
-      const along = (e.clientX - at.left - x) / halfWidth;
-      if (Math.abs(along) <= 1 && Math.abs(e.clientY - at.top - y) <= halfHeight * 1.2) {
-        p.stage.touch(along / 2 + 0.5, e.movementX);
-      }
+      const { x, y, radius } = p.ball;
+      if (Math.hypot(e.clientX - at.left - x, e.clientY - at.top - y) < radius) p.ball.touch(0.3);
     }
   },
   { passive: true },

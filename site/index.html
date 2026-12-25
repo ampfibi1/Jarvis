@@ -22,7 +22,7 @@
 
 <header class="top">
   <a class="logo" href="#top" aria-label="JARVIS, start of the page">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M4 13c2.7-1.6 5.3-1.6 8 0s5.3 1.6 8 0a8 8 0 0 1-16 0Z"/></svg>
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="M6.4 12.2c1.85-2.2 3.75-2.2 5.6 0s3.75 2.2 5.6 0M8.2 16.4c1.25-1.5 2.55-1.5 3.8 0s2.55 1.5 3.8 0"/></svg>
     JARVIS
   </a>
   <nav aria-label="Page">
@@ -64,7 +64,7 @@
         <path fill="url(#lake)" d="M0 470h1200v170H0Z"/>
         <g stroke="#f3d3b1" stroke-linecap="round" opacity=".55"><path d="M640 492h130M662 508h86M600 528h210M676 548h58M630 572h150" stroke-width="3"/></g>
       </svg>
-      <div class="bar" id="bar"><span id="bar-text" aria-live="polite"></span><button id="bar-stop" type="button" aria-label="Stop" tabindex="-1"><i></i></button></div>
+      <div class="ball" id="ball"></div>
 
       <div class="window calc" id="app-calc" hidden>
         <div class="title">Calculator<i></i></div>
@@ -88,8 +88,8 @@
       <div class="phone-top"><b>JARVIS</b><span id="state"><i></i>Ready</span></div>
       <div class="talk" id="talk-log" role="log" aria-live="polite"></div>
       <div class="dock">
-        <button class="water mic" id="mic" type="button" aria-label="Talk: play the next example"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/></svg></button>
-        <button class="water stop" id="stop" type="button"><span>STOP</span></button>
+        <button class="mic" id="mic" type="button" aria-label="Talk: play the next example"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19v3M19 10v2a7 7 0 0 1-14 0v-2M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/></svg></button>
+        <button class="stop" id="stop" type="button">STOP</button>
       </div>
     </div>
   </div>
@@ -100,7 +100,7 @@
     <button type="button" data-play="note" lang="bn">নোটপ্যাডে লিখো আমি আজ দেরি করে আসব</button>
     <button type="button" data-play="mail">Send the report to Rahim</button>
   </div>
-  <p class="note-line">A simulation in your browser, with a pretend PC. The water, the questions and STOP work like the real ones.</p>
+  <p class="note-line">A simulation in your browser, with a pretend PC. The ball, the questions and STOP work like the real ones.</p>
 </section>
 
 <section id="install">
@@ -122,7 +122,7 @@
     </li>
     <li>
       <h3>Then</h3>
-      <p>Tap the water and say what you want. At home or away, the phone finds the PC by itself.</p>
+      <p>Tap the microphone and say what you want. At home or away, the phone finds the PC by itself.</p>
       <p class="small">Every screen explained: <a href="https://github.com/ampfibi1/Jarvis/blob/main/docs/INSTALL.md">install guide</a></p>
     </li>
   </ol>
@@ -183,7 +183,7 @@
     <details><summary>What does it cost?</summary><p>Nothing. JARVIS is open source under the MIT licence. The AI is one you bring: Google Gemini and OpenRouter have free plans with daily limits, and Ollama or LM Studio run on your own graphics card.</p></details>
     <details><summary>Why does Windows warn about the installer?</summary><p>Windows shows “Windows protected your PC” for downloaded programs whose maker has not paid for a certificate. JARVIS does not have one yet. The one-line install checks the file against its published checksum instead. Every file is built in public by GitHub from the code you can read, and you can verify that yourself.</p></details>
     <details><summary>Does it work with an iPhone?</summary><p>Yes, in the browser. Scan the QR code with the camera. “Add to Home Screen” in Safari gives it an icon.</p></details>
-    <details><summary>Can it do something I do not want?</summary><p>By default every click of the AI, every unknown website and every new app needs your OK on the phone, with the name of the button and a picture of the place. STOP is on the phone, in the bar on the PC, and on Ctrl+Alt+Shift+S. An AI can still make mistakes, so read what you approve.</p></details>
+    <details><summary>Can it do something I do not want?</summary><p>By default every click of the AI, every unknown website and every new app needs your OK on the phone, with the name of the button and a picture of the place. STOP is on the phone, in the JARVIS window on the PC, and on Ctrl+Alt+Shift+S. An AI can still make mistakes, so read what you approve.</p></details>
     <details><summary>Do I have to open a port or install a VPN?</summary><p>No. Both sides connect out, like a browser does. If you would rather not use our relay, you can run your own; it is in the same repository. The browser version comes from the relay's address, so there you trust that address like any website; the Android app brings its own code.</p></details>
     <details><summary>Does it control a Mac or Linux?</summary><p>Not yet. The PC has to run Windows. Any device with a browser can be the remote.</p></details>
   </div>

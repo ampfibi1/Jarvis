@@ -24,7 +24,7 @@
       "allowBackup": false,
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#0b2733"
+        "backgroundColor": "#101728"
       }
     },
     "ios": {
@@ -50,12 +50,6 @@
           "microphonePermission": false,
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true
-        }
-      ],
-      [
-        "expo-sensors",
-        {
-          "motionPermission": false
         }
       ],
       [

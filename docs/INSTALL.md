@@ -18,17 +18,17 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
 2. The JARVIS window has two steps:
    - **AI key**: choose **Google Gemini** (best for voice, in any language) or **OpenRouter** (free models from many companies). The next page shows how to get that key, with buttons for the right websites. Paste it and press **Save key**; JARVIS checks it first. You can add the other one later under **AI keys**, and then one takes over when the other is busy.
    - **Phone**: a QR code appears. It works once and for 2 minutes; **New code** makes another.
-3. After pairing, the window closes and only the **water bar** stays: a little stream of water at the top of the screen.
+3. After pairing, the window closes and only the **water ball** stays at the top of the screen.
 
-### The water bar
+### The water ball
 
-- It is thin and quiet while JARVIS waits, and grows to show the current step, a question or the result.
-- **Colours:** blue is ready or working, amber needs you, green is done or controlled from your phone, red is stopped.
-- **Click it** to open the JARVIS window: status, **STOP / Resume**, your phones (**Remove**, **Add another device**) and settings. Starting JARVIS again from the Start menu does the same.
-- While JARVIS works, the red button on the bar stops it.
+- While JARVIS waits it is just a small ball of water. **While you speak to your phone** the ball vibrates.
+- Its water runs while JARVIS works. It turns amber when JARVIS has a question and green when it is done; the words are on your phone.
+- **Colours:** blue is ready or working, an amber edge needs you, green is done or controlled from your phone, red is stopped.
+- **Click the water** to open the JARVIS window: status, **STOP / Resume**, your phones (**Remove**, **Add another device**) and settings. Starting JARVIS again from the Start menu does the same.
 - It always stays at the top center of the display. It hides by itself while a film, game or presentation fills the screen, unless JARVIS is working or needs you.
 - It keeps still when Windows' animation effects are off. On PCs without OpenGL (some remote and virtual ones) the water is drawn in a simpler way.
-- To turn it off, use the **Water bar** switch in the window. Then closing the window asks whether to keep running in the background.
+- To turn it off, use the **Water ball** switch in the window. Then closing the window asks whether to keep running in the background.
 - **Quit** in the window ends it. It starts by itself when you sign in to Windows.
 
 ## On the phone

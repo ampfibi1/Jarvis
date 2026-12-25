@@ -1,133 +1,98 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform, View, type Animated } from 'react-native';
-import Svg, { Defs, LinearGradient, Path, Stop } from 'react-native-svg';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 
 import { useReducedMotion } from './useAccessibility';
-import { listenForShaking } from './water/shake';
-import type { Body, Rgb, WaterLook } from './water/sim';
-import { Stage } from './water/stage';
+import { Ball, type Rgb, type WaterLook } from './water/ball';
 import { Surface } from './water/Surface';
-import { waterPath } from './wave';
 
 /** Animations run on the UI thread, so a busy app never makes them stutter. */
 export const NATIVE = Platform.OS !== 'web';
 
 const rgb = (r: number, g: number, b: number): Rgb => [r / 255, g / 255, b / 255];
-/** The colours of the water bar on the PC (island.py). */
+/** The colours of the water ball on the PC (island.py). */
 export const WATER = {
   blue: { lit: rgb(143, 208, 238), deep: rgb(11, 63, 115) },
   green: { lit: rgb(143, 240, 192), deep: rgb(10, 90, 60) },
   amber: { lit: rgb(255, 213, 138), deep: rgb(122, 67, 0) },
-  red: { lit: rgb(255, 138, 146), deep: rgb(176, 12, 34) },
 } as const;
 
-/** Keeps words readable where a bright streak passes behind them. */
-export const ON_WATER = {
-  textShadowColor: 'rgba(30, 0, 6, 0.75)',
-  textShadowOffset: { width: 0, height: 1 },
-  textShadowRadius: 4,
-} as const;
+/** Room around the ball, which is never quite round. */
+const SPILL = 8;
 
 /**
- * Water in place of a button's background. It has no fixed shape: it flows, sloshes when the
- * phone or the window is shaken, parts under the mouse, and splashes over the edge of its
- * parent, so the parent must not clip it. One still picture when motion is reduced.
+ * A ball of water, the same as on the PC. It vibrates with the voice and when it is touched.
+ * One still picture when motion is reduced.
  */
 export function Water({
+  size,
   colour,
   pace = 0.7,
-  wild = 0.1,
-  dense = 0.9,
-  spill = 18,
+  busy = 0,
   level,
-  hits = 0,
-  always = false,
+  touches = 0,
 }: {
+  size: number;
   colour: keyof typeof WATER;
   /** How fast it flows. */
   pace?: number;
-  /** 0 still .. 1 splashing. */
-  wild?: number;
-  /** 0 clear .. 1 dark enough to read words on. */
-  dense?: number;
-  /** Room around the parent for splashes and drops. */
-  spill?: number;
-  /** The voice, 0..1; lifts the water and makes it splash. */
+  /** 0 calm .. 1 slow waves run around it. */
+  busy?: number;
+  /** The voice, 0..1. */
   level?: Animated.Value;
-  /** Count it up and something falls in. */
-  hits?: number;
-  /** It is there on every page, as in the sidebar. */
-  always?: boolean;
+  /** Count it up and the water trembles. */
+  touches?: number;
 }) {
   const still = useReducedMotion();
-  const [size, setSize] = useState({ w: 0, h: 0 });
   const [plain, setPlain] = useState(false);
   const onFail = useCallback(() => setPlain(true), []);
+  const look = useMemo<WaterLook>(() => ({ ...WATER[colour], pace, busy, dense: 0.75 }), [colour, pace, busy]);
+  const side = size + 2 * SPILL;
+  const made = useRef<Ball | null>(null);
+  made.current ??= new Ball(look, side / 2, side / 2, size / 2);
+  const ball = made.current;
 
-  const look = useMemo<WaterLook>(() => ({ ...WATER[colour], pace, wild, dense }), [colour, pace, wild, dense]);
-  const width = size.w + 2 * spill;
-  const height = size.h + 2.5 * spill; // more room below, for falling drops
-  const body = useMemo<Body>(
-    // A little smaller than the parent: swells and folds reach over the edge.
-    () => [width / 2, spill + size.h / 2, (size.w / 2) * 0.98, (size.h / 2) * 0.9],
-    [width, size.w, size.h, spill],
-  );
-  const stage = useRef<Stage | null>(null);
-  stage.current ??= new Stage(look, body);
-  const water = stage.current;
-
-  useEffect(() => water.setLook(look, still), [water, look, still]);
-  useEffect(() => water.setBody(body), [water, body]);
+  useEffect(() => ball.setLook(look, still), [ball, look, still]);
+  useEffect(() => ball.place(side / 2, side / 2, size / 2), [ball, side, size]);
   useEffect(() => {
-    if (hits > 0 && !still) water.hit(0.5, 1);
-  }, [water, hits, still]);
+    if (touches > 0 && !still) ball.touch();
+  }, [ball, touches, still]);
   useEffect(() => {
     if (!level || still) return;
     const id = level.addListener(({ value }) => {
-      water.level = value;
+      ball.level = value;
     });
     return () => {
       level.removeListener(id);
-      water.level = 0;
+      ball.level = 0;
     };
-  }, [water, level, still]);
-  useEffect(() => (still || plain ? undefined : listenForShaking()), [still, plain]);
+  }, [ball, level, still]);
 
   return (
-    <View
-      pointerEvents="none"
-      style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 }}
-      onLayout={(e) => setSize({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height })}
-    >
-      {size.w > 0 ? (
-        <View style={{ position: 'absolute', left: -spill, top: -spill, width, height }}>
-          {plain ? (
-            <Plain body={body} look={look} width={width} height={height} />
-          ) : (
-            <Surface stage={water} width={width} height={height} still={still} always={always} onFail={onFail} />
-          )}
-        </View>
-      ) : null}
+    <View pointerEvents="none" style={{ position: 'absolute', left: -SPILL, top: -SPILL, width: side, height: side }}>
+      {plain ? (
+        <Plain look={look} side={side} radius={size / 2} />
+      ) : (
+        <Surface ball={ball} width={side} height={side} still={still} onFail={onFail} />
+      )}
     </View>
   );
 }
 
 const css = (c: Rgb) => `rgb(${c.map((v) => Math.round(v * 255)).join(', ')})`;
 
-/** The same shape in flat colours, for devices that cannot draw the real one. */
-function Plain({ body, look, width, height }: { body: Body; look: WaterLook; width: number; height: number }) {
-  // Gradient names are shared by the whole page in browsers, so each needs its own.
-  const id = `w${useId().replace(/[^A-Za-z0-9]/g, '')}`;
+/** A plain ball, for devices that cannot draw the real one. */
+function Plain({ look, side, radius }: { look: WaterLook; side: number; radius: number }) {
   return (
-    <Svg width={width} height={height}>
+    <Svg width={side} height={side}>
       <Defs>
-        <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-          <Stop offset="0" stopColor={css(look.lit)} />
-          <Stop offset="0.35" stopColor={css(look.deep)} />
-          <Stop offset="1" stopColor={css(look.deep)} />
-        </LinearGradient>
+        <RadialGradient id="ball" cx="0.4" cy="0.35" r="0.7">
+          <Stop offset="0" stopColor={css(look.lit)} stopOpacity={0.55} />
+          <Stop offset="1" stopColor={css(look.deep)} stopOpacity={0.4} />
+        </RadialGradient>
       </Defs>
-      <Path d={waterPath(body)} fill={`url(#${id})`} stroke={css(look.lit)} strokeOpacity={0.8} strokeWidth={1} />
+      <Circle cx={side / 2} cy={side / 2} r={radius} fill={css(look.deep)} />
+      <Circle cx={side / 2} cy={side / 2} r={radius} fill="url(#ball)" stroke={css(look.lit)} strokeWidth={1} />
     </Svg>
   );
 }

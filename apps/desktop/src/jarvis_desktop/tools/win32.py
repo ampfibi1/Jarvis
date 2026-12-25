@@ -294,7 +294,7 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         self._abort = abort
         self._com = ComWorker()
         self._uia = UiaReader(self._com)
-        # Called with the target before every mouse move (the water bar steps aside).
+        # Called with the target before every mouse move (the water ball steps aside).
         self.before_pointer: Callable[[int, int], None] | None = None
 
     # -- helpers ---------------------------------------------------------
