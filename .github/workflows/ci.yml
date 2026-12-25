@@ -45,7 +45,10 @@ jobs:
         env:
           JARVIS_REAL_DESKTOP_TESTS: "1"
           JARVIS_PICTURES: ${{ runner.temp }}/ball
-        run: python -m pytest -q -rs tests/test_island_screen.py
+        shell: bash
+        run: | # one program each: Tk does not start twice reliably in one
+          python -m pytest -q -rs tests/test_island_screen.py -k as_this_pc_draws_it
+          python -m pytest -q -rs tests/test_island_screen.py -k without_a_graphics_chip
       - uses: actions/upload-artifact@v4
         if: always() && runner.os == 'Windows'
         with:
