@@ -7,6 +7,7 @@ setup window (server on a background thread, window on the main thread).
 from __future__ import annotations
 
 import logging
+import socket
 import sys
 import threading
 from collections.abc import Mapping
@@ -91,6 +92,25 @@ def online_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
     return MultiProvider(providers)
 
 
+class PortTakenError(RuntimeError):
+    """JARVIS runs already, or another program uses its port."""
+
+
+def claim_port(host: str, port: int) -> socket.socket:
+    """Listen at once. Whoever starts second must notice it before it touches the token
+    file and the tasks of the first."""
+    sock = socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET)
+    try:
+        if sys.platform != "win32":  # Windows would let two programs share the port
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind((host, port))
+        sock.listen()
+    except OSError as e:
+        sock.close()
+        raise PortTakenError(f"port {port} is taken") from e
+    return sock
+
+
 def direct_port(settings: Settings) -> int:
     """Next to the API's own port, which stays on the loopback address. 0: off."""
     return settings.port + 1 if settings.direct and settings.port < 65535 else 0
@@ -124,6 +144,7 @@ class Runtime:
             if win32.is_process_elevated():
                 raise AdminRefusedError("refusing to run as Administrator; start JARVIS normally")
 
+        self._socket = claim_port(settings.bind_host, settings.port)  # a loopback address
         kill = KillSwitch()
         apps = AppResolver(load_apps(settings.apps_file))
         self.adapter = build_adapter(use_fake, kill.event, apps)
@@ -279,7 +300,7 @@ class Runtime:
         try:
             # uvicorn re-raises the captured Ctrl+C after its own shutdown.
             with contextlib.suppress(KeyboardInterrupt):
-                self.server.run()
+                self.server.run(sockets=[self._socket])
         finally:
             self.close()
 
@@ -294,6 +315,7 @@ class Runtime:
         from jarvis_desktop.security.auth import remove_token_file
 
         self.executor.trip("shutdown")
+        self._socket.close()
         self.link.stop()
         if self.hotkey is not None:
             self.hotkey.close()

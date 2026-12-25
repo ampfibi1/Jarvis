@@ -7,6 +7,7 @@ from dataclasses import replace
 from typing import Any
 
 import pytest
+from test_controller import _free_port
 from test_smarter import button, clicks
 from test_tasks import (  # noqa: F401  (fixtures)
     act,
@@ -483,7 +484,8 @@ def test_never_for_the_jarvis_page_itself(ai, ai_state, provider, adapter, addre
 
 def test_a_started_jarvis_knows_its_own_pages(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", dict)
-    runtime = Runtime(Settings(data_dir=tmp_path, relay="https://relay.example"), use_fake=True)
+    settings = Settings(data_dir=tmp_path, relay="https://relay.example", port=_free_port())
+    runtime = Runtime(settings, use_fake=True)
     try:
         port = runtime.settings.port
         assert runtime.state.tasks.own_pages == own_pages("https://relay.example", port)

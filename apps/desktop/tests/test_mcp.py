@@ -169,3 +169,10 @@ def test_serves_lines_and_stays_reachable_while_it_waits() -> None:
     assert replies[None]["error"]["code"] == -32700
     assert replies[1]["result"]["content"][0]["text"] == "waited"
     assert replies[2]["result"]["content"][0]["text"] == "stopped"
+
+
+def test_half_an_emoji_still_gets_an_answer() -> None:
+    asked = b'{"jsonrpc": "2.0", "id": "\\ud83d", "method": "cut \\ud83d"}\n'
+    out = io.BytesIO()
+    McpServer(lambda: None).serve(io.BytesIO(asked), out)
+    assert json.loads(out.getvalue())["error"]["code"] == -32601

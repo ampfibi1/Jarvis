@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -52,7 +53,12 @@ class AgentClient:
             with open_here(req, self.timeout_s) as resp:
                 return resp.status, json.loads(resp.read())
         except urllib.error.HTTPError as e:
-            return e.code, json.loads(e.read() or b"null")
+            try:
+                return e.code, json.loads(e.read() or b"null")
+            except ValueError:
+                raise ConnectionError("another program answered, not JARVIS") from None
+        except (http.client.HTTPException, ValueError):
+            raise ConnectionError("another program answered, not JARVIS") from None
 
     def command(
         self, type_: str, payload: dict[str, Any] | None = None, ttl_s: int = 30

@@ -24,6 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from jarvis_desktop.text import whole
 from jarvis_desktop.tools.com_worker import ComWorker
 from jarvis_desktop.tools.desktop import (
     ActionAbortedError,
@@ -368,7 +369,7 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         proc, elevated, image_path = _process_info(pid.value)
         return WindowInfo(
             hwnd=int(hwnd),
-            title=tbuf.value,
+            title=whole(tbuf.value),
             class_name=cbuf.value,
             pid=int(pid.value),
             process_name=proc,

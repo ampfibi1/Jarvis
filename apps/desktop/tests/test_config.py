@@ -152,3 +152,11 @@ def test_fallback_models_setting() -> None:
     assert load({"GEMINI_FALLBACK_MODELS": "gemini-a, gemini-b"}) == ("gemini-a", "gemini-b")
     with pytest.raises(ConfigError):
         load({"GEMINI_FALLBACK_MODELS": "Not A Model"})
+
+
+def test_a_broken_relay_address_is_explained() -> None:
+    from jarvis_desktop.config import validate_relay
+
+    for bad in ("https://[relay", "https://[abc]:1", "https://relay.example.com:port"):
+        with pytest.raises(ConfigError):
+            validate_relay(bad)

@@ -1,0 +1,171 @@
+"""The command line, against a real agent with a fake desktop."""
+
+# ruff: noqa: F811 - the imported fixture is used as an argument
+from __future__ import annotations
+
+import json
+import socket
+import threading
+from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
+
+import pytest
+from test_controller import agent  # noqa: F401  (fixture)
+
+from jarvis_desktop import gui, main
+from jarvis_desktop.client import AgentClient
+from jarvis_desktop.config import Settings
+from jarvis_desktop.runtime import PortTakenError, Runtime
+
+
+def run(capsys: pytest.CaptureFixture[str], *args: str) -> tuple[int, str, str]:
+    code = main.main(list(args))
+    said = capsys.readouterr()
+    return code, said.out, said.err
+
+
+def test_commands_answer(agent, capsys, tmp_path) -> None:
+    code, out, _ = run(capsys, "status")
+    assert code == 0 and json.loads(out)["payload"]["state"] == "ready"
+    for asked in ("tools", "devices", "tasks", "memories", "routines", "approvals"):
+        assert run(capsys, asked)[0] == 0, asked
+    for wrong in (["devices", "revoke"], ["memories", "forget"], ["routines", "run"]):
+        assert run(capsys, *wrong)[0] == 2, wrong
+    assert run(capsys, "invoke", "list_windows", "--args", "no")[0] == 2
+    assert run(capsys, "approve", "x")[0] == 1
+
+    picture = tmp_path / "shot.png"
+    assert run(capsys, "screenshot", "--out", str(picture))[0] == 0
+    assert picture.read_bytes().startswith(b"\x89PNG")
+    code, _, err = run(capsys, "screenshot", "--out", str(tmp_path / "nowhere" / "shot.png"))
+    assert code == 1 and "could not save" in err
+
+    assert run(capsys, "stop")[0] == 0
+    assert run(capsys, "invoke", "list_windows")[0] == 1
+    assert run(capsys, "resume")[0] == 0
+
+
+def test_a_command_says_when_jarvis_is_not_there(monkeypatch, capsys, tmp_path) -> None:
+    """After a crash the token file is still there."""
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("JARVIS_PORT", str(port))
+    assert run(capsys, "status")[0] == 2
+    (tmp_path / "session.token").write_text("old")
+    for asked in (["status"], ["task", "open notepad"], ["pair"]):
+        code, _, err = run(capsys, *asked)
+        assert code == 2 and "not running" in err
+
+
+@pytest.fixture
+def stranger() -> Any:
+    """Another program on the port, which does not speak HTTP."""
+    with socket.create_server(("127.0.0.1", 0)) as server:
+
+        def answer() -> None:
+            while True:
+                try:
+                    c, _ = server.accept()
+                except OSError:
+                    return
+                with c:
+                    c.recv(1000)
+                    c.sendall(b"220 mail.example ready\r\n")
+
+        threading.Thread(target=answer, daemon=True).start()
+        yield server.getsockname()[1]
+
+
+def test_another_program_on_the_port(stranger: int, tmp_path: Path) -> None:
+    settings = Settings(data_dir=tmp_path, port=stranger)
+    assert not gui._already_running(settings)
+    with pytest.raises(OSError, match="not JARVIS"):
+        AgentClient(settings, token="t").status()
+
+
+def test_a_second_start_leaves_the_first_alone(agent, capsys) -> None:
+    """It once took the token file away, so that no command reached JARVIS any more."""
+    c, runtime = agent
+    token = runtime.token_path.read_text()
+    with pytest.raises(PortTakenError):
+        Runtime(c.settings, use_fake=True)
+    assert runtime.token_path.read_text() == token
+    code, _, err = run(capsys, "serve", "--fake")
+    assert code == 2 and "already running" in err
+    assert run(capsys, "status")[0] == 0
+
+
+def _followed(monkeypatch: pytest.MonkeyPatch, statuses: list[dict[str, Any]], tasks: Any) -> int:
+    monkeypatch.setattr("time.sleep", lambda _s: None)
+    left = iter(statuses)
+
+    def request(_method: str, path: str) -> tuple[int, Any]:
+        return 200, {"tasks": tasks} if path.startswith("/v1/tasks") else {"payload": next(left)}
+
+    client = SimpleNamespace(
+        command=lambda *_a: (200, {"payload": {"task": {"task_id": "t"}}}), request=request
+    )
+    return main._run_task(client, "do it")
+
+
+def _task(state: str, **more: Any) -> dict[str, Any]:
+    return {"task_id": "t", "state": state, "steps": [], "message": None, **more}
+
+
+def test_following_shows_every_question(monkeypatch, capsys) -> None:
+    def asks(n: int) -> dict[str, Any]:
+        a = {"approval_id": f"id-{n}", "task_id": "t", "description": f"Remember {n}"}
+        return {"active_task": _task("awaiting_approval"), "pending_approvals": [a]}
+
+    # The second one came within the same second as the first OK.
+    done = {"active_task": _task("completed", message="All done")}
+    assert _followed(monkeypatch, [asks(1), asks(1), asks(2), done], []) == 0
+    out = capsys.readouterr().out
+    assert out.count("APPROVAL NEEDED") == 2 and "approve id-2" in out
+
+    def wonders(question: str) -> dict[str, Any]:
+        return {"active_task": _task("needs_user_input", question=question)}
+
+    failed = {"active_task": _task("failed")}
+    assert _followed(monkeypatch, [wonders("Which?"), wonders("When?"), failed], []) == 1
+    out = capsys.readouterr().out
+    assert "Which?" in out and "When?" in out
+
+
+def test_following_tells_the_end_when_another_task_came(monkeypatch, capsys) -> None:
+    other = {"active_task": {**_task("planning"), "task_id": "other"}}
+    ended = [_task("failed", message="No such file")]
+    assert _followed(monkeypatch, [other], ended) == 1
+    assert "No such file" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("answers", "code", "shown", "problems"),
+    [([False, False, True], 0, 1, 0), ([False], 2, 0, 1)],  # JARVIS; another program
+)
+def test_opening_the_window_twice_in_a_row(
+    monkeypatch, tmp_path, answers: list[bool], code: int, shown: int, problems: int
+) -> None:
+    """The second one waits until the first has started, and then shows its window."""
+    asked = iter(answers)
+    calls: list[str] = []
+    with socket.create_server(("127.0.0.1", 0)) as first:
+        monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
+        monkeypatch.setenv("JARVIS_PORT", str(first.getsockname()[1]))
+        monkeypatch.setattr(gui, "_already_running", lambda _s: next(asked, answers[-1]))
+        monkeypatch.setattr(gui, "_redirect_stdio", lambda _d: None)
+        monkeypatch.setattr(gui, "configure_logging", lambda _l: None)
+        monkeypatch.setattr(gui.time, "sleep", lambda _s: None)
+        monkeypatch.setattr(gui.sys, "platform", "win32")
+        show = SimpleNamespace(send=lambda: calls.append("show"))
+        monkeypatch.setattr(gui, "ShowRequest", lambda _port: show)
+        monkeypatch.setattr(gui.tk, "Tk", lambda: SimpleNamespace(withdraw=lambda: None))
+        monkeypatch.setattr(gui.messagebox, "showerror", lambda *_a: calls.append("problem"))
+        monkeypatch.setattr("jarvis_desktop.tools.win32.set_dpi_awareness", lambda: "test")
+        monkeypatch.setattr("jarvis_desktop.tools.win32.is_process_elevated", lambda: False)
+        assert gui.main([]) == code
+    assert (calls.count("show"), calls.count("problem")) == (shown, problems)
+    assert not (tmp_path / "session.token").exists()

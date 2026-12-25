@@ -122,11 +122,15 @@ def validate_relay(raw: str) -> str:
     raw = raw.strip().rstrip("/")
     if raw.lower() in ("", "off"):
         return ""
-    parts = urlsplit(raw)
-    local = parts.hostname in ("127.0.0.1", "localhost")
+    try:
+        parts = urlsplit(raw)
+        host, _ = parts.hostname or "", parts.port
+    except ValueError:
+        host = ""
+    local = host in ("127.0.0.1", "localhost")
     if (
-        parts.scheme not in (("https", "http") if local else ("https",))
-        or not parts.hostname
+        not host
+        or parts.scheme not in (("https", "http") if local else ("https",))
         or f"{parts.scheme}://{parts.netloc}" != raw
         or "@" in parts.netloc
     ):

@@ -12,6 +12,7 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
+from jarvis_desktop.text import whole
 from jarvis_desktop.tools.com_worker import ComWorker
 from jarvis_desktop.tools.desktop import Rect, UiElement
 
@@ -63,13 +64,16 @@ _PROPERTIES = (
 
 
 def _clean(value: Any) -> str:
-    text = " ".join(str(value or "").split())
+    text = " ".join(whole(str(value or "")).split())
     return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
 
 
 def _tidy(text: Any) -> str:
     """One line per paragraph; pictures and other objects leave a U+FFFC behind."""
-    lines = (" ".join(line.replace("\ufffc", " ").split()) for line in str(text or "").splitlines())
+    lines = (
+        " ".join(line.replace("\ufffc", " ").split())
+        for line in whole(str(text or "")).splitlines()
+    )
     return "\n".join(line for line in lines if line)
 
 

@@ -107,3 +107,16 @@ def test_a_left_click_is_one_for_left_handed_people_too(monkeypatch) -> None:
         win32.MOUSEEVENTF_MIDDLEDOWN,
         win32.MOUSEEVENTF_MIDDLEUP,
     ]
+
+
+def test_half_an_emoji_in_a_window_is_left_out() -> None:
+    from jarvis_desktop.text import whole
+    from jarvis_desktop.tools.uia import _clean, _tidy, document_text
+
+    assert whole("chat \ud83d") == "chat " and whole("chat 😀") == "chat 😀"
+    assert _clean("chat \ud83d") == "chat" and _tidy("a\n\ude00b") == "a\nb"
+
+    def page(units: int) -> str:  # Windows counts an emoji as two and cuts it in half
+        return ("😀" * 50).encode("utf-16-le")[: units * 2].decode("utf-16-le", "surrogatepass")
+
+    document_text(page, 21).encode()

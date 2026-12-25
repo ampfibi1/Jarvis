@@ -428,3 +428,45 @@ def test_a_long_page_with_much_empty_space_is_read_to_the_end() -> None:
     assert len(asked) < 6
     assert document_text(lambda n: "short"[:n], 6001) == "short"
     assert document_text(lambda n: " " * n, 100) == ""  # and it comes to an end
+
+
+def test_apps_with_names_in_other_scripts_can_be_opened() -> None:
+    windows = r"C:\Windows\System32"
+    found = [
+        ("微信", "Auto.1", r"C:\Program Files\Tencent\WeChat\WeChat.exe"),
+        ("الحاسبة", "Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", ""),
+        ("Яндекс Музыка", "ru.yandex.desktop.music", r"C:\Apps\YandexMusic.exe"),
+        ("腾讯QQ", "Auto.2", r"C:\Tencent\QQNT\QQ.exe"),
+        # The words that say what these are cannot be read, so look at the program.
+        ("终端", "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App", ""),
+        ("命令提示符", r"{X}\cmd.exe", ""),
+        ("服务", r"{X}\services.msc", rf"{windows}\services.msc"),
+        ("注册表编辑器", "Auto.3", r"C:\Windows\regedit.exe"),
+        ("磁盘清理", "Auto.4", rf"{windows}\cleanmgr.exe"),
+        ("控制面板", "Microsoft.Windows.ControlPanel", ""),
+        ("Удалить Foo", "Auto.5", r"C:\Foo\unins000.exe"),
+        ("Удалить", "Auto.6", r"C:\Foo\uninstall.exe"),
+        ("Foo deinstallieren", "Auto.7", r"C:\Foo\unins000.exe"),
+    ]
+    apps = build_catalog(found)
+    assert set(apps) == {"wechat", "windowscalculator", "yandexmusic", "qq"}
+    assert apps["wechat"].name == "微信"
+
+
+_SETTINGS = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel"
+
+
+@pytest.mark.parametrize(
+    ("name", "launch_id", "app_id"),
+    [
+        ("微信 WeChat", "Tencent.WeChat", "wechat"),  # a Latin word in the name is enough
+        ("Google Chrome 浏览器", "Chrome", "google-chrome"),
+        ("Settings", _SETTINGS, "settings"),
+        ("设置", _SETTINGS, "immersivecontrolpanel"),
+        ("微信", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Tencent\WeChat.exe", "wechat"),
+        ("磁盘清理", r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cleanmgr.exe", None),
+        ("微信", "Tencent", None),  # nothing tells what it is
+    ],
+)
+def test_the_id_of_an_app_in_another_script(name: str, launch_id: str, app_id: str | None) -> None:
+    assert list(build_catalog([(name, launch_id, "")])) == ([app_id] if app_id else [])

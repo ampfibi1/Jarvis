@@ -658,3 +658,33 @@ def test_a_task_cut_off_by_a_restart_has_no_step_that_still_runs(executor) -> No
     (task,) = db.recent_tasks(5)
     assert task["state"] == "failed"
     assert task["steps"][0]["state"] == "skipped" and task["steps"][0]["finished_at"]
+
+
+# --- half an emoji ------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        {"status": "cannot_do", "summary": "cut \ud83d"},
+        {"status": "need_user_input", "question": "cut \ud83d"},
+        {
+            "status": "continue",
+            "notes": "cut \ud83d",
+            "action": {
+                "tool": "remember",
+                "args_json": '{"fact": "I like tea"}',
+                "description": "cut \ud83d",
+                "say": "cut \ud83d",
+            },
+        },
+    ],
+)
+def test_half_an_emoji_from_the_ai_breaks_nothing(ai, provider, answer) -> None:
+    """A text cut in the middle of one once made every status fail until a restart."""
+    provider.decisions = [AgentDecision.model_validate(answer)]
+    submit(ai)
+    ends = ("failed", "needs_user_input", "awaiting_approval")
+    s = wait_until(ai, lambda s: (s["active_task"] or {}).get("state") in ends)
+    assert "Internal error" not in (s["active_task"]["message"] or "")
+    assert "cut" in json.dumps(s["active_task"])

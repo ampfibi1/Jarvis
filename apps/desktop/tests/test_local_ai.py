@@ -243,3 +243,8 @@ def test_a_proxy_is_never_between_jarvis_and_this_pc(tmp_path, monkeypatch) -> N
     finally:
         server.shutdown()
         server.server_close()
+
+
+@pytest.mark.parametrize("data", [5, True, 1.5, "text", {"id": "x"}, [None, 3]])
+def test_another_program_on_the_port_of_an_ai(data: Any) -> None:
+    assert chat_models({"data": data}) == []

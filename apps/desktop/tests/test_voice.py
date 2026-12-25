@@ -171,6 +171,7 @@ def test_sentences_in_the_language_of_the_user() -> None:
         ("Le résultat est 408", "fr", "fr-FR"),
         ("Resultado", "pt-PT", "pt-PT"),
         ("結果は408です", "ja", "ja-JP"),
+        ("Open Notes, メモを", "pl", "ja-JP"),  # both alphabets together are a quarter
     ],
 )
 def test_the_voice_fits_what_is_written(text: str, language: str, voice: str) -> None:

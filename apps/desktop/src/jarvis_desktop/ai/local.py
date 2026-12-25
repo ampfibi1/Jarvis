@@ -40,7 +40,8 @@ _SEES = ("vl", "vision", "gemma3", "gemma-3", "gemma4", "gemma-4", "llava", "min
 def chat_models(body: Any) -> list[str]:
     """The model ids in an answer of ``GET /models``, those that see pictures first."""
     data = body.get("data") if isinstance(body, dict) else None
-    ids = [m.get("id") for m in data or [] if isinstance(m, dict)]
+    listed = data if isinstance(data, list) else []  # any program may be on this port
+    ids = [m.get("id") for m in listed if isinstance(m, dict)]
     names = [i for i in ids if isinstance(i, str) and not any(w in i.lower() for w in _NOT_CHAT)]
     return sorted(names, key=lambda n: not any(w in n.lower() for w in _SEES))
 

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import http.client
 import logging
 import sys
 import threading
@@ -1317,7 +1318,7 @@ def _already_running(settings: Settings) -> bool:
     try:
         with open_here(f"http://127.0.0.1:{settings.port}/v1/healthz", 2) as resp:
             return bool(resp.status == 200)
-    except OSError:
+    except (OSError, http.client.HTTPException):  # nothing, or another program
         return False
 
 
@@ -1378,10 +1379,25 @@ def main(argv: list[str] | None = None) -> int:
             messagebox.showinfo("JARVIS", "JARVIS is already running (check the taskbar).")
         return 0
 
-    from jarvis_desktop.runtime import AdminRefusedError, Runtime
+    from jarvis_desktop.runtime import AdminRefusedError, PortTakenError, Runtime
 
     try:
         runtime = Runtime(settings)
+    except PortTakenError:
+        # Opened twice in a row: the first one is still starting.
+        for _ in range(10):
+            if _already_running(settings):
+                if sys.platform == "win32":
+                    ShowRequest(settings.port).send()
+                return 0
+            time.sleep(1)
+        tk.Tk().withdraw()
+        messagebox.showerror(
+            "JARVIS",
+            f"Another program uses port {settings.port}, which JARVIS needs.\n\n"
+            "Restart the PC, then open JARVIS again.",
+        )
+        return 2
     except AdminRefusedError:
         tk.Tk().withdraw()
         messagebox.showerror("JARVIS", "Please start JARVIS normally, not 'as administrator'.")

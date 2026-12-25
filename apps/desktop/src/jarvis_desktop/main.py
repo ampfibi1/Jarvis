@@ -18,12 +18,18 @@ log = logging.getLogger("jarvis_desktop")
 
 
 def serve(settings: Settings, use_fake: bool) -> int:
-    from jarvis_desktop.runtime import AdminRefusedError, Runtime
+    from jarvis_desktop.runtime import AdminRefusedError, PortTakenError, Runtime
 
     try:
         runtime = Runtime(settings, use_fake)
     except AdminRefusedError as e:
         log.error(str(e))
+        return 2
+    except PortTakenError:
+        print(
+            f"JARVIS is already running, or another program uses port {settings.port}",
+            file=sys.stderr,
+        )
         return 2
     runtime.run()
     return 0
@@ -147,8 +153,19 @@ def main(argv: list[str] | None = None) -> int:
     try:
         client = AgentClient(settings)
     except FileNotFoundError:
-        print("agent is not running (no session token file)", file=sys.stderr)
+        print("JARVIS is not running (no session token file)", file=sys.stderr)
         return 2
+    try:
+        return _ask_agent(client, settings, ns)
+    except TimeoutError:
+        print("JARVIS did not answer in time", file=sys.stderr)
+        return 2
+    except OSError as e:
+        print(f"JARVIS is not running ({e})", file=sys.stderr)
+        return 2
+
+
+def _ask_agent(client: Any, settings: Settings, ns: argparse.Namespace) -> int:
     if ns.cmd == "status":
         return _print(*client.status())
     if ns.cmd == "tools":
@@ -210,7 +227,11 @@ def main(argv: list[str] | None = None) -> int:
         if status != 200:
             return _print(status, body)
         result = body["payload"]["result"]
-        ns.out.write_bytes(base64.b64decode(result.pop("image_base64")))
+        try:
+            ns.out.write_bytes(base64.b64decode(result.pop("image_base64")))
+        except OSError as e:
+            print(f"could not save the picture: {e}", file=sys.stderr)
+            return 1
         return _print(status, {"saved": str(ns.out), **result})
     return 2
 
@@ -369,14 +390,18 @@ def _run_task(client: Any, instruction: str) -> int:
     task_id = body["payload"]["task"]["task_id"]
     print(f"task {task_id} started (Ctrl+C stops following; use 'cancel' to cancel)")
     seen_steps: dict[str, str] = {}
+    shown: set[str] = set()  # questions
     last_state = None
     try:
         while True:
             time.sleep(1)
-            status, body = client.request("GET", "/v1/status")
-            task = (body.get("payload") or {}).get("active_task") or {}
-            if task.get("task_id") != task_id:
-                break
+            now = client.request("GET", "/v1/status")[1].get("payload") or {}
+            task = now.get("active_task") or {}
+            if task.get("task_id") != task_id:  # it ended, and another one came
+                tasks = client.request("GET", "/v1/tasks")[1].get("tasks") or []
+                task = next((t for t in tasks if t["task_id"] == task_id), None)
+                if task is None:
+                    return 1
             for step in task.get("steps", []):
                 if seen_steps.get(step["step_id"]) != step["state"]:
                     seen_steps[step["step_id"]] = step["state"]
@@ -384,18 +409,21 @@ def _run_task(client: Any, instruction: str) -> int:
             if task.get("state") != last_state:
                 last_state = task.get("state")
                 print(f"state: {last_state}  {task.get('message') or ''}")
-                for a in (body.get("payload") or {}).get("pending_approvals", []):
+            for a in now.get("pending_approvals", []):
+                if a["task_id"] == task_id and a["approval_id"] not in shown:
+                    shown.add(a["approval_id"])
                     print(
                         f"  APPROVAL NEEDED: {a['description']}\n"
                         f"    jarvis-desktop approve {a['approval_id']}   (or reject)"
                     )
-                if task.get("state") == "needs_user_input":
-                    print(f"  QUESTION: {task.get('question')}")
+            question = task.get("question") if last_state == "needs_user_input" else None
+            if question and question not in shown:
+                shown.add(question)
+                print(f"  QUESTION: {question}\n    jarvis-desktop answer {task_id} ...")
             if last_state in ("completed", "failed", "cancelled"):
                 return 0 if last_state == "completed" else 1
     except KeyboardInterrupt:
         return 0
-    return 0
 
 
 if __name__ == "__main__":
