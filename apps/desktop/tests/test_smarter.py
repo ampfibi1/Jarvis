@@ -26,6 +26,7 @@ from jarvis_desktop.storage.database import Database
 from jarvis_desktop.storage.memory import MAX_MEMORIES, MemoryFullError, MemoryStore
 from jarvis_desktop.tools.com_worker import ComBusyError, ComWorker
 from jarvis_desktop.tools.desktop import Rect, UiElement
+from jarvis_desktop.tools.uia import document_text
 
 
 def button(ref: int, name: str, x: int = 0, **kw: Any) -> UiElement:
@@ -412,3 +413,18 @@ def test_every_quoted_line_must_be_there(ai, provider, adapter, window, quote, a
     provider.decisions = [proof(quote) for _ in range(8)]
     submit(ai)
     wait_until(ai, task_state("completed" if accepted else "failed"))
+
+
+def test_a_long_page_with_much_empty_space_is_read_to_the_end() -> None:
+    page = "word     \n\n\n\n" * 4000
+    asked: list[int] = []
+
+    def get(limit: int) -> str:
+        asked.append(limit)
+        return page[:limit]
+
+    text = document_text(get, 6001)
+    assert len(text) >= 6001 and text.startswith("word\nword")
+    assert len(asked) < 6
+    assert document_text(lambda n: "short"[:n], 6001) == "short"
+    assert document_text(lambda n: " " * n, 100) == ""  # and it comes to an end

@@ -233,6 +233,9 @@ def _open_from_catalog(ctx: ToolContext, app: InstalledApp) -> dict[str, Any]:
     return {"app": app.app_id, "new_window": False, "note": "started, but no new window appeared"}
 
 
+NEW_WINDOW_WAIT_S = 1.5
+
+
 def open_application(ctx: ToolContext, args: AppArgs) -> dict[str, Any]:
     installed = ctx.app_from_catalog(args.app)
     if installed is not None:
@@ -243,13 +246,23 @@ def open_application(ctx: ToolContext, args: AppArgs) -> dict[str, Any]:
     except AppNotFoundError:
         raise ToolError(ErrorCode.APP_NOT_FOUND, "allowlisted app is not installed") from None
     before = {w.hwnd for w in _app_windows(ctx, entry.process_name)}
+    fg = ctx.adapter.active_window()
     pid = ctx.adapter.launch(exe)
     deadline = time.monotonic() + ctx.launch_wait_s
+    # A window that was open already may hold something else: give the new one time.
+    # Some apps have only one, and bring it to the front.
+    reuse = min(deadline, time.monotonic() + NEW_WINDOW_WAIT_S)
     while True:
         _check_abort(ctx)
         wins = _app_windows(ctx, entry.process_name)
         new = [w for w in wins if w.hwnd not in before]
-        target = new[0] if new else (wins[0] if wins else None)
+        target = new[0] if new else None
+        if target is None and wins:
+            active = ctx.adapter.active_window()
+            came = active is not None and (fg is None or active.hwnd != fg.hwnd)
+            target = next((w for w in wins if came and active and w.hwnd == active.hwnd), None)
+            if target is None and time.monotonic() >= reuse:
+                target = wins[0]
         if target is not None:
             result = _focus(ctx, target)
             return {"app": args.app, "launched_pid": pid, "new_window": bool(new), **result}

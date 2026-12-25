@@ -2,7 +2,7 @@ import { linkFetch, linkSocket } from '../src/services/link/api';
 import { CHUNK, Channel, pack, unpack } from '../src/services/link/channel';
 import { DIRECT_FIRST_MS, addresses, type RawSocket } from '../src/services/link/dial';
 import { Cipher, Initiator } from '../src/services/link/noise';
-import { directAddresses, linkTarget, type LinkTarget } from '../src/services/link/target';
+import { directAddresses, linkTarget, newDirect, type LinkTarget } from '../src/services/link/target';
 
 const hex = (s: string) => Uint8Array.from(s.match(/../g) ?? [], (b) => parseInt(b, 16));
 const text = (b: Uint8Array) => new TextDecoder().decode(b);
@@ -115,6 +115,14 @@ class FakeSocket implements RawSocket {
 
 const deps = { open: (url: string) => new FakeSocket(url), random: () => hex(EPHEMERAL) };
 const [direct, relay] = [() => FakeSocket.all[0]!, () => FakeSocket.all[1]!];
+
+it('never forgets the only way to the PC', () => {
+  const link: LinkTarget = { key: 'k', direct: ['192.168.1.5:8766'] };
+  expect(newDirect(link, [])).toBeNull();
+  expect(newDirect(link, ['192.168.1.5:8766'])).toBeNull();
+  expect(newDirect(link, ['192.168.1.9:8766'])).toEqual(['192.168.1.9:8766']);
+  expect(newDirect({ ...link, relay: 'https://relay.example' }, [])).toEqual([]);
+});
 
 describe('connecting', () => {
   beforeEach(() => {

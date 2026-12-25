@@ -515,3 +515,98 @@ def test_a_silent_phone_is_not_believed_for_ever(rstate, monkeypatch) -> None:
     later = time.monotonic() + 121
     monkeypatch.setattr("jarvis_desktop.api.app.time.monotonic", lambda: later)
     assert rstate.voice is None
+
+
+SUBMIT = {"instruction": "x", "source": "text"}
+
+
+def test_every_phone_hears_that_jarvis_goes_on(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    rstate.executor.trip("test")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        assert ws.receive_json()["payload"]["state"] == "stopped"
+        assert local.post("/v1/commands", json=envelope("resume")).status_code == 200
+        local.post("/v1/commands", json=envelope("control.take"))  # so that something comes
+        told = ws.receive_json()
+        assert (told["type"], told["request_id"]) == ("resumed", None)
+        assert told["payload"]["state"] == "ready"
+
+
+def test_every_phone_hears_that_a_hanging_step_stopped_jarvis(local, rstate, monkeypatch) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    rstate.executor.timeout_s = 0.05
+    adapter = rstate.executor.ctx.adapter
+    monkeypatch.setattr(adapter, "list_windows", lambda: time.sleep(0.3) or [])
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        ws.receive_json()
+        r = local.post("/v1/commands", json=envelope(payload={"tool": "list_open_windows"}))
+        assert r.json()["payload"]["code"] == "TOOL_TIMEOUT"
+        local.post("/v1/commands", json=envelope("control.take"))
+        told = ws.receive_json()
+        assert told["type"] == "stopped" and told["payload"]["stop_reason"] == "tool_timeout"
+
+
+def test_after_a_reconnect_the_open_question_is_complete(local, rstate, provider, adapter) -> None:
+    from jarvis_desktop.ai.models import AgentDecision, ProposedAction
+
+    adapter.foreground = adapter.add_window("notepad.exe").hwnd
+    action = ProposedAction(tool="keyboard_type", args_json='{"text": "hello"}', description="Type")
+    provider.decisions = [AgentDecision(status="continue", action=action)]
+    before = rstate.seq
+    local.post("/v1/commands", json=envelope("task.submit", SUBMIT))
+    end = time.monotonic() + 5
+    while not rstate.approvals.pending():
+        assert time.monotonic() < end
+        time.sleep(0.01)
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello", "last_seq": before, "boot_id": str(rstate.boot_id)})
+        (asked,) = ws.receive_json()["payload"]["pending_approvals"]
+        assert asked["args"] == {"text": "hello"}
+        local.post("/v1/commands", json=envelope("control.take"))  # comes after the replay
+        came = []
+        while not came or came[-1]["type"] != "control_changed":
+            came.append(ws.receive_json())
+        # What is replayed has no texts and no picture: it must not replace the question.
+        assert "task_created" in [m["type"] for m in came]
+        assert "approval_requested" not in [m["type"] for m in came]
+
+
+def test_nothing_is_lost_while_the_greeting_is_sent(local, rstate, monkeypatch) -> None:
+    from starlette.websockets import WebSocket
+
+    send = WebSocket.send_json
+
+    async def during(self: WebSocket, data: Any, mode: str = "text") -> None:
+        if data["type"] == "hello_ok":
+            rstate.publish("control_changed", {"owner": "ai", "by": "in between"})
+        await send(self, data, mode)
+
+    monkeypatch.setattr(WebSocket, "send_json", during)
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        assert ws.receive_json()["type"] == "hello_ok"
+        rstate.tell_status()
+        assert ws.receive_json()["type"] == "control_changed"
+
+
+def test_a_phone_that_is_gone_does_not_keep_control(local, rstate) -> None:
+    device_id, secret = pair_device(local)
+    c = TestClient(local.app, base_url=f"https://{PUBLIC}")
+    with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
+        ws.send_json({"type": "hello"})
+        ws.receive_json()
+        ws.send_json(envelope("control.take"))
+        recv_until(ws, "control_changed")
+        r = local.post("/v1/commands", json=envelope("task.submit", SUBMIT))
+        assert r.json()["payload"]["code"] == "CONTROL_HELD_BY_HUMAN"  # it is still there
+    r = local.post("/v1/commands", json=envelope("task.submit", SUBMIT))
+    assert r.json()["type"] == "task_created"
+    assert rstate.executor.control.owner == "ai"

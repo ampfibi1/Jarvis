@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import contextlib
 import sys
+from collections.abc import Callable
 from typing import Any
 
 from jarvis_desktop.tools.com_worker import ComWorker
@@ -18,6 +19,7 @@ READ_TIMEOUT_S = 3.0
 MAX_TEXT = 160
 TEXT_TIMEOUT_S = 6.0
 MAX_DOCUMENTS = 40
+MAX_RAW = 400_000  # characters of one document, blanks included
 MAX_DEPTH = 200
 SHORT_TEXT = 200  # less than this is a search box rather than a document
 _CUIAUTOMATION = "{ff48dba4-60ef-4201-aa87-54103eef594e}"
@@ -69,6 +71,23 @@ def _tidy(text: Any) -> str:
     """One line per paragraph; pictures and other objects leave a U+FFFC behind."""
     lines = (" ".join(line.replace("\ufffc", " ").split()) for line in str(text or "").splitlines())
     return "\n".join(line for line in lines if line)
+
+
+def _units(text: str) -> int:
+    """The length as Windows counts it: an emoji is two."""
+    return len(text) + sum(c > "\uffff" for c in text)
+
+
+def document_text(get: Callable[[int], str], limit: int) -> str:
+    """The first ``limit`` tidy characters. Pages are full of blanks that tidying takes
+    away, so more is asked for until there is enough or nothing is left."""
+    ask = limit
+    while True:
+        raw = get(ask) or ""
+        text = _tidy(raw)
+        if len(text) >= limit or _units(raw) < ask or ask >= MAX_RAW:
+            return text
+        ask = min(ask * 4, MAX_RAW)
 
 
 class UiaReader:
@@ -140,7 +159,7 @@ class UiaReader:
             with contextlib.suppress(Exception):
                 pattern = found.GetElement(i).GetCurrentPattern(_TEXT_PATTERN)
                 pattern = pattern.QueryInterface(client.IUIAutomationTextPattern)
-                best = max(best, _tidy(pattern.DocumentRange.GetText(limit)), key=len)
+                best = max(best, document_text(pattern.DocumentRange.GetText, limit), key=len)
         # Plain text boxes have no document, but all of their text as a value.
         boxes = automation.CreateAndCondition(
             automation.CreateOrCondition(

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import struct
+import threading
 
 import pytest
 
@@ -49,3 +50,60 @@ def test_adapter_refuses_non_windows() -> None:
         pytest.skip("only meaningful off Windows")
     with pytest.raises(RuntimeError):
         win32.Win32DesktopAdapter(abort=None)
+
+
+class _User32:
+    """Stands in for Windows: nothing here reaches the real mouse or keyboard."""
+
+    def __init__(self, down: tuple[int, ...] = (), swapped: bool = False) -> None:
+        self.down, self.swapped = down, swapped
+
+    def GetAsyncKeyState(self, vk: int) -> int:
+        return -32768 if vk in self.down else 0
+
+    def GetSystemMetrics(self, index: int) -> int:
+        return int(self.swapped) if index == win32.SM_SWAPBUTTON else 0
+
+    def SetCursorPos(self, _x: int, _y: int) -> int:
+        return 1
+
+
+def _adapter(monkeypatch, fake: _User32) -> tuple[win32.Win32DesktopAdapter, list[tuple]]:
+    monkeypatch.setattr(win32, "user32", fake, raising=False)
+    a = win32.Win32DesktopAdapter.__new__(win32.Win32DesktopAdapter)
+    a._abort = threading.Event()
+    a.before_pointer = None
+    sent: list[tuple] = []
+
+    def note(inputs) -> None:
+        for i in inputs:
+            mouse = i.type == win32.INPUT_MOUSE
+            sent.append(("mouse", i.u.mi.dwFlags) if mouse else ("key", i.u.ki.wVk, i.u.ki.dwFlags))
+
+    a._send = note  # type: ignore[method-assign]
+    return a, sent
+
+
+def test_only_what_is_held_down_is_let_go(monkeypatch) -> None:
+    """Letting go of a right button that nobody pressed opens a menu."""
+    a, sent = _adapter(monkeypatch, _User32())
+    a.release_all()
+    assert sent == []
+    a, sent = _adapter(monkeypatch, _User32(down=(0x01, 0x11)))
+    a.release_all()
+    assert sent == [("key", 0x11, win32.KEYEVENTF_KEYUP), ("mouse", win32.MOUSEEVENTF_LEFTUP)]
+
+
+def test_a_left_click_is_one_for_left_handed_people_too(monkeypatch) -> None:
+    a, sent = _adapter(monkeypatch, _User32(swapped=True))
+    a.mouse_click(1, 1)
+    a.mouse_click(1, 1, "right")
+    a.mouse_click(1, 1, "middle")
+    assert [flags for _, flags in sent] == [
+        win32.MOUSEEVENTF_RIGHTDOWN,
+        win32.MOUSEEVENTF_RIGHTUP,
+        win32.MOUSEEVENTF_LEFTDOWN,
+        win32.MOUSEEVENTF_LEFTUP,
+        win32.MOUSEEVENTF_MIDDLEDOWN,
+        win32.MOUSEEVENTF_MIDDLEUP,
+    ]

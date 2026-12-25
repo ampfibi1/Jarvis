@@ -176,4 +176,11 @@ describe('reducer: snapshot after (re)connecting', () => {
     );
     expect(s.currentTaskId).toBeNull();
   });
+
+  it('follows the task that started while the phone was away', () => {
+    let s = apply(initialState, ev('task_created', { task: task({ state: 'completed' }) }));
+    const now = task({ task_id: 'other', state: 'executing' });
+    s = apply(s, ev('hello_ok', { control_owner: 'ai', active_task: now, pending_approvals: [] }));
+    expect(s.currentTaskId).toBe('other');
+  });
 });

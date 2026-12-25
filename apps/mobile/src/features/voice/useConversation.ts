@@ -179,6 +179,7 @@ export function useConversation() {
         return;
       }
       setHeard(text);
+      setReply(null); // it belongs to the request before
       langRef.current = r.language;
       if (isStopCommand(text)) {
         await emergencyStop();
@@ -305,6 +306,19 @@ export function useConversation() {
       say(spokenReply(task, langRef.current), () => void listenRef.current());
     }
   }, [task, approvals, say]);
+
+  // What was said belongs to the spoken task. It goes away when another one starts
+  // (typed, a routine, from the PC), and the answer when the task went on without it.
+  const currentId = useAppState((s) => s.currentTaskId);
+  const currentState = useAppState((s) => (s.currentTaskId ? s.tasks[s.currentTaskId]?.state : undefined));
+  const shownId = useRef(currentId);
+  useEffect(() => {
+    const t = currentId ? store.getState().tasks[currentId] : undefined;
+    const mine = activeRef.current && t?.source === 'voice';
+    if (currentId !== shownId.current && !mine) setHeard(null);
+    if (!mine) setReply(null);
+    shownId.current = currentId;
+  }, [currentId, currentState]);
 
   useEffect(
     () => () => {

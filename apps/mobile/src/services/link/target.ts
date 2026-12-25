@@ -19,6 +19,14 @@ export function directAddresses(raw: unknown): string[] {
   return raw.filter((a): a is string => typeof a === 'string' && DIRECT.test(a)).slice(0, 3);
 }
 
+/** The addresses to keep after the PC told its own; null when there is nothing to change. */
+export function newDirect(link: LinkTarget, told: unknown): string[] | null {
+  const direct = directAddresses(told);
+  if (direct.join() === link.direct.join()) return null;
+  // Without a relay the known address is the only way back to the PC.
+  return direct.length || link.relay ? direct : null;
+}
+
 export function linkTarget(fields: {
   key?: string | null;
   relay?: string | null;

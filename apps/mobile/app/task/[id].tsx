@@ -22,9 +22,7 @@ export default function TaskScreen() {
   );
 
   useEffect(() => {
-    if (!id) return;
-    store.dispatch({ kind: 'set_current_task', taskId: id });
-    if (!store.getState().tasks[id]) void refreshTasks(50);
+    if (id && !store.getState().tasks[id]) void refreshTasks(50);
   }, [id]);
 
   return (

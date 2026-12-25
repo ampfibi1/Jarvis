@@ -7,6 +7,7 @@ still goes through validation, policy, approvals and the executor.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import threading
 import time
@@ -608,3 +609,52 @@ def test_a_stop_just_before_the_approval_is_not_lost(
     go_on.set()
     wait_until(ai, task_state("cancelled"), timeout=2)
     assert tasks.approvals.pending() == []
+
+
+def test_two_requests_at_once_start_one_task(ai, ai_state, provider, monkeypatch) -> None:
+    provider.decisions = [done()]
+    look = ai_state.tasks._instant
+    both = threading.Barrier(2)
+
+    def slow(instruction: str) -> Any:
+        with contextlib.suppress(threading.BrokenBarrierError):
+            both.wait(1)  # the second request arrives while the first is looked at
+        return look(instruction)
+
+    monkeypatch.setattr(ai_state.tasks, "_instant", slow)
+
+    async def go() -> list[Any]:
+        ask = [ai_state.tasks.submit(t, "text", None, None, "x") for t in ("a", "b")]
+        return await asyncio.gather(*ask, return_exceptions=True)
+
+    got = ai.portal.call(go)
+    assert sorted(type(g).__name__ for g in got) == ["Task", "ToolError"]
+    assert len(ai_state.tasks.tasks) == 1
+
+
+def test_stop_while_a_request_is_looked_at_wins(ai, ai_state, monkeypatch) -> None:
+    monkeypatch.setattr(ai_state.tasks, "_instant", lambda _t: ai_state.executor.trip("test"))
+    r = cmd(ai, "task.submit", {"instruction": "open notepad", "source": "text"})
+    assert r.json()["payload"]["code"] == "AGENT_STOPPED"
+
+
+def test_a_cancelled_task_has_no_step_that_still_runs(ai, provider, adapter) -> None:
+    adapter.foreground = adapter.add_window("notepad.exe").hwnd
+    provider.decisions = [act("keyboard_type", '{"text": "hi"}')]
+    task_id = submit(ai)
+    wait_until(ai, lambda s: bool(s["pending_approvals"]))
+    cmd(ai, "task.cancel", {"task_id": task_id})
+    task = wait_until(ai, task_state("cancelled"))["active_task"]
+    assert [s["state"] for s in task["steps"]] == ["skipped"]
+    assert task["steps"][0]["finished_at"]
+
+
+def test_a_task_cut_off_by_a_restart_has_no_step_that_still_runs(executor) -> None:
+    db = Database(None)
+    step = {"step_id": "s", "index": 0, "state": "running", "finished_at": None}
+    old = {"task_id": "t", "state": "executing", "created_at": "2026-01-01", "steps": [step]}
+    db.save_task({**old, "updated_at": "2026-01-01", "instruction": "x"})
+    AgentState(token=TOKEN, port=PORT, executor=executor, db=db)
+    (task,) = db.recent_tasks(5)
+    assert task["state"] == "failed"
+    assert task["steps"][0]["state"] == "skipped" and task["steps"][0]["finished_at"]

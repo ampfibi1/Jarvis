@@ -28,6 +28,7 @@ from typing import Any, Literal
 
 from jarvis_desktop import __version__
 from jarvis_desktop import window_kit as kit
+from jarvis_desktop.client import open_here
 from jarvis_desktop.config import ConfigError, Settings
 from jarvis_desktop.controller import Controller, Pairing, qr_matrix
 from jarvis_desktop.key_help import KEY_HELP
@@ -1313,11 +1314,8 @@ class JarvisWindow:
 
 
 def _already_running(settings: Settings) -> bool:
-    import urllib.request
-
     try:
-        url = f"http://127.0.0.1:{settings.port}/v1/healthz"
-        with urllib.request.urlopen(url, timeout=2) as resp:
+        with open_here(f"http://127.0.0.1:{settings.port}/v1/healthz", 2) as resp:
             return bool(resp.status == 200)
     except OSError:
         return False

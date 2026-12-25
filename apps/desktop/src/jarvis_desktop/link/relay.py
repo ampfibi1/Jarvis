@@ -40,6 +40,13 @@ class _Room:
 class Relay:
     def __init__(self) -> None:
         self.rooms: dict[str, _Room] = {}
+        self._closing: set[asyncio.Task[None]] = set()
+
+    def _close(self, ws: ServerConnection, code: int, reason: str = "") -> None:
+        """Not waited for: somebody who vanished takes ten seconds to say goodbye."""
+        task = asyncio.create_task(ws.close(code, reason))
+        self._closing.add(task)
+        task.add_done_callback(self._closing.discard)
 
     async def handle(self, ws: ServerConnection) -> None:
         request = ws.request
@@ -61,8 +68,8 @@ class Relay:
         old = self.rooms.get(name)
         room = self.rooms[name] = _Room(ws)
         if old is not None:  # the PC came back before its old connection was noticed as dead
-            await self._empty(old)
-            await old.host.close(4409, "connected again")
+            self._empty(old)
+            self._close(old.host, 4409, "connected again")
         try:
             async for message in ws:
                 got = parse(message) if isinstance(message, bytes) else None
@@ -73,15 +80,15 @@ class Relay:
                     with contextlib.suppress(ConnectionClosed):
                         await phone.send(got[2])
                 elif got[0] == CLOSE:
-                    await phone.close(1000)
+                    self._close(phone, 1000)
         finally:
             if self.rooms.get(name) is room:
                 del self.rooms[name]
-            await self._empty(room)
+            self._empty(room)
 
-    async def _empty(self, room: _Room) -> None:
-        phones = list(room.phones.values())
-        await asyncio.gather(*(p.close(4503, "the PC left") for p in phones))
+    def _empty(self, room: _Room) -> None:
+        for phone in room.phones.values():
+            self._close(phone, 4503, "the PC left")
 
     async def _phone(self, ws: ServerConnection, name: str) -> None:
         room = self.rooms.get(name)

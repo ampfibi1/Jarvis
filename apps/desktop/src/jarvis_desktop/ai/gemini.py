@@ -21,6 +21,7 @@ from jarvis_desktop.ai.models import (
     AgentDecision,
     Transcript,
 )
+from jarvis_desktop.ai.openrouter import parse_decision
 from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION, TRANSCRIBE_INSTRUCTION
 from jarvis_desktop.ai.provider import ProviderError
 
@@ -263,10 +264,10 @@ class GeminiProvider:
                 "LOW",
                 self.decide_budget_s,
             )
-            try:
-                return AgentDecision.model_validate_json(raw)
-            except ValidationError:
-                log.warning("gemini returned an invalid decision")
+            decision = parse_decision(raw)
+            if decision is not None:
+                return decision
+            log.warning("gemini returned an invalid decision")
         raise ProviderError("model returned an invalid decision")
 
     async def transcribe(self, audio: bytes, mime_type: str) -> Transcript:

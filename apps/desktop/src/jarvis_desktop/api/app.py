@@ -204,6 +204,10 @@ class AgentState:
             settle_s=self.settle_s,
         )
 
+        self.executor.on_timeout = lambda: self.hub.broadcast(
+            self.event("stopped", status_payload(self))
+        )
+
     def set_voice(self, who: str, voice: str) -> None:
         self.voices.pop(who, None)
         if voice != "off":
@@ -406,7 +410,9 @@ async def _run_command(
         return state.event("status", status_payload(state), rid, tid)
     if t == "resume":
         ex.resume()
-        return state.event("resumed", status_payload(state), rid, tid)
+        env = state.event("resumed", status_payload(state), rid, tid)
+        state.hub.broadcast({**env, "request_id": None})
+        return env
 
     if t in ("tool.invoke", "manual.input"):
         tool: str
@@ -423,15 +429,7 @@ async def _run_command(
 
     if t == "task.submit":
         sub = TaskSubmitPayload.model_validate(cmd.payload)
-        # The AI cannot act while a person has control, so the task would sit "paused"
-        # for ever. The person holding control asking for a task is handing control
-        # back (once the task is accepted); anyone else has to wait.
-        held = ex.control.owner == "human"
-        if held and ex.control.device_id != principal.device_id:
-            raise ToolError(
-                ErrorCode.CONTROL_HELD_BY_HUMAN,
-                f"{ex.control.by} has manual control; give it back to the AI first",
-            )
+        held = _hands_control_back(ex, principal)
         task = await tasks.submit(
             sub.instruction, sub.source, sub.language, principal.device_id, principal.name
         )
@@ -506,9 +504,10 @@ async def _run_command(
 
     if t == "routine.run":
         chosen = RoutineRefPayload.model_validate(cmd.payload)
-        if ex.control.owner == "human":
-            raise ToolError(ErrorCode.CONTROL_HELD_BY_HUMAN, "give control back to the AI first")
+        held = _hands_control_back(ex, principal)
         task = await tasks.run_routine(chosen.routine_id, principal.device_id, principal.name)
+        if held:
+            release_control(state, principal.name)
         return state.event("task_created", {"task": task.to_dict()}, rid, task.task_id)
     if t in ("routine.save", "routine.delete"):
         if t == "routine.save":
@@ -538,6 +537,24 @@ async def _run_command(
         return state.event("screenshot", screenshot_payload(shot), rid, tid)
 
     raise ToolError(ErrorCode.UNKNOWN_COMMAND, "unsupported command")
+
+
+def _hands_control_back(ex: Executor, principal: Principal) -> bool:
+    """Whether a person has control now, which ends once this new task is accepted.
+
+    The AI cannot act while a person has control, so the task would sit "paused" for
+    ever. The person holding control asking for a task is handing control back, and a
+    phone that is gone cannot do it itself; everyone else has to wait.
+    """
+    control = ex.control
+    if control.owner != "human":
+        return False
+    if control.device_id != principal.device_id and not control.lost:
+        raise ToolError(
+            ErrorCode.CONTROL_HELD_BY_HUMAN,
+            f"{control.by} has manual control; give it back to the AI first",
+        )
+    return True
 
 
 def release_control(state: AgentState, by: str) -> dict[str, Any]:
@@ -844,9 +861,13 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
             with contextlib.suppress(Exception):
                 await ws.close(code=1002)
             return
-        await ws.send_json(state.event("hello_ok", status_payload(state), record=False))
+        # Nothing is awaited here, so no event falls between the greeting and the rest.
+        conn.offer(state.event("hello_ok", status_payload(state), record=False))
         _replay(state, conn, hello)
         state.hub.connections.add(conn)
+        control = state.executor.control
+        if principal.device_id and control.device_id == principal.device_id:
+            control.lost = False
         state.executor.audit.write("ws_connected", actor=principal.name)
         writer = asyncio.create_task(_writer(conn))
         beat = asyncio.create_task(_heartbeat(state, conn))
@@ -875,6 +896,8 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
             state.executor.audit.write("ws_disconnected", actor=principal.name)
             if principal.device_id and not state.hub.device_connected(principal.device_id):
                 state.set_voice(principal.device_id, "off")
+                if control.device_id == principal.device_id:
+                    control.lost = True
                 state.tasks.on_device_disconnected(principal.device_id)
             conn.offer(None)
             with contextlib.suppress(Exception):
@@ -904,7 +927,9 @@ def _replay(state: AgentState, conn: Connection, hello: dict[str, Any]) -> None:
         conn.offer(state.event("resync_required", {}, record=False))
         return
     for e in buffered:
-        conn.offer(e)
+        # The greeting has every open question complete; the buffer keeps no texts of them.
+        if e["type"] != "approval_requested":
+            conn.offer(e)
 
 
 async def _writer(conn: Connection) -> None:

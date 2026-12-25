@@ -520,3 +520,33 @@ def test_online_page_can_heal_after_an_update() -> None:
     """A file that is missing for a moment comes as the start page; it must not be kept."""
     source = (Path(__file__).parents[3] / "relay" / "site.mjs").read_text(encoding="utf-8")
     assert "Content-Security-Policy" in source and "immutable" not in source
+
+
+def test_relay_does_not_wait_for_connections_that_are_dead(tmp_path: Path) -> None:
+    """Saying goodbye to a PC or phone that vanished takes ten seconds."""
+    me = load_identity(tmp_path)
+    got: list[bytes] = []
+
+    class Dead:
+        async def close(self, *_: Any) -> None:
+            await asyncio.sleep(30)
+
+        async def send(self, data: bytes) -> None:
+            got.append(data)
+
+    class Again(Dead):
+        async def __aiter__(self) -> Any:
+            relay.rooms[me.room].phones.update({1: Dead(), 2: Dead()})  # type: ignore[dict-item]
+            yield frame(CLOSE, 1)
+            yield frame(DATA, 2, b"hello")
+
+    relay = relay_module.Relay()
+    dead: Any = Dead()
+    relay.rooms[me.room] = relay_module._Room(dead, {1: dead})
+
+    async def go() -> None:
+        again: Any = Again()
+        await asyncio.wait_for(relay._host(again, me.room, f"Bearer {me.relay_secret}"), 2)
+
+    asyncio.run(go())
+    assert got == [b"hello"] and not relay.rooms

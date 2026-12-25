@@ -66,6 +66,7 @@ MAX_UNPROVEN = 3
 MAX_SAME_STEP = 4
 # A text the model has read is shortened in later prompts; its notes keep what matters.
 OLD_TEXT = 400
+UNFINISHED = frozenset({"pending", "awaiting_approval", "running"})
 ROUTINE_WAIT_S = 8.0
 ROUTINES_SHOWN = 20
 
@@ -203,6 +204,9 @@ class TaskManager:
                     "The agent restarted while this task was running; it was not resumed."
                 )
                 t["updated_at"] = _now()
+                for step in t.get("steps") or []:
+                    if step.get("state") in UNFINISHED:
+                        step.update(state="skipped", finished_at=_now())
                 self.db.save_task(t)
 
     def _update(self, task: Task, state: str | None = None, message: str | None = None) -> None:
@@ -210,6 +214,10 @@ class TaskManager:
             task.state = state
         if message is not None:
             task.message = message
+        if task.state in TERMINAL:
+            for step in task.steps:
+                if step.state in UNFINISHED:  # cut off by a cancel, STOP or an error
+                    step.state, step.finished_at = "skipped", _now()
         task.updated_at = _now()
         self.db.save_task(task.to_dict())
         self._publish("task_updated", {"task": task.to_dict()}, task.task_id)
@@ -278,6 +286,12 @@ class TaskManager:
         return store.find(name) if name else None
 
     # --- commands ---------------------------------------------------------------
+    def _check_free(self) -> None:
+        if self.active is not None and self.active.state not in TERMINAL:
+            raise ToolError(ErrorCode.BUSY, "another task is in progress; cancel it first")
+        if self.executor.kill.tripped:
+            raise ToolError(ErrorCode.AGENT_STOPPED, "emergency stop is active; resume first")
+
     async def submit(
         self,
         instruction: str,
@@ -287,12 +301,10 @@ class TaskManager:
         origin_name: str,
         routine: dict[str, Any] | None = None,
     ) -> Task:
-        if self.active is not None and self.active.state not in TERMINAL:
-            raise ToolError(ErrorCode.BUSY, "another task is in progress; cancel it first")
-        if self.executor.kill.tripped:
-            raise ToolError(ErrorCode.AGENT_STOPPED, "emergency stop is active; resume first")
+        self._check_free()
         routine = routine or self._routine_named(instruction)
         instant = None if routine else await asyncio.to_thread(self._instant, instruction)
+        self._check_free()  # another request or STOP may have come meanwhile
         if routine is None and instant is None and self._provider_factory() is None:
             raise ToolError(
                 ErrorCode.PLANNER_UNAVAILABLE,
@@ -820,6 +832,7 @@ class TaskManager:
                 raise TaskCancelledError from None
             if e.code is ErrorCode.CONTROL_HELD_BY_HUMAN:
                 step.state = "skipped"
+                step.finished_at = _now()
                 self._step_event(task, step)
                 return True, None
             return self._fail_step(task, step, e.code.value, e.message)
@@ -828,10 +841,11 @@ class TaskManager:
         step.state = "succeeded"
         step.finished_at = _now()
         self._step_event(task, step)
-        for earlier in task.history:
-            text = (earlier.get("result") or {}).get("text") if tool == "read_window" else None
-            if isinstance(text, str) and len(text) > OLD_TEXT:
-                earlier["result"]["text"] = text[:OLD_TEXT] + "… (shortened)"
+        for earlier in task.history if tool == "read_window" else ():
+            old = earlier.get("result")  # words instead of a dict for a step that did not run
+            text = old.get("text") if isinstance(old, dict) else None
+            if isinstance(old, dict) and isinstance(text, str) and len(text) > OLD_TEXT:
+                old["text"] = text[:OLD_TEXT] + "… (shortened)"
         summary = result if tool == "read_window" else _summarize_result(result)
         task.history.append({"step": step.description, "tool": tool, "result": summary})
         return True, None

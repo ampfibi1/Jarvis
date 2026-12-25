@@ -35,7 +35,10 @@
 
         Write-Host 'Installing...'
         if ($env:JARVIS_INSTALL_DRY_RUN) { Write-Host 'Checksum is right (dry run, nothing installed).'; return }
-        $p = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+        # Not -Wait: that also waits for JARVIS, which the installer opens at the end.
+        $p = Start-Process $setup -ArgumentList '/SILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -PassThru
+        $null = $p.Handle  # keeps the exit code readable
+        $p.WaitForExit()
         if ($p.ExitCode -ne 0) { throw "The installer stopped with code $($p.ExitCode)." }
         Write-Host 'Done. JARVIS is open: follow the two steps in its window.'
     }

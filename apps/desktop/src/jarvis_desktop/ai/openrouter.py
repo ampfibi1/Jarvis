@@ -168,11 +168,13 @@ def parse_decision(text: str) -> AgentDecision | None:
         if not action.get("tool"):
             raw.pop("action")
         else:
-            args = action.get("args_json", action.get("args", {}))
+            args = action.get("args_json") or action.get("args") or {}
+            say = action.get("say")
             raw["action"] = {
                 "tool": action["tool"],
                 "args_json": args if isinstance(args, str) else json.dumps(args),
                 "description": action.get("description") or raw.get("summary") or "Next step",
+                "say": say if isinstance(say, str) else "",
             }
     elif "action" in raw:
         raw.pop("action")

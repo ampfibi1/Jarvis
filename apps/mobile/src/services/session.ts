@@ -8,7 +8,7 @@ import {
 } from './credentials';
 import { HttpError, httpStop, listRoutines, listTasks } from './http';
 import type { Route } from './link/dial';
-import { directAddresses } from './link/target';
+import { newDirect } from './link/target';
 import { apiOf, socketOf } from './reach';
 import { fastestStop } from './stopRace';
 import { skewOffset } from '../protocol/envelope';
@@ -109,8 +109,9 @@ let route: Route | null = null;
 /** The PC tells its address in the home network each time: it may have a new one. */
 function onConnected(c: DeviceCredential, r: Route, about: Record<string, unknown>): void {
   route = r;
-  const direct = directAddresses(about.direct);
-  if (!c.link || credential !== c || direct.join() === c.link.direct.join()) return;
+  if (!c.link || credential !== c) return;
+  const direct = newDirect(c.link, about.direct);
+  if (!direct) return;
   c.link.direct = direct;
   void saveCredential(c);
 }

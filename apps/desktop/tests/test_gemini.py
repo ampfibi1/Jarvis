@@ -242,3 +242,12 @@ def test_hanging_model_is_left_early_when_a_backup_exists(monkeypatch) -> None:
     monkeypatch.setattr(stub, "generate_content", answer)
     assert asyncio.run(p.decide("prompt", None)).status == "done"
     assert [c["model"] for c in stub.calls] == ["gemini-test", "lite"]
+
+
+def test_empty_fields_are_as_good_as_missing_ones(monkeypatch) -> None:
+    raw = '{"status":"done","summary":"ok","evidence":null,"action":null,"notes":null}'
+    p, stub = provider_with([raw], monkeypatch)
+    assert asyncio.run(p.decide("prompt", None)).status == "done"
+    p, stub = provider_with([raw.replace('"action":null', '"action":{}')], monkeypatch)
+    assert asyncio.run(p.decide("prompt", None)).status == "done"
+    assert len(stub.calls) == 1

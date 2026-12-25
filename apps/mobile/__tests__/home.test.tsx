@@ -73,6 +73,14 @@ it('shows the question and sends typed text as its answer', async () => {
   expect(mockSubmit).not.toHaveBeenCalled();
 });
 
+it('shows what came out of a spoken task when nobody read it out', async () => {
+  await show({ source: 'voice', state: 'executing' });
+  const over = { source: 'voice' as const, state: 'completed' as const, message: 'Chrome is open.' };
+  await act(async () => store.dispatch({ kind: 'event', event: ev('task_updated', { task: task(over) }) }));
+  expect(screen()).toContain('open chrome');
+  expect(screen()).toContain('Chrome is open.');
+});
+
 it('offers Resume and Cancel for a paused task', async () => {
   await show({ state: 'paused', message: 'Paused: the phone disconnected.' });
   expect(screen()).toContain('Paused: the phone disconnected.');

@@ -13,6 +13,13 @@ from jarvis_desktop.config import Settings
 from jarvis_desktop.security.auth import read_token_file
 
 
+def open_here(request: str | urllib.request.Request, timeout_s: float) -> Any:
+    """Ask the agent on this PC. Never through a proxy, which could not reach it and
+    would get to see the token."""
+    direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    return direct.open(request, timeout=timeout_s)
+
+
 class AgentClient:
     def __init__(self, settings: Settings, token: str | None = None, timeout_s: float = 60) -> None:
         host = settings.bind_host
@@ -42,7 +49,7 @@ class AgentClient:
             headers={"Authorization": f"Bearer {self.token}", "Content-Type": kind},
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:  # noqa: S310
+            with open_here(req, self.timeout_s) as resp:
                 return resp.status, json.loads(resp.read())
         except urllib.error.HTTPError as e:
             return e.code, json.loads(e.read() or b"null")

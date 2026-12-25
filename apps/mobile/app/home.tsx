@@ -96,13 +96,12 @@ export default function HomeScreen() {
   const paused = running && canResume(current.state);
   const step = running ? [...current.steps].reverse().find((s) => s.state === 'running') : undefined;
 
-  // Spoken commands get their answer through talk.reply.
-  const typedResult =
-    current && !running && !talk.reply && current.source === 'text'
-      ? current.message ?? TASK_ENDED[current.state]
-      : null;
-  const you = talk.heard ?? (current?.source === 'text' && (running || typedResult) ? current.instruction : null);
-  const reply = talk.reply ?? typedResult;
+  // In a conversation the answer comes through talk.reply, and the task before is
+  // still the current one while the next request is understood.
+  const result =
+    current && !running && !(talk.active && talk.heard) ? current.message ?? TASK_ENDED[current.state] : null;
+  const you = talk.heard ?? (current && (running || result) ? current.instruction : null);
+  const reply = talk.reply ?? result;
   const empty = !you && !reply && !running && approvals.length === 0 && !aiCard;
 
   // The newest words, and the buttons of an approval, are at the end.

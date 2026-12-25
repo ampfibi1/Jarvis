@@ -9,6 +9,7 @@ import asyncio
 import logging
 import threading
 import time
+from collections.abc import Callable
 from typing import Any, Literal
 
 from pydantic import ValidationError
@@ -38,12 +39,13 @@ class ControlState:
         self.owner: Literal["ai", "human"] = "ai"
         self.by: str | None = None
         self.device_id: str | None = None  # paired phone holding control, if any
+        self.lost = False  # that phone was connected and is gone now
 
     def take(self, by: str, device_id: str | None) -> None:
-        self.owner, self.by, self.device_id = "human", by, device_id
+        self.owner, self.by, self.device_id, self.lost = "human", by, device_id, False
 
     def release(self) -> None:
-        self.owner, self.by, self.device_id = "ai", None, None
+        self.owner, self.by, self.device_id, self.lost = "ai", None, None, False
 
 
 def _validation_summary(exc: ValidationError) -> str:
@@ -74,6 +76,8 @@ class Executor:
         self._shots = TokenBucket(screenshots_per_s, screenshots_per_s * 2)
         self._chars = TokenBucket(chars_per_min / 60.0, chars_per_min)
         self.control = ControlState()
+        # Told when a hanging action stopped JARVIS, which nobody asked for.
+        self.on_timeout: Callable[[], None] | None = None
         # Worker threads cannot be killed. Track how many are still alive so a
         # timed-out action can never overlap a new one or be "resumed" into.
         self._active_workers = 0
@@ -221,6 +225,8 @@ class Executor:
                 # The worker thread cannot be killed; latch the stop so it
                 # aborts at its next checkpoint and nothing else starts.
                 self.trip("tool_timeout")
+                if self.on_timeout is not None:
+                    self.on_timeout()
                 raise ToolError(ErrorCode.TOOL_TIMEOUT, "action timed out; agent stopped") from None
             except ActionAbortedError:
                 raise ToolError(
