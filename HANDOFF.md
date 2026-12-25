@@ -1268,7 +1268,7 @@ Researched Opensky, Freefall, Windows-MCP and browser-use, and built what fits J
 - **Not checked:** Firefox and other browsers (when the address cannot be read, JARVIS asks for each step), a real task with a real AI under the new rules, a real phone.
 - **Next:** signing in at OpenRouter instead of copying a key (to be tried first), the Microsoft Store.
 
-## Talking at the PC, without a phone (branch `claude/pc-voice`)
+## 2026-12-25: talking at the PC, without a phone (v0.10.0)
 
 - **Why:** the owner wants to install only the PC version and talk to it; connecting a phone stays possible and works as before.
 - **How:** `voice/` in the desktop package. `microphone.py` records through winmm (no new dependency), `hearing.py` finds where a sentence begins and ends by comparing with the room, `talk.py` is the conversation and follows `useConversation.ts`, `speaker.py` reads answers aloud with the voices of Windows. Everything goes through the agent's normal commands, so rules, OKs, STOP and the log are the same.
