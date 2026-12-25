@@ -365,3 +365,28 @@ def test_a_key_that_is_set_in_windows_says_so(monkeypatch: pytest.MonkeyPatch) -
     monkeypatch.setenv("GEMINI_API_KEY", "g" * 30)
     problem = Controller(Settings()).remove_api_key("gemini")
     assert problem is not None and "GEMINI_API_KEY" in problem
+
+
+INVISIBLE = "\u200b"  # web pages put it where a long word may be broken
+
+
+@pytest.mark.parametrize("start", ["sk-or-v1-", "AIza"])
+def test_a_key_copied_with_an_invisible_character(
+    start: str, tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from jarvis_desktop.controller import Controller
+
+    asked, saved = [], []
+    monkeypatch.setattr(Controller, "refused", lambda _c, _s, key: asked.append(key))
+    monkeypatch.setattr(secrets, "store_api_key", lambda key, service: saved.append(key))
+    key = start + "a" * 40
+    c = Controller(Settings(data_dir=tmp_path))
+    assert c.save_api_key(f"\ufeff{start}{INVISIBLE}{'a' * 40}{INVISIBLE}") is None
+    assert asked == saved == [key]
+    assert secrets.get_api_key({"GEMINI_API_KEY": INVISIBLE + key}) == key
+
+
+def test_a_key_has_no_letters_of_other_alphabets() -> None:
+    """They cannot be sent, so asking the service with them crashes."""
+    assert secrets.detect_service("sk-or-v1-\u043a\u043b\u044e\u0447" + "a" * 40) is None
+    assert secrets.detect_service("AIza" + "\u00fc" * 35) is None

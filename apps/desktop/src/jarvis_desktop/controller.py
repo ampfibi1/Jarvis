@@ -23,6 +23,7 @@ from jarvis_desktop.config import (
     validate_local_ai_url,
     validate_local_model,
     write_setting,
+    write_settings,
 )
 from jarvis_desktop.link.identity import b64
 from jarvis_desktop.link.service import LinkService
@@ -155,9 +156,9 @@ class Controller:
         Returns an error message, or None on success. The service is read off the
         key itself, so pasting it on the wrong page still works.
         """
-        from jarvis_desktop.security.secrets import detect_service, store_api_key
+        from jarvis_desktop.security.secrets import clean_key, detect_service, store_api_key
 
-        key = key.strip()
+        key = clean_key(key)
         service = detect_service(key)
         if service is None:
             return KEY_NOT_USABLE
@@ -216,8 +217,10 @@ class Controller:
         except ConfigError as e:
             return str(e)
         try:
-            write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_URL", url)
-            write_setting(self.settings.data_dir, "JARVIS_LOCAL_AI_MODEL", model)
+            write_settings(  # one without the other would keep JARVIS from starting
+                self.settings.data_dir,
+                {"JARVIS_LOCAL_AI_URL": url, "JARVIS_LOCAL_AI_MODEL": model},
+            )
         except OSError:
             return "The setting could not be saved. Is the disk full?"
         self.settings = replace(self.settings, local_ai=(url, model) if choice else None)

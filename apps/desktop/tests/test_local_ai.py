@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -248,3 +249,24 @@ def test_a_proxy_is_never_between_jarvis_and_this_pc(tmp_path, monkeypatch) -> N
 @pytest.mark.parametrize("data", [5, True, 1.5, "text", {"id": "x"}, [None, 3]])
 def test_another_program_on_the_port_of_an_ai(data: Any) -> None:
     assert chat_models({"data": data}) == []
+
+
+@pytest.mark.parametrize("choice", [("http://127.0.0.1:1234/v1", "other"), None])
+def test_a_choice_is_saved_whole_or_not_at_all(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, choice: tuple[str, str] | None
+) -> None:
+    """An address without its model would keep JARVIS from starting again."""
+    monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", dict)
+    c = Controller(Settings(data_dir=tmp_path))
+    assert c.set_local_ai((URL, "gemma3:12b")) is None
+    real, times = os.fsync, iter([True])
+
+    def filling_up(file: int) -> None:
+        if next(times, None) is None:
+            raise OSError(28, "No space left on device")
+        real(file)
+
+    monkeypatch.setattr(os, "fsync", filling_up)
+    problem = c.set_local_ai(choice)
+    saved = Settings.from_env({"JARVIS_DATA_DIR": str(tmp_path)}).local_ai
+    assert saved == ((URL, "gemma3:12b") if problem else choice)

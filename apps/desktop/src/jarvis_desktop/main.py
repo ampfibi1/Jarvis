@@ -276,9 +276,9 @@ def _set_api_key() -> int:
     import getpass
 
     from jarvis_desktop.controller import KEY_NOT_USABLE
-    from jarvis_desktop.security.secrets import detect_service, store_api_key
+    from jarvis_desktop.security.secrets import clean_key, detect_service, store_api_key
 
-    key = getpass.getpass("Gemini or OpenRouter API key (input hidden): ").strip()
+    key = clean_key(getpass.getpass("Gemini or OpenRouter API key (input hidden): "))
     service = detect_service(key)
     if service is None:
         print(KEY_NOT_USABLE if key else "no key entered", file=sys.stderr)

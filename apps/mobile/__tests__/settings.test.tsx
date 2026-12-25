@@ -2,10 +2,13 @@ import { act, createElement } from 'react';
 import { createRoot, type TestInstance } from 'test-renderer';
 
 import SettingsScreen from '../app/settings';
+import { unpair } from '../src/services/session';
 import { store } from '../src/state/store';
+import { setDialogHost, type Dialog } from '../src/ui/dialog';
 
+const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn(), replace: jest.fn() }),
+  useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
   usePathname: () => '/settings',
 }));
 jest.mock('../src/services/session', () => {
@@ -16,6 +19,7 @@ jest.mock('../src/services/session', () => {
     describeRoute: () => (s.getState().connection === 'online' ? 'Directly over your Wi-Fi' : 'no way'),
     reconnectNow: jest.fn(),
     send: jest.fn(),
+    unpair: jest.fn(),
   };
 });
 
@@ -29,5 +33,23 @@ it('does not show a way to the PC that is gone', async () => {
   expect(textOf(root.container)).toContain('Directly over your Wi-Fi');
   await act(async () => store.dispatch({ kind: 'connection', state: 'offline' }));
   expect(textOf(root.container)).not.toContain('Directly over your Wi-Fi');
+  await act(async () => root.unmount());
+});
+
+it('leaves the PC also when the key cannot be deleted, and says so', async () => {
+  jest.mocked(unpair).mockRejectedValue(new Error('the key store is locked'));
+  const shown: Dialog[] = [];
+  setDialogHost((d) => shown.push(d));
+  const root = createRoot();
+  await act(async () => root.render(createElement(SettingsScreen)));
+  const [button] = root.container.queryAll(
+    (n) => typeof n.props.onClick === 'function' && n.props.accessibilityLabel === 'Unpair',
+  );
+  await act(async () => button!.props.onClick({ stopPropagation: () => undefined }));
+  expect(shown.map((d) => d.action)).toEqual(['Unpair']);
+  await act(async () => shown[0]?.onYes?.());
+  expect(shown[1]).toEqual({ title: 'The key could not be deleted', message: 'the key store is locked' });
+  expect(mockReplace).toHaveBeenCalledWith('/pair');
+  setDialogHost(null);
   await act(async () => root.unmount());
 });

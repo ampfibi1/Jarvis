@@ -11,6 +11,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import pytest
 from fastapi.testclient import TestClient
 
 from conftest import PORT, TOKEN, envelope
@@ -546,3 +547,19 @@ def test_an_app_that_has_only_one_window_is_brought_to_the_front(
 
 def _notepad(adapter: Any) -> str:
     return str(Path(adapter.image_root).parent / "Windows" / "System32" / "notepad.exe")
+
+
+def test_uptime_does_not_follow_the_clock_of_the_pc(
+    state: AgentState, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from jarvis_desktop.api import app as app_module
+
+    real = app_module.time
+    monkeypatch.setattr(
+        app_module,
+        "time",
+        SimpleNamespace(monotonic=real.monotonic, time=lambda: real.time() - 86_400),
+    )
+    assert 0 <= app_module.status_payload(state)["uptime_s"] < 3600

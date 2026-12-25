@@ -93,20 +93,26 @@ _writing = threading.Lock()
 
 def write_setting(data_dir: Path, key: str, value: str) -> Path:
     """Set one key in the settings file, keeping the other lines."""
+    return write_settings(data_dir, {key: value})
+
+
+def write_settings(data_dir: Path, values: Mapping[str, str]) -> Path:
+    """Set several keys, all of them or, if that fails, none."""
     with _writing:  # two at once would lose one of them
-        return _write_setting(data_dir, key, value)
+        return _write_settings(data_dir, values)
 
 
-def _write_setting(data_dir: Path, key: str, value: str) -> Path:
-    if key not in FILE_KEYS:
-        raise ConfigError(f"unsupported setting {key!r}")
-    if "\n" in value or "\r" in value:
-        raise ConfigError("setting values must be one line")
+def _write_settings(data_dir: Path, values: Mapping[str, str]) -> Path:
+    for key, value in values.items():
+        if key not in FILE_KEYS:
+            raise ConfigError(f"unsupported setting {key!r}")
+        if "\n" in value or "\r" in value:
+            raise ConfigError("setting values must be one line")
     path = data_dir / SETTINGS_FILE_NAME
     data_dir.mkdir(parents=True, exist_ok=True)
     lines = read_text(path).replace("\0", "").splitlines() if path.is_file() else []
-    out = [ln for ln in lines if ln.partition("=")[0].strip() != key]
-    out.append(f"{key}={value}")
+    out = [ln for ln in lines if ln.partition("=")[0].strip() not in values]
+    out += [f"{key}={value}" for key, value in values.items()]
     text = "\n".join(out) + "\n"
     new = path.with_name(path.name + ".new")  # a full disk must not cost the old ones
     for _ in range(10):

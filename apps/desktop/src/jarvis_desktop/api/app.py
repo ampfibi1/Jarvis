@@ -160,6 +160,7 @@ class AgentState:
     ai_url_allowlist: tuple[str, ...] = ("www.google.com", "google.com")
     approval_timeout_s: float = 120
     boot_time: datetime = field(default_factory=lambda: datetime.now(UTC))
+    started: float = field(default_factory=time.monotonic)
     boot_id: uuid.UUID = field(default_factory=uuid.uuid4)
     seq: int = 0
     events: collections.deque[dict[str, Any]] = field(
@@ -589,7 +590,7 @@ def status_payload(state: AgentState) -> dict[str, Any]:
         "state": "stopped" if kill.tripped else "ready",
         "stop_reason": kill.reason,
         "busy": ex.busy,
-        "uptime_s": round(time.time() - state.boot_time.timestamp()),
+        "uptime_s": round(time.monotonic() - state.started),
         "tools": sorted(TOOLS),
         "apps": ex.ctx.apps.ids(),
         "control_owner": ex.control.owner,
