@@ -1,4 +1,5 @@
 import { Ball, type WaterLook } from '../src/ui/water/ball';
+import { looksWrong } from '../src/ui/water/paint';
 
 const LOOK: WaterLook = { lit: [1, 1, 1], deep: [0, 0, 0.5], pace: 1, busy: 0, dense: 0 };
 const run = (ball: Ball, seconds: number) => {
@@ -51,4 +52,22 @@ it('turns slowly into another colour, or at once when motion is reduced', () => 
   ball.setLook(LOOK, true);
   expect(ball.now).toBe(LOOK);
   expect(ball.version).toBeGreaterThan(before);
+});
+
+describe('a picture that is no water', () => {
+  /** A ball in the middle of a picture with 40 x 40 dots. */
+  const picture = (colour: number[], corners = 0): Uint8Array => {
+    const dots = new Uint8Array(40 * 40 * 4);
+    for (let y = 0; y < 40; y++)
+      for (let x = 0; x < 40; x++)
+        dots.set(Math.hypot(x - 20, y - 20) < 14 ? colour : [corners, corners, corners, corners], (y * 40 + x) * 4);
+    return dots;
+  };
+  it.each([
+    ['blue water', picture([60, 110, 170, 255]), false],
+    ['a white ball', picture([255, 255, 255, 255]), true],
+    ['a black ball', picture([0, 0, 0, 255]), true],
+    ['a white box', picture([60, 110, 170, 255], 255), true],
+    ['nothing', new Uint8Array(40 * 40 * 4), true],
+  ])('%s', (_what, dots, wrong) => expect(looksWrong(dots, 40, 40)).toBe(wrong));
 });

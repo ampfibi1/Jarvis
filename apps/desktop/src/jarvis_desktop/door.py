@@ -189,6 +189,22 @@ def draw(
         for y in (0, height - 1)
         for x in (0, width - 1)
     )
-    if any(ends):  # as in island_art.corners_clear
+    if any(ends) or _one_colour(address, row, width, height):  # as in island_art.draw
         raise OSError("the graphics driver draws the water wrong")
     return left, top, width, height
+
+
+def _one_colour(address: int, row: int, width: int, height: int) -> bool:
+    """Like island_art.one_colour, from a few hundred dots: this picture may fill the screen
+    and has to be ready in a few milliseconds."""
+    white = black = solid = 0
+    for i in range(16):
+        line = ctypes.string_at(address + 4 * row * (height * (2 * i + 1) // 32), 4 * width)
+        for j in range(24):
+            at = 4 * (width * (2 * j + 1) // 48)
+            *colour, alpha = line[at : at + 4]
+            if alpha >= 128:
+                solid += 1
+                white += min(colour) >= 245
+                black += max(colour) <= 2
+    return max(white, black) > max(8, solid / 2)

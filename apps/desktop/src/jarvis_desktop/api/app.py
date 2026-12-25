@@ -708,7 +708,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
 
     @app.get("/v1/healthz")
     async def healthz() -> dict[str, Any]:
-        return {"ok": True}
+        return {"ok": True, "app": "JARVIS"}  # so that a second start knows who has the port
 
     @app.get("/v1/status")
     async def status() -> dict[str, Any]:

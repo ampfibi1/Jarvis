@@ -10,6 +10,7 @@ import socket
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -21,7 +22,7 @@ from jarvis_desktop import gui, main
 from jarvis_desktop.client import AgentClient
 from jarvis_desktop.config import Settings
 from jarvis_desktop.link import channel
-from jarvis_desktop.runtime import PortTakenError, Runtime, address_family
+from jarvis_desktop.runtime import PortTakenError, Runtime, address_family, build_adapter
 from jarvis_desktop.security import scope
 
 
@@ -93,7 +94,7 @@ def stranger() -> Any:
 
 def test_another_program_on_the_port(stranger: int, tmp_path: Path) -> None:
     settings = Settings(data_dir=tmp_path, port=stranger)
-    assert not gui._already_running(settings)
+    assert gui._port_owner(settings) == "other"
     with pytest.raises(OSError, match="not JARVIS"):
         AgentClient(settings, token="t").status()
 
@@ -155,19 +156,17 @@ def test_following_tells_the_end_when_another_task_came(monkeypatch, capsys) -> 
 
 
 @pytest.mark.parametrize(
-    ("answers", "code", "shown", "problems"),
-    [([False, False, True], 0, 1, 0), ([False], 2, 0, 1)],  # JARVIS; another program
+    "answers",
+    [["nobody", "silent", "ours"], ["silent", "silent", "silent", "ours"]],
 )
-def test_opening_the_window_twice_in_a_row(
-    monkeypatch, tmp_path, answers: list[bool], code: int, shown: int, problems: int
-) -> None:
+def test_opening_the_window_twice_in_a_row(monkeypatch, tmp_path, answers: list[str]) -> None:
     """The second one waits until the first has started, and then shows its window."""
     asked = iter(answers)
     calls: list[str] = []
     with socket.create_server(("127.0.0.1", 0)) as first:
         monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
         monkeypatch.setenv("JARVIS_PORT", str(first.getsockname()[1]))
-        monkeypatch.setattr(gui, "_already_running", lambda _s: next(asked, answers[-1]))
+        monkeypatch.setattr(gui, "_port_owner", lambda _s: next(asked, answers[-1]))
         monkeypatch.setattr(gui, "_redirect_stdio", lambda _d: None)
         monkeypatch.setattr(gui, "configure_logging", lambda _l: None)
         monkeypatch.setattr(gui.time, "sleep", lambda _s: None)
@@ -178,9 +177,41 @@ def test_opening_the_window_twice_in_a_row(
         monkeypatch.setattr(gui.messagebox, "showerror", lambda *_a: calls.append("problem"))
         monkeypatch.setattr("jarvis_desktop.tools.win32.set_dpi_awareness", lambda: "test")
         monkeypatch.setattr("jarvis_desktop.tools.win32.is_process_elevated", lambda: False)
-        assert gui.main([]) == code
-    assert (calls.count("show"), calls.count("problem")) == (shown, problems)
+        assert gui.main([]) == 0
+    assert calls == ["show"]
     assert not (tmp_path / "session.token").exists()
+    assert not (tmp_path / "settings.env").exists()
+
+
+@pytest.mark.parametrize("owner", ["other", "silent", "nobody"])
+def test_another_program_has_the_port(monkeypatch, tmp_path, owner: str) -> None:
+    """JARVIS once never started then. "nobody": Windows itself keeps the port back."""
+    monkeypatch.setattr(gui, "_port_owner", lambda _s: owner)
+    monkeypatch.setattr(gui.time, "sleep", lambda _s: None)
+    monkeypatch.setattr("jarvis_desktop.tools.win32.set_dpi_awareness", lambda: "test")
+    monkeypatch.setattr("jarvis_desktop.tools.win32.is_process_elevated", lambda: False)
+    monkeypatch.setattr("jarvis_desktop.security.secrets.get_api_keys", dict)
+    fake = partial(build_adapter, True)
+    monkeypatch.setattr("jarvis_desktop.runtime.build_adapter", lambda _f, *a: fake(*a))
+    with socket.create_server(("127.0.0.1", 0)) as other:
+        taken = other.getsockname()[1]
+        runtime = gui._start(Settings(data_dir=tmp_path, port=taken, direct=False))
+    try:
+        assert runtime.settings.port != taken
+        env = {"JARVIS_DATA_DIR": str(tmp_path)}
+        assert Settings.from_env(env).port == runtime.settings.port  # kept for the next time
+    finally:
+        runtime._socket.close()
+
+
+def test_jarvis_of_somebody_else_at_this_pc_is_not_ours(agent, tmp_path) -> None:
+    c, _runtime = agent
+    assert gui._port_owner(c.settings) == "ours"
+    theirs = Settings(data_dir=tmp_path / "me", port=c.settings.port)
+    assert gui._port_owner(theirs) == "other"  # never started here: no token
+    theirs.data_dir.mkdir()
+    (theirs.data_dir / "session.token").write_text("old")
+    assert gui._port_owner(theirs) == "other"
 
 
 @pytest.mark.parametrize("host", ["127.0.0.2", "::1"])
@@ -227,7 +258,7 @@ def _start_window_again(monkeypatch, tmp_path, *args: str, found: list[bool]) ->
     said: list[str] = []
     answers = iter(found)
     monkeypatch.setenv("JARVIS_DATA_DIR", str(tmp_path))
-    monkeypatch.setattr(gui, "_already_running", lambda _s: True)
+    monkeypatch.setattr(gui, "_port_owner", lambda _s: "ours")
     monkeypatch.setattr(gui, "_redirect_stdio", lambda _d: None)
     monkeypatch.setattr(gui, "configure_logging", lambda _l: None)
     monkeypatch.setattr(gui.time, "sleep", lambda _s: None)

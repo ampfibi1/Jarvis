@@ -32,6 +32,11 @@ class Studio:
                 log.info("the water is drawn without the graphics chip: %s", e)
         return self._painter
 
+    @property
+    def no_chip(self) -> bool:
+        """The graphics chip cannot draw water; known after the first picture."""
+        return self._tried and self._painter is None
+
     def ask(self, draw: Callable[..., Any], *how: Any) -> Future[Any]:
         """``draw(painter, *how)`` as soon as possible."""
         return self._hand.submit(self._draw, draw, how)

@@ -57,7 +57,13 @@ function tick(now: number): void {
       canvas.width = Math.max(canvas.width, w);
       canvas.height = Math.max(canvas.height, h);
     }
-    paint(s.ball, w, h, unit);
+    try {
+      paint(s.ball, w, h, unit);
+    } catch {
+      studio = null;
+      for (const each of [...shown]) each.onFail();
+      return;
+    }
     if (s.canvas.width !== w || s.canvas.height !== h) {
       s.canvas.width = w;
       s.canvas.height = h;

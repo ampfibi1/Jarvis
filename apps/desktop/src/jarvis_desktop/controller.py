@@ -43,7 +43,8 @@ def pairing_link(link: LinkService, code: str) -> str:
     """What the QR code holds: this PC's public key, where to find it, the one-time code.
 
     With a relay it is a web address: a phone's camera opens JARVIS in the browser, and
-    the app reads the same code. After # nothing is sent to the web server.
+    the app reads the same code; without a connection to the relay only the app can use it.
+    After # nothing is sent to the web server.
     """
     parts = {"k": b64(link.identity.public), "c": code}
     if link.relay:
@@ -356,7 +357,7 @@ class Controller:
             code=str(body["code"]),
             expires_at=time.monotonic() + float(body["expires_in_s"]),
             link=pairing_link(link, str(body["code"])),
-            browser=bool(link.relay),
+            browser=link.relay_online,
         )
 
     def devices(self) -> list[dict[str, Any]]:

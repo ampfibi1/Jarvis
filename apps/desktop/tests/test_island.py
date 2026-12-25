@@ -307,13 +307,14 @@ def test_a_stop_a_question_or_a_running_step_matters_more_than_a_voice() -> None
     assert all(0 < murmur(t / 7) < 1.1 for t in range(500))
 
 
-def test_a_white_ball_is_not_taken_for_water() -> None:
+@pytest.mark.parametrize("colour", ["white", "black"])
+def test_a_ball_in_one_colour_is_not_taken_for_water(colour: str) -> None:
     from PIL import Image, ImageDraw
 
-    from jarvis_desktop.island_art import mostly_white
+    from jarvis_desktop.island_art import one_colour
 
     white = Image.new("RGBA", (100, 100))
-    ImageDraw.Draw(white).ellipse((20, 20, 80, 80), fill="white")
-    assert mostly_white(white.convert("RGBa"))
+    ImageDraw.Draw(white).ellipse((20, 20, 80, 80), fill=colour)
+    assert one_colour(white.convert("RGBa"))
     for mode in LOOKS:
-        assert not mostly_white(draw(None, Scene(1.5, (44, 44), 30, LOOKS[mode], 3.0, 5.0)))
+        assert not one_colour(draw(None, Scene(1.5, (44, 44), 30, LOOKS[mode], 3.0, 5.0)))

@@ -29,7 +29,7 @@ def code(resp) -> str:
 
 def test_healthz_needs_no_auth(state: AgentState) -> None:
     c = TestClient(create_app(state), base_url=f"http://127.0.0.1:{PORT}")
-    assert c.get("/v1/healthz").json() == {"ok": True}
+    assert c.get("/v1/healthz").json() == {"ok": True, "app": "JARVIS"}
 
 
 def test_missing_and_wrong_token(state: AgentState) -> None:

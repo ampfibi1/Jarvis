@@ -3,12 +3,12 @@
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:uap10="http://schemas.microsoft.com/appx/manifest/uap/windows10/10"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap3 uap10 desktop desktop4 rescap">
+  IgnorableNamespaces="uap uap5 uap10 desktop desktop4 rescap">
   <Identity Name="$identity" Publisher="$publisher" Version="$version" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>$name</DisplayName>
@@ -17,7 +17,7 @@
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Dependencies>
-    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
   <Resources>
     <Resource Language="en-US" />
@@ -43,12 +43,12 @@
           <desktop:StartupTask TaskId="JARVIS" Enabled="true" DisplayName="$name" />
         </desktop:Extension>
         <!-- The command line, from any folder: jarvis-desktop doctor -->
-        <uap3:Extension Category="windows.appExecutionAlias" Executable="jarvis-desktop.exe"
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="jarvis-desktop.exe"
           EntryPoint="Windows.FullTrustApplication">
-          <uap3:AppExecutionAlias desktop4:Subsystem="console">
-            <desktop:ExecutionAlias Alias="jarvis-desktop.exe" />
-          </uap3:AppExecutionAlias>
-        </uap3:Extension>
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="jarvis-desktop.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
       </Extensions>
     </Application>
   </Applications>

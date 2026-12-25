@@ -49,7 +49,13 @@ export function Surface({ ball, width, height, still, onFail }: SurfaceProps) {
       last = now;
       drawn = ball.version;
       const wide = gl.drawingBufferWidth;
-      paint(ball, wide, gl.drawingBufferHeight, wide / width);
+      try {
+        paint(ball, wide, gl.drawingBufferHeight, wide / width);
+      } catch {
+        cancelAnimationFrame(frame);
+        onFail();
+        return;
+      }
       gl.endFrameEXP();
     };
     frame = requestAnimationFrame(tick);

@@ -27,13 +27,13 @@ from PIL import Image, ImageDraw
 from jarvis_desktop import window_kit as kit
 from jarvis_desktop.island import LARGE, TOP
 from jarvis_desktop.island_window import (
-    _EXCLUDE_FROM_CAPTURE,
     _GWL_EXSTYLE,
     _NOACTIVATE,
     _NOMOVE_NOSIZE_NOACTIVATE,
     _TOOLWINDOW,
     THROUGH_SECONDS,
     _user32,
+    leave_out_of_pictures,
 )
 from jarvis_desktop.note import Action, Note, time_left
 from jarvis_desktop.window_kit import px
@@ -102,7 +102,7 @@ class NoteWindow:
         self.hwnd = int(self.top.wm_frame(), 16)
         style = _user32.GetWindowLongW(self.hwnd, _GWL_EXSTYLE) | _TOOLWINDOW | _NOACTIVATE
         _user32.SetWindowLongW(self.hwnd, _GWL_EXSTYLE, ctypes.c_long(style).value)
-        _user32.SetWindowDisplayAffinity(self.hwnd, _EXCLUDE_FROM_CAPTURE)
+        leave_out_of_pictures(self.hwnd)
         _shell.SetWindowSubclass(self.hwnd, _answer, 1, 0)  # again is the same as once
         kit.round_corners(self.top, kit.BORDER_HI)
 

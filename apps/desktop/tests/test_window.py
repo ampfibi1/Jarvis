@@ -36,6 +36,9 @@ class _Agent:
         return lambda *_a, **_k: (200, {"devices": []})
 
 
+SETTLE = gui.JarvisWindow.settle  # the window below does without
+
+
 @pytest.fixture(scope="module")
 def window(tmp_path_factory: pytest.TempPathFactory) -> Iterator[gui.JarvisWindow]:
     """One for all tests: Tk does not start twice reliably in one program."""
@@ -661,3 +664,48 @@ def test_arabic_reads_from_the_right_in_every_line(window: gui.JarvisWindow) -> 
     label.config(text="Ready")
     assert (label.cget("text"), str(label.cget("font"))) == ("Ready", "")
     label.destroy()
+
+
+# --- when something of this PC is in the way ---------------------------------------------
+
+
+def test_without_internet_the_first_page_says_so_and_offers_the_wifi(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link = SimpleNamespace(online=False, relay="https://relay.example")
+    monkeypatch.setattr(window.c, "runtime", SimpleNamespace(link=link))
+    asked: list[bool] = []
+    monkeypatch.setattr(window.c, "set_direct", asked.append)
+    monkeypatch.setattr(window, "in_background", lambda work, done: done(work()))
+    monkeypatch.setattr(window, "_offline_since", None)
+    window.render(force=True)
+    assert window.qr is not None and "Connecting…" in words(window.body)
+    offer = "Use the same Wi-Fi instead"
+    assert offer not in words(window.body)
+    monkeypatch.setattr(window, "_offline_since", time.monotonic() - gui.OFFLINE_S - 1)
+    window.pair()
+    assert offer in words(window.body)
+    assert any("Check the internet" in w for w in words(window.body))
+    window.use_same_wifi()
+    assert asked == [True] and not window.qr.way_out.winfo_manager()
+    link.online = True  # over the Wi-Fi: only the app can use this code
+    code = Pairing("ABCD2345", time.monotonic() + 60, "https://relay.example/pair#c=A", False)
+    monkeypatch.setattr(window.c, "start_pairing", lambda: code)
+    window.pair()
+    assert "Install the JARVIS app on your phone" in words(window.body)
+
+
+def test_something_stays_on_the_screen_when_windows_refuses_the_ball(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    done: list[str] = []
+    monkeypatch.setattr(window.root, "iconify", lambda: done.append("taskbar"))
+    ball = SimpleNamespace(works=True)
+    monkeypatch.setattr(window, "island", ball)
+    monkeypatch.setattr(window, "_hidden", True)
+    SETTLE(window)
+    assert not done
+    ball.works = False
+    SETTLE(window)
+    SETTLE(window)
+    assert done == ["taskbar"] and not window._hidden

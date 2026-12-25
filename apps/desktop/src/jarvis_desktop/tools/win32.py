@@ -274,6 +274,24 @@ def is_process_elevated() -> bool:  # pragma: no cover - Windows only
     return bool(ctypes.windll.shell32.IsUserAnAdmin())
 
 
+def always_elevated() -> bool:  # pragma: no cover - Windows only
+    """Every program of this Windows account runs as administrator: the account named
+    Administrator, or User Account Control is off. Then there is no normal way to start."""
+    token, kind, size = wintypes.HANDLE(), wintypes.DWORD(), wintypes.DWORD()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), TOKEN_QUERY, ctypes.byref(token)
+    ):
+        return False
+    try:
+        elevation_type, not_split = 18, 1
+        advapi32.GetTokenInformation(
+            token, elevation_type, ctypes.byref(kind), 4, ctypes.byref(size)
+        )
+        return is_process_elevated() and kind.value == not_split
+    finally:
+        kernel32.CloseHandle(token)
+
+
 def _process_info(pid: int) -> tuple[str, bool | None, str | None]:  # pragma: no cover
     """Return (lower-case image basename, elevated?, full image path) for a pid."""
     handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, pid)

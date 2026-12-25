@@ -6,6 +6,7 @@ setup window (server on a background thread, window on the main thread).
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import socket
 import sys
@@ -118,6 +119,16 @@ def claim_port(host: str, port: int) -> socket.socket:
         sock.close()
         raise PortTakenError(f"port {port} is taken") from e
     return sock
+
+
+def free_port(host: str) -> int:
+    """For a PC where another program has ours. The next one must be free too (direct_port)."""
+    for port in (8785, 8805, 18765, 28765, 38765, 48765):
+        with contextlib.suppress(PortTakenError):
+            claim_port(host, port).close()
+            claim_port(host, port + 1).close()
+            return port
+    raise PortTakenError("no free port")
 
 
 def direct_port(settings: Settings) -> int:

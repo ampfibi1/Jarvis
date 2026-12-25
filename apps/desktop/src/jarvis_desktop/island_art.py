@@ -81,8 +81,8 @@ def draw(painter: Painter | None, scene: Scene) -> Image.Image:
     if not corners_clear(data, side, side) or not data[middle * 4 + 3]:
         raise OSError("the graphics driver draws the water wrong")
     picture = Image.frombuffer("RGBa", (side, side), data, "raw", "BGRa", 0, 1)
-    if mostly_white(picture):
-        raise OSError("the graphics driver draws the water white")
+    if one_colour(picture):
+        raise OSError("the graphics driver draws the water white or black")
     return picture
 
 
@@ -93,14 +93,16 @@ def corners_clear(data: bytes, width: int, height: int) -> bool:
     return not any(any(data[i * 4 : i * 4 + 4]) for i in (0, width - 1, last, last + width - 1))
 
 
-def mostly_white(picture: Image.Image) -> bool:
-    """Water has a few white shines; a driver that miscalculates makes all of it white."""
+def one_colour(picture: Image.Image) -> bool:
+    """Water has a few white shines and dark waves; a driver that miscalculates makes all
+    of it white, or black."""
     from PIL import ImageChops
 
     red, green, blue, alpha = picture.split()
-    darkest = ImageChops.darker(ImageChops.darker(red, green), blue)
-    seen = sum(alpha.histogram()[128:])
-    return sum(darkest.histogram()[245:]) > seen / 2
+    solid = alpha.point([0] * 128 + [255] * 128)
+    darkest = ImageChops.darker(ImageChops.darker(red, green), blue).histogram(solid)
+    lightest = ImageChops.lighter(ImageChops.lighter(red, green), blue).histogram(solid)
+    return max(sum(darkest[245:]), sum(lightest[:3])) > sum(darkest) / 2
 
 
 @cache

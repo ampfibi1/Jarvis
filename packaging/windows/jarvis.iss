@@ -61,6 +61,18 @@ Filename: "{sys}\taskkill.exe"; Parameters: "/IM JARVIS.exe /F"; Flags: runhidde
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM jarvis-desktop.exe /F"; Flags: runhidden; RunOnceId: "StopJarvisCli"
 
 [Code]
+// As administrator JARVIS would start as administrator too, and refuse; or, with the password
+// of somebody else, it would be installed for that person. Say so before anything is copied.
+function InitializeSetup(): Boolean;
+begin
+  Result := not IsAdmin or (ExpandConstant('{param:ASADMIN|no}') = 'yes'); // our own tests
+  if not Result then
+    SuppressibleMsgBox('Setup was opened as administrator. JARVIS does not need that, and does ' +
+      'not run that way.' + #13#10#13#10 + 'Close this and open JARVIS-Setup.exe with a normal ' +
+      'double-click. If this message comes again, this Windows account runs everything as ' +
+      'administrator: use a normal account.', mbInformation, MB_OK, IDOK);
+end;
+
 // Updating while JARVIS runs (it starts at sign-in) would leave files locked.
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var

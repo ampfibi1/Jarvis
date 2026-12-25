@@ -226,7 +226,7 @@ class _Web(BaseHTTPRequestHandler):
 def test_a_proxy_is_never_between_jarvis_and_this_pc(tmp_path, monkeypatch) -> None:
     """Offices set one for everything: nothing would work, and it would see the token."""
     from jarvis_desktop.client import AgentClient
-    from jarvis_desktop.gui import _already_running
+    from jarvis_desktop.gui import _port_owner
 
     for name in ("http_proxy", "HTTP_PROXY"):
         monkeypatch.setenv(name, "http://127.0.0.1:9")
@@ -238,7 +238,7 @@ def test_a_proxy_is_never_between_jarvis_and_this_pc(tmp_path, monkeypatch) -> N
         port = server.server_port
         settings = Settings(data_dir=tmp_path, port=port)
         assert AgentClient(settings, "t").status()[0] == 200
-        assert _already_running(settings)
+        assert _port_owner(settings) == "other"  # it answered, and it is not JARVIS
         own = LocalProvider(f"http://127.0.0.1:{port}/v1", "gemma3:12b")
         assert asyncio.run(own.check())["gemma3:12b"]["ok"]
     finally:

@@ -49,7 +49,7 @@ def photograph(monkeypatch, name: str) -> None:
             if len(pictures) < 2 and time.monotonic() > until - 2 + len(pictures):
                 x, y, (w, h) = ball.x, ball.y, ball.size
                 pictures.append(ImageGrab.grab((x, y, x + w, y + h)).convert("RGB"))
-        assert not ball._broken
+        assert ball.works
         middle_x, middle_y = (round(c * ball.scale) for c in ball._ball[:2])
         ball.close()
     finally:

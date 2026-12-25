@@ -14,12 +14,15 @@ from __future__ import annotations
 import argparse
 import contextlib
 import http.client
+import json
 import logging
 import sys
 import threading
 import time
 import tkinter as tk
+import urllib.error
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import datetime
 from functools import partial
 from pathlib import Path
@@ -28,8 +31,8 @@ from typing import Any, Literal
 
 from jarvis_desktop import __version__
 from jarvis_desktop import window_kit as kit
-from jarvis_desktop.client import open_here
-from jarvis_desktop.config import ConfigError, Settings, make_folder
+from jarvis_desktop.client import AgentClient, open_here
+from jarvis_desktop.config import ConfigError, Settings, make_folder, write_setting
 from jarvis_desktop.controller import Controller, Pairing, qr_matrix
 from jarvis_desktop.key_help import KEY_HELP
 from jarvis_desktop.languages import OWN_NAMES, right_to_left, said, tr
@@ -74,6 +77,7 @@ MENU: tuple[tuple[Tab, str], ...] = (
 )
 
 
+OFFLINE_S = 15  # then the first page says why there is no code
 LOG_MAX = 5_000_000  # of the window's log, in bytes; the one before is kept
 
 
@@ -225,13 +229,15 @@ class QrPanel:
         self.canvas.pack()
         self.info_lbl = ttk.Label(self.frame, text="", style="Card.Muted.TLabel")
         self.info_lbl.pack(pady=(px(2), 0))
+        self.way_out = ttk.Frame(self.frame, style="Card.TFrame")  # when no code comes
         self.refresh()
 
     def step_lines(self) -> tuple[tuple[str, str | None, str | None], ...]:
         """(text, link text, link) for each step."""
-        if not self.explain:
+        for_app = self.pairing is not None and not self.pairing.browser
+        if not self.explain and not for_app:
             return ()
-        if self.pairing is not None and self.pairing.browser:
+        if not for_app and self.pairing is not None:
             return (
                 (tr("Scan this with your phone's camera. JARVIS opens."), None, None),
                 (tr("The phone then shows how to keep it as an app"), None, None),
@@ -243,6 +249,7 @@ class QrPanel:
 
     def show(self, pairing: Pairing) -> None:
         self.pairing = pairing
+        self.way_out.pack_forget()
         self.refresh()
         self.tick()
 
@@ -280,6 +287,17 @@ class QrPanel:
                         width=0,
                     )
 
+    def offer(
+        self, message: str, label: str = "", action: Callable[[], None] | None = None
+    ) -> None:
+        """Why there is no code, and what one can do."""
+        self.clear(message)
+        for child in self.way_out.winfo_children():
+            child.destroy()
+        if action is not None:
+            button(self.way_out, label, action).pack()
+            self.way_out.pack(pady=(px(12), 0))
+
     def waiting(self) -> bool:
         """Still on the screen, without a code."""
         return self.pairing is None and bool(self.frame.winfo_exists())
@@ -316,6 +334,7 @@ class JarvisWindow:
         self._known_devices: set[str] | None = None
         self.tab: Tab = "home"
         self._adding = False  # the code for another device is open
+        self._offline_since: float | None = None  # no way for a phone to get here
         self.server_failed: Callable[[], bool] = lambda: False
         self._failure_shown = False
         self.ai_wanted = threading.Event()  # a phone asked for the AI page
@@ -438,6 +457,9 @@ class JarvisWindow:
             self.hide()
         if self._hidden and self.island is None:
             self.show()
+        elif self._hidden and not self.has_ball:  # something of JARVIS must be on the screen
+            self._hidden = False
+            self.root.iconify()
 
     def start_island(self) -> bool:
         if sys.platform != "win32":
@@ -462,6 +484,10 @@ class JarvisWindow:
         except Exception:  # then the window opens like any other
             log.exception("the water between ball and window could not start")
         return True
+
+    @property
+    def has_ball(self) -> bool:
+        return self.island is not None and bool(self.island.works)
 
     def let_through(self, x: int, y: int) -> None:
         """JARVIS is about to use the mouse there. Called from the agent's thread."""
@@ -1358,9 +1384,9 @@ class JarvisWindow:
         if target is None:
             return
         if self.c.link is not None and not self.c.link.online:
-            target.clear(tr("Connecting…"))
-            self.root.after(1000, lambda: self.pair() if target.waiting() else None)
+            self._wait_for_link(target)
             return
+        self._offline_since = None
 
         def done(result: Any) -> None:
             with contextlib.suppress(tk.TclError):  # panel closed meanwhile
@@ -1371,6 +1397,37 @@ class JarvisWindow:
                 target.show(result)
 
         self.in_background(self.c.start_pairing, done)
+
+    def _wait_for_link(self, target: QrPanel) -> None:
+        now = time.monotonic()
+        if self._offline_since is None:
+            self._offline_since = now
+        if now - self._offline_since < OFFLINE_S:
+            target.clear(tr("Connecting…"))
+        elif not target.way_out.winfo_manager():
+            reason = tr(
+                "No connection to the service that connects phones. Check the internet, "
+                "or a VPN or firewall on this PC."
+            )
+            if self.c.settings.relay and not self.c.settings.direct:
+                target.offer(reason, tr("Use the same Wi-Fi instead"), self.use_same_wifi)
+            else:
+                target.clear(reason)
+        self.root.after(1000, lambda: self.pair() if target.waiting() else None)
+
+    def use_same_wifi(self) -> None:
+        """Without internet, or where the network blocks the relay."""
+        target = self.qr
+        if target is not None:
+            target.offer(tr("Connecting…"))
+            target.way_out.pack_forget()
+        self._offline_since = None
+
+        def done(r: Any) -> None:
+            if isinstance(r, Exception):
+                self._explain(tr("The setting could not be changed. Try again."))
+
+        self.in_background(lambda: self.c.set_direct(True), done)
 
     def sure(self, title: str, text: str, action: str) -> bool:
         """Asks before something is removed or ended."""
@@ -1469,8 +1526,8 @@ class JarvisWindow:
         self.root.after(300, self.root.destroy)
 
     def on_close(self) -> None:
-        if self.island is not None:
-            self.hide()  # the bar stays, and opens this window again
+        if self.has_ball:
+            self.hide()  # the ball stays, and opens this window again
             return
         answer = kit.ask(
             self.root,
@@ -1486,12 +1543,58 @@ class JarvisWindow:
         self.shut_down()
 
 
-def _already_running(settings: Settings) -> bool:
+Owner = Literal["ours", "other", "silent", "nobody"]
+
+
+def _port_owner(settings: Settings) -> Owner:
+    """Who answers at the port of JARVIS. "ours": JARVIS of this Windows account. "other":
+    another program, or JARVIS of somebody else who is signed in at this PC."""
     try:
         with open_here(f"http://{settings.address}/v1/healthz", 2) as resp:
-            return bool(resp.status == 200)
-    except (OSError, http.client.HTTPException):  # nothing, or another program
-        return False
+            said = json.loads(resp.read(1000))
+        if not isinstance(said, dict) or said.get("app") != "JARVIS":
+            return "other"
+        # Only the one that this account started knows the token in its folder.
+        return "ours" if AgentClient(settings, timeout_s=5).status()[0] == 200 else "other"
+    except (urllib.error.HTTPError, http.client.HTTPException, ValueError):
+        return "other"
+    except FileNotFoundError:  # no token here: somebody else's
+        return "other"
+    except OSError as e:
+        refused = isinstance(getattr(e, "reason", e), ConnectionRefusedError)
+        return "nobody" if refused else "silent"
+
+
+def _already_running(settings: Settings) -> bool:
+    return _port_owner(settings) == "ours"
+
+
+def _start(settings: Settings) -> Any:
+    """The running parts of JARVIS; None if it runs already. When another program has the
+    port, JARVIS takes a free one and keeps it: nobody has to know what a port is."""
+    from jarvis_desktop.runtime import PortTakenError, Runtime, free_port
+
+    moved = False
+    for n in range(12):
+        owner = _port_owner(settings)
+        if owner == "ours":
+            return None
+        try:
+            return Runtime(settings)
+        except PortTakenError:
+            # Opened twice in a row, the first one is still starting: it says nothing yet.
+            starting = owner in ("silent", "nobody") and n < 10
+            if starting and not (owner == "nobody" and n > 1):  # Windows may keep a port back
+                time.sleep(1)
+                continue
+            if moved:
+                raise
+            moved = True
+            port = free_port(settings.bind_host)
+            log.warning("another program uses the port", extra={"fields": {"port": port}})
+            write_setting(settings.data_dir, "JARVIS_PORT", str(port))
+            settings = replace(settings, port=port)
+    raise PortTakenError(f"port {settings.port} is taken")
 
 
 class ShowRequest:  # pragma: no cover - Windows only
@@ -1566,6 +1669,22 @@ def _show_running(port: int, quiet: bool) -> None:
     )
 
 
+def _admin_text() -> str:
+    from jarvis_desktop.tools import win32
+
+    if win32.always_elevated():
+        return (
+            "This Windows account runs every program as administrator, and JARVIS must not "
+            "have that much power over your PC.\n\nUse JARVIS in a normal Windows account, or "
+            "search the Start menu for 'User Account Control', move the slider up and restart "
+            "the PC."
+        )
+    return (
+        "JARVIS was opened as administrator. Close this, then open JARVIS from the Start menu "
+        "with a normal click."
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="JARVIS")
     parser.add_argument("--minimized", action="store_true", help="start minimized (at sign-in)")
@@ -1578,31 +1697,27 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     _redirect_stdio(settings.data_dir)
     configure_logging(settings.log_level)
-    if _already_running(settings):
-        _show_running(settings.port, ns.minimized)
-        return 0
 
-    from jarvis_desktop.runtime import AdminRefusedError, PortTakenError, Runtime
+    from jarvis_desktop.runtime import AdminRefusedError, PortTakenError
 
     try:
-        runtime = Runtime(settings)
+        runtime = _start(settings)
+        if runtime is None:
+            _show_running(settings.port, ns.minimized)
+            return 0
+        settings = runtime.settings
     except PortTakenError:
-        # Opened twice in a row: the first one is still starting.
-        for _ in range(10):
-            if _already_running(settings):
-                _show_running(settings.port, ns.minimized)
-                return 0
-            time.sleep(1)
         tk.Tk().withdraw()
         messagebox.showerror(
             "JARVIS",
-            f"Another program uses port {settings.port}, which JARVIS needs.\n\n"
+            "Other programs use every connection that JARVIS can use on this PC.\n\n"
             "Restart the PC, then open JARVIS again.",
         )
         return 2
     except AdminRefusedError:
-        tk.Tk().withdraw()
-        messagebox.showerror("JARVIS", "Please start JARVIS normally, not 'as administrator'.")
+        if not ns.minimized:  # not again at every sign-in
+            tk.Tk().withdraw()
+            messagebox.showerror("JARVIS", _admin_text())
         return 2
     except Exception as e:  # bad apps.toml, database problem, ...
         log.exception("could not start the agent")

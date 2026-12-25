@@ -43,6 +43,7 @@ IDLE_MS, ACTIVE_MS, STIRRED_MS = 60, 33, 16  # about 16, 30 and 60 pictures a se
 STILL_MS = 250  # when Windows animations are switched off
 STATUS_SECONDS = 0.2
 THROUGH_SECONDS = 0.4
+REFUSED_SECONDS = 3.0  # then it tries again
 
 _GWL_EXSTYLE = -20
 _LAYERED, _TOOLWINDOW, _NOACTIVATE, _TRANSPARENT = 0x80000, 0x80, 0x08000000, 0x20
@@ -193,6 +194,13 @@ def animations_on() -> bool:
     return bool(on.value)
 
 
+def leave_out_of_pictures(hwnd: int) -> None:
+    """Neither the phone nor the AI sees this window. Before version 2004 Windows 10 would
+    show a black box in its place, so there it stays in the pictures."""
+    if sys.platform == "win32" and sys.getwindowsversion().build >= 19041:
+        _user32.SetWindowDisplayAffinity(hwnd, _EXCLUDE_FROM_CAPTURE)
+
+
 def full_screen_app_in_front() -> bool:
     """A game, film or presentation covers the whole main screen."""
     front = _user32.GetForegroundWindow()
@@ -234,7 +242,8 @@ class IslandWindow:
         self._last = time.monotonic()
         self._shown = True
         self._through_until = 0.0
-        self._broken = False  # Windows does not take the pictures
+        self._refused = 0  # so many times in a row Windows did not take the picture
+        self._again_at = 0.0
         self._job: str | None = None
 
         self.top = tk.Toplevel(root)
@@ -251,11 +260,12 @@ class IslandWindow:
         self.x = self._middle()
         self.y = 0
         self.top.geometry(f"{self.size[0]}x{self.size[1]}+{self.x}+{self.y}")
+        self._style()  # before it shows: else Windows paints a dark box first
         self.top.deiconify()
         self.top.update_idletasks()
         self.hwnd = int(self.top.wm_frame(), 16)
         self._style()
-        _user32.SetWindowDisplayAffinity(self.hwnd, _EXCLUDE_FROM_CAPTURE)
+        leave_out_of_pictures(self.hwnd)
         self.top.bind("<Motion>", self._motion)
         self.top.bind("<ButtonRelease-1>", self._release)
         self.tick()
@@ -266,6 +276,23 @@ class IslandWindow:
         style |= _LAYERED | _TOOLWINDOW | _NOACTIVATE
         style = style | _TRANSPARENT if through else style & ~_TRANSPARENT
         _user32.SetWindowLongW(self.hwnd, _GWL_EXSTYLE, ctypes.c_long(style).value)
+
+    @property
+    def works(self) -> bool:
+        """Windows shows it. One refused picture happens: the screen was just locked."""
+        return self._refused < 3
+
+    def _fit(self) -> None:
+        """Another screen, or another size of everything on it."""
+        scale = max(1.0, _user32.GetDpiForWindow(self.hwnd) / 96)
+        if scale == self.scale:
+            return
+        side = round(SIDE * scale)
+        canvas = _Canvas(side, side)
+        self._canvas.close()
+        self._canvas, self.scale, self.size, self._picture = canvas, scale, (side, side), None
+        self.x = self._middle()
+        self.top.geometry(f"{side}x{side}+{self.x}+{self.y}")
 
     def _middle(self) -> int:
         return int(self.top.winfo_screenwidth() - self.size[0]) // 2
@@ -372,7 +399,7 @@ class IslandWindow:
             self._read_at = now
             self._mode = self._island.mode(self._status(), now)
             shown = self._mode in ("working", "waiting") or not full_screen_app_in_front()
-            shown = shown and not self._away(self._mode) and not self._broken
+            shown = shown and not self._away(self._mode) and now >= self._again_at
             if shown != self._shown:
                 self._shown = shown
                 if shown:
@@ -380,6 +407,7 @@ class IslandWindow:
                     self._style()
                 else:
                     self.top.withdraw()
+            self._fit()
             self.x = self._middle()  # the display may have changed
             if shown:  # other always-on-top windows may have covered it
                 _user32.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, _NOMOVE_NOSIZE_NOACTIVATE)
@@ -442,9 +470,14 @@ class IslandWindow:
             _user32.SetWindowLongW(self.hwnd, _GWL_EXSTYLE, ctypes.c_long(style).value)
             self._style()
             if not self._hand_over():  # no ball is better than a box without a picture
-                log.error("Windows does not take the pictures of the ball")
-                self._broken, self._shown = True, False
+                if not self._refused:
+                    log.error("Windows does not take the pictures of the ball")
+                self._refused += 1
+                self._again_at, self._shown = time.monotonic() + REFUSED_SECONDS, False
                 self.top.withdraw()
+                self._tell()
+                return
+        self._refused = 0
         self._tell()
 
     def _hand_over(self) -> bool:
