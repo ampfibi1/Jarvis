@@ -66,7 +66,9 @@ function probeCredential(): void {
   if (!c || now - lastAuthProbe < 30_000) return;
   lastAuthProbe = now;
   listTasks(apiOf(c), 1)
-    .then((tasks) => store.dispatch({ kind: 'tasks_loaded', tasks }))
+    .then((tasks) => {
+      if (credential === c) store.dispatch({ kind: 'tasks_loaded', tasks });
+    })
     .catch((e) => {
       if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
     });
@@ -150,15 +152,20 @@ function handleEvent(ev: AgentEvent): void {
   if (ev.type === 'resync_required') void refreshTasks();
 }
 
-export async function refreshTasks(limit = 20): Promise<void> {
+/** Whether the PC answered. */
+export async function refreshTasks(limit = 20): Promise<boolean> {
   const c = credential;
-  if (!c) return;
+  if (!c) return false;
   try {
     const tasks = await listTasks(apiOf(c), limit);
+    // Another PC may have been paired meanwhile.
+    if (credential !== c) return false;
     store.dispatch({ kind: 'tasks_loaded', tasks });
+    return true;
   } catch (e) {
     // Offline: the History screen shows what we have.
     if (e instanceof HttpError && e.status === 401 && credential === c) void onCredentialRejected();
+    return false;
   }
 }
 

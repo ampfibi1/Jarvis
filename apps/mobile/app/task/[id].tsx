@@ -1,12 +1,12 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView } from 'react-native';
 
 import { ApprovalCard } from '../../src/features/approvals/ApprovalCard';
 import { TaskTimeline } from '../../src/features/tasks/TaskTimeline';
 import { refreshTasks } from '../../src/services/session';
 import { store, useAppState } from '../../src/state/store';
-import { styles } from '../../src/ui/components';
+import { Empty, styles } from '../../src/ui/components';
 import { PageHeader } from '../../src/ui/Shell';
 import { StatusHero } from '../../src/ui/StatusHero';
 import { colors, space } from '../../src/ui/theme';
@@ -21,9 +21,13 @@ export default function TaskScreen() {
     [approvalsMap, id],
   );
 
+  // In a browser this may be the first page, opened before there is a connection.
+  const online = useAppState((s) => s.connection === 'online');
+  const [missing, setMissing] = useState<{ id: string; answered: boolean } | null>(null);
   useEffect(() => {
-    if (id && !store.getState().tasks[id]) void refreshTasks(50);
-  }, [id]);
+    if (!id || !online || store.getState().tasks[id]) return;
+    void refreshTasks(100).then((answered) => setMissing({ id, answered }));
+  }, [id, online]);
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -36,7 +40,15 @@ export default function TaskScreen() {
         {approvals.map((a) => (
           <ApprovalCard key={a.approval_id} approval={a} />
         ))}
-        {task ? <TaskTimeline task={task} /> : <ActivityIndicator color={colors.muted} style={{ marginTop: 48 }} />}
+        {task ? (
+          <TaskTimeline task={task} />
+        ) : missing?.id === id ? (
+          <Empty icon="history" title={missing.answered ? 'Task not found' : 'Could not load this task'}>
+            {missing.answered ? 'It is not among the latest tasks on the PC' : 'The PC did not answer. Open it again from History'}
+          </Empty>
+        ) : (
+          <ActivityIndicator color={colors.muted} style={{ marginTop: 48 }} />
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );

@@ -688,3 +688,49 @@ def test_half_an_emoji_from_the_ai_breaks_nothing(ai, provider, answer) -> None:
     s = wait_until(ai, lambda s: (s["active_task"] or {}).get("state") in ends)
     assert "Internal error" not in (s["active_task"]["message"] or "")
     assert "cut" in json.dumps(s["active_task"])
+
+
+# --- a Cancel or a pause at the last moment --------------------------------------------
+
+
+@pytest.mark.parametrize("command", ["task.cancel", "task.pause", "control.take"])
+@pytest.mark.parametrize("asks", [True, False])
+def test_nothing_runs_once_cancel_or_pause_was_accepted(
+    ai, ai_state, provider, adapter, monkeypatch, command: str, asks: bool
+) -> None:
+    """It may come while JARVIS looks at the screen for the last time before a step."""
+    window = adapter.add_window("notepad.exe", "Notes")
+    adapter.foreground = window.hwnd
+    if not asks:
+        ai_state.tasks.click_approval = "app"
+        name = "_scope_in_front"
+    else:
+        name = "_approval_context"
+    looks, going = threading.Event(), threading.Event()
+    armed = threading.Event()
+    real = getattr(ai_state.tasks, name)
+
+    def slow(*args: Any) -> Any:
+        if armed.is_set():
+            armed.clear()
+            looks.set()
+            assert going.wait(5)
+        return real(*args)
+
+    monkeypatch.setattr(ai_state.tasks, name, slow)
+    keys = act("keyboard_type", '{"text": "hello", "expected_process": "notepad.exe"}')
+    second = act("keyboard_type", '{"text": "again", "expected_process": "notepad.exe"}')
+    provider.decisions = [keys] if asks else [keys, second]
+    task_id = submit(ai)
+    a = wait_until(ai, lambda s: bool(s["pending_approvals"]))["pending_approvals"][0]
+    armed.set()  # after the OK; without a second question: before the second step
+    decision = "approve" if asks else "approve_task"
+    answer = {k: a[k] for k in ("approval_id", "step_hash")} | {"decision": decision}
+    assert cmd(ai, "approval.respond", answer).status_code == 200
+    assert looks.wait(5)
+    payload = {} if command == "control.take" else {"task_id": task_id}
+    assert cmd(ai, command, payload).status_code == 200
+    before = [c for c in adapter.calls if c[0] == "type_text"]
+    going.set()
+    wait_until(ai, task_state("cancelled" if command == "task.cancel" else "paused"))
+    assert [c for c in adapter.calls if c[0] == "type_text"] == before

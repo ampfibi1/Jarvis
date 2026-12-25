@@ -795,23 +795,13 @@ class TaskManager:
                     opens, opener = True, answer.device_id
             fg_now = (await asyncio.to_thread(self._approval_context, "", {})).get("target_window")
             if waited or fg_now != fg_before:
-                # The screen may have changed since the user looked: never run
-                # a stale approval. Re-observe and re-plan instead.
-                step.state = "skipped"
-                step.error_code = "APPROVAL_STALE"
-                step.finished_at = _now()
-                self._step_event(task, step)
-                task.history.append(
-                    {
-                        "step": step.description,
-                        "result": "not run: the screen changed after approval; "
-                        "re-check and propose it again",
-                    }
-                )
-                return True, None
+                return self._skip_stale(task, step, "the screen changed after approval")
 
-            if tool == "open_application":
-                self._approved_apps.add(str(clean["app"]))
+        # A cancel or a pause may have come while the screen was looked at.
+        if await self._checkpoint(task):
+            return self._skip_stale(task, step, "the task was paused just before it")
+        if needs_approval and tool == "open_application":
+            self._approved_apps.add(str(clean["app"]))
 
         step.state = "running"
         step.started_at = _now()
@@ -848,6 +838,18 @@ class TaskManager:
                 old["text"] = text[:OLD_TEXT] + "… (shortened)"
         summary = result if tool == "read_window" else _summarize_result(result)
         task.history.append({"step": step.description, "tool": tool, "result": summary})
+        return True, None
+
+    def _skip_stale(self, task: Task, step: Step, why: str) -> tuple[bool, None]:
+        """The screen may have changed since somebody looked: never run a stale step.
+        Re-observe and re-plan instead."""
+        step.state = "skipped"
+        step.error_code = "APPROVAL_STALE"
+        step.finished_at = _now()
+        self._step_event(task, step)
+        task.history.append(
+            {"step": step.description, "result": f"not run: {why}; re-check and propose it again"}
+        )
         return True, None
 
     def _scope_in_front(self) -> Scope | None:
