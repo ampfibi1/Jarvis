@@ -113,6 +113,18 @@ jobs:
           name: JARVIS-Setup
           path: apps/desktop/dist/JARVIS-Setup.exe
           retention-days: 30
+      - name: The same without an installer
+        shell: pwsh
+        run: |
+          Compress-Archive dist\jarvis-desktop dist\JARVIS-Windows-Portable.zip
+          Expand-Archive dist\JARVIS-Windows-Portable.zip "$env:RUNNER_TEMP\portable"
+          & "$env:RUNNER_TEMP\portable\jarvis-desktop\jarvis-desktop.exe" doctor
+          if ($LASTEXITCODE -ne 0) { throw "the unpacked program does not work" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JARVIS-Windows-Portable
+          path: apps/desktop/dist/JARVIS-Windows-Portable.zip
+          retention-days: 30
       - name: Pack it for the Microsoft Store
         working-directory: .
         env:
@@ -179,15 +191,28 @@ jobs:
         run: |
           cp android/app/build/outputs/apk/release/app-release.apk JARVIS-Android.apk
           tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          # The same for phones since about 2017: without the parts for other processors.
+          cp JARVIS-Android.apk all.apk
+          zip -qd all.apk 'lib/x86/*' 'lib/x86_64/*' 'lib/armeabi-v7a/*'
+          "$tools/zipalign" -P 16 -f 4 all.apk JARVIS-Android-arm64.apk
           if [ -n "$KEYSTORE" ]; then
             trap 'rm -f "$RUNNER_TEMP/release.keystore"' EXIT
             printf %s "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias "$KS_ALIAS" \
-              --ks-pass env:KS_PASS JARVIS-Android.apk
+            sign() {
+              "$tools/apksigner" sign --ks "$RUNNER_TEMP/release.keystore" --ks-key-alias "$KS_ALIAS" \
+                --ks-pass env:KS_PASS "$1"
+            }
           else
             echo "::warning::No signing key in the secrets: this APK has Android's public debug key."
+            sign() { "$tools/apksigner" sign --ks android/app/debug.keystore --ks-pass pass:android "$1"; }
           fi
-          "$tools/apksigner" verify --print-certs JARVIS-Android.apk
+          for apk in JARVIS-Android.apk JARVIS-Android-arm64.apk; do
+            sign "$apk"
+            "$tools/zipalign" -c -P 16 4 "$apk"
+            "$tools/apksigner" verify --print-certs "$apk"
+          done
+          "$tools/aapt2" dump badging JARVIS-Android-arm64.apk | grep "^native-code: 'arm64-v8a'$"
+          ls -l JARVIS-Android*.apk
       - name: Bundle for Google Play
         # Google Play takes only this form, signed with a key of our own.
         if: github.event_name != 'pull_request'
@@ -212,7 +237,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: JARVIS-Android
-          path: apps/mobile/JARVIS-Android.apk
+          path: |
+            apps/mobile/JARVIS-Android.apk
+            apps/mobile/JARVIS-Android-arm64.apk
           retention-days: 30
 
   # Android's installer refuses a package without saying why, so let a real Android say yes.
@@ -296,7 +323,7 @@ jobs:
           [ -n "$ver" ] || { echo "could not read __version__"; exit 1; }
           echo "tag=v$ver" >> "$GITHUB_OUTPUT"
           files=$(gh release view "v$ver" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
-          if [ "${GITHUB_REF}" = "refs/tags/v$ver" ] && [ "$files" -ge 3 ]; then
+          if [ "${GITHUB_REF}" = "refs/tags/v$ver" ] && [ "$files" -ge 5 ]; then
             # Published from the draft. Other files now would not match the checksums that
             # somebody is just downloading.
             echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -329,14 +356,16 @@ jobs:
       - name: Checksums
         if: steps.v.outputs.publish == 'true'
         working-directory: out
-        run: sha256sum JARVIS-Setup.exe JARVIS-Android.apk | tee SHA256SUMS.txt
+        run: sha256sum JARVIS-Setup.exe JARVIS-Windows-Portable.zip JARVIS-Android.apk JARVIS-Android-arm64.apk | tee SHA256SUMS.txt
       - name: Proof that these files were built here, from this commit
         if: steps.v.outputs.publish == 'true'
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: |
             out/JARVIS-Setup.exe
+            out/JARVIS-Windows-Portable.zip
             out/JARVIS-Android.apk
+            out/JARVIS-Android-arm64.apk
       - uses: softprops/action-gh-release@v2
         if: steps.v.outputs.publish == 'true'
         with:
@@ -346,6 +375,8 @@ jobs:
           name: JARVIS ${{ steps.v.outputs.tag }}
           files: |
             out/JARVIS-Setup.exe
+            out/JARVIS-Windows-Portable.zip
             out/JARVIS-Android.apk
+            out/JARVIS-Android-arm64.apk
             out/SHA256SUMS.txt
           body: ${{ steps.v.outputs.notes }}

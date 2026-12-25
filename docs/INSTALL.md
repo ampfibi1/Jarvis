@@ -2,6 +2,19 @@
 
 You need a Windows 10/11 PC, a phone (or any device with a browser), and a free AI key. It takes about 5 minutes, and there is nothing else to install and no JARVIS account. After that, the phone controls the PC from anywhere. Only devices you pair can control it.
 
+## Which one for which device
+
+| Device | Take this |
+|---|---|
+| **Windows 10/11 PC** that is to be controlled | The one line below, or **JARVIS-Setup.exe** |
+| The same, without installing | **JARVIS-Windows-Portable.zip**: unpack it and start `JARVIS.exe` |
+| **Android phone** from about 2017 on | **JARVIS-Android-arm64.apk** (small), or the browser |
+| Older or unknown Android | **JARVIS-Android.apk** (for every processor) |
+| **iPhone, iPad** | The browser, then **Add to Home Screen** |
+| **Linux, Mac, Chromebook**, another Windows PC as the remote | The browser (Chrome or Edge), then **Install** |
+
+All files are on the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest). JARVIS can control Windows PCs only; every other device is the remote for it.
+
 ## On the PC
 
 1. Install JARVIS, one of two ways:
@@ -54,7 +67,11 @@ To keep it as an app, with its own icon and window:
 - **Android, Windows, Mac, Chromebook** (Chrome or Edge): press **Install** on JARVIS' first page. The browser installs it; there is no file to download and nothing to allow. On Android use Chrome, not the camera's small preview window.
 - **iPhone and iPad:** tap **Share → Add to Home Screen**. Open JARVIS from the Home Screen, tap **Scan QR code** and point at the code on the PC. The icon is an app of its own, so it has to be connected itself, also when Safari was connected before.
 
-**With the Android app file:** download **JARVIS-Android.apk** from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest), open it, and allow your browser to install apps when Android asks. Open JARVIS, tap **Scan QR code** and point at the code on the PC. That is all. The app keeps its key in the phone's protected storage and connects directly when both are on the same Wi-Fi and that is switched on, which the browser version cannot. Android asks before it installs files from outside the Play Store.
+**With the Android app file:** download **JARVIS-Android-arm64.apk** (or **JARVIS-Android.apk** for an old phone) from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest), open it, and allow your browser to install apps when Android asks. Open JARVIS, tap **Scan QR code** and point at the code on the PC. That is all. The app keeps its key in the phone's protected storage and connects directly when both are on the same Wi-Fi and that is switched on, which the browser version cannot. Android asks before it installs files from outside the Play Store.
+
+**Different networks are fine.** The PC on Wi-Fi and the phone on mobile data, or on another Wi-Fi in another country: there is nothing to set up. Both connect to the relay, which passes on what it cannot read. The picture of the PC comes as soon as something changes, mostly only the changed part, so it needs little data.
+
+**Did the Android app close right after pairing?** Versions 0.8 to 0.11 did that. Install 0.12 over it; there is no need to delete anything.
 
 **Updating from 0.8 or older:** install the new version on the PC and the phone, then scan the new QR code once. JARVIS no longer needs Tailscale; you can keep it or remove it.
 
