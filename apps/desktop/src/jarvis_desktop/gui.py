@@ -63,6 +63,7 @@ log = logging.getLogger("jarvis_desktop")
 LOCAL = "local"  # the page for the user's own AI, next to the key services
 OWN_AI = "An AI on this PC"
 RELEASES_URL = "https://github.com/ampfibi1/Jarvis/releases/latest"
+REPORT_URL = "https://github.com/ampfibi1/Jarvis/issues/new?template=bug.yml"
 TALK_KEYS = ("Ctrl", "Alt", "J")
 MICROPHONE_SETTINGS = "ms-settings:privacy-microphone"
 VOICE_SETTINGS = "ms-settings:speech"
@@ -1366,6 +1367,12 @@ class JarvisWindow:
                 self.toggle_island,
             )
         rows.row(tr("Version"), __version__)
+        side = rows.row(
+            tr("Report a bad answer"),
+            tr("Harmful, offensive or wrong. Everyone can read reports: leave out private things"),
+        )
+        self.report_btn = button(side, tr("Report"), _open(REPORT_URL))
+        self.report_btn.pack()
         side = rows.row(
             tr("Quit JARVIS"), tr("Your phone cannot use this PC until you start it again")
         )

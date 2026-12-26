@@ -16,6 +16,7 @@ JARVIS is a free, open-source program. It has no accounts, no advertising, no tr
 - **Your paired devices.** They see the PC's screen and your tasks. What they exchange with the PC is encrypted from end to end.
 - **The relay**, a small server that connects the phone with the PC when they are not in the same place. It passes on encrypted messages, cannot read them, and stores neither messages nor logs. It runs at Cloudflare, which like any network company sees the internet addresses of both sides. You can run your own.
 - **The voice of your phone or browser.** Answers are read aloud by the device; some browsers send the text to their maker for that.
+- **Reports you write.** "Report a bad answer" only opens a page on GitHub in your browser. JARVIS adds nothing to it, and what you send there is public.
 
 ## Microphone and camera
 

@@ -16,7 +16,7 @@ An installer downloaded with a browser keeps its warning, also with most bought 
 
 The build makes the package by itself (**JARVIS-Microsoft-Store** in the build's artifacts) and tests on a fresh Windows that it installs, opens and works.
 
-Once:
+Once (done in December 2026: the name "JARVIS Voice PC Control" is reserved, and the build uses its values):
 
 1. Open [storedeveloper.microsoft.com](https://storedeveloper.microsoft.com), choose **Individual** and create the account. It is free. Microsoft checks an identity card and a selfie.
 2. In Partner Center choose **New product → MSIX or PWA app** and reserve a name. "JARVIS" alone is probably taken, and it is a known name from films, so prepare another, for example "JARVIS Voice PC Control".
@@ -31,10 +31,25 @@ Once:
 
 For each version:
 
-1. Take `JARVIS.msix` from the build of `main` and upload it.
+1. Take `JARVIS.msix` from the build of `main` and upload it. The reserved name is lost when nothing is submitted within three months.
 2. Privacy policy: `https://github.com/ampfibi1/Jarvis/blob/main/docs/PRIVACY.md`
 3. When asked why it needs **runFullTrust**: *"JARVIS is a desktop assistant. It reads the buttons of other windows through UI Automation and clicks and types for the user, who approves it in the app or on a paired phone. This needs a full-trust desktop app."*
 4. Notes for the testers: *"No account is needed. Press 'Use this PC', then 'Talk'. Talking needs a free Google Gemini key; opening apps by typing does not. Emergency stop: Ctrl+Alt+Shift+S."*
+
+5. Say that the app uses **live generative AI** where the form asks for it. The [Store's rules](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) (11.16) also want this in the description, and a way to report bad answers: **Settings → Report a bad answer** in JARVIS. Read these reports and act on them.
+6. Pictures: PNG, [at least 1366 x 768](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/screenshots-and-images), with invented data only.
+
+Description (the first paragraph has to say what the app depends on, rule 10.2.4):
+
+> JARVIS needs an internet connection and an AI key of your own for spoken and longer tasks. A free key from Google Gemini or OpenRouter is enough; keys for Claude, OpenAI or Grok work too. Simple commands such as "open Notepad" work without a key.
+>
+> Say or type what you want, and JARVIS does it on your PC: it opens apps, presses the right buttons, fills in forms and checks that it worked. Use the microphone of the PC, or your phone as a remote from anywhere.
+>
+> You stay in control. JARVIS asks before risky steps, the microphone is on only after you press Talk, and Ctrl+Alt+Shift+S stops everything.
+>
+> JARVIS uses live generative AI. Its answers can be wrong, so check important results. While a task runs, pictures of your screen are sent to the AI service you chose. Report a bad answer under Settings.
+>
+> Free and open source. No account, no advertising, no tracking.
 
 Microsoft can refuse an app. The reason decides what comes next; [SignPath](https://signpath.org) signs open-source installers for free after an application, but their warning goes away only with time.
 

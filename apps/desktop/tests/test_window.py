@@ -250,6 +250,18 @@ def test_the_switch_to_be_asked_before_every_click(window: gui.JarvisWindow) -> 
         window.c.runtime = None
 
 
+def test_a_bad_answer_can_be_reported(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Microsoft Store asks this of every app with an AI."""
+    opened: list[str] = []
+    monkeypatch.setattr(gui.package, "open_page", opened.append)
+    paired(window)
+    window.go("settings")
+    window.report_btn.invoke()
+    assert opened == [gui.REPORT_URL]
+
+
 def test_the_water_ball_draws_and_ends_with_its_page(window: gui.JarvisWindow) -> None:
     ball = WaterBall(window.root, 40, lambda: {"state": "ready"})
     try:

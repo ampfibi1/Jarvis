@@ -1,4 +1,4 @@
-name: Something doesn't work
+name: Something doesn't work, or a bad answer
 description: Tell us what you said and what JARVIS did
 labels: [bug]
 body:
@@ -20,5 +20,5 @@ body:
     id: doctor
     attributes:
       label: Output of "jarvis-desktop doctor" (optional)
-      description: It prints counts only. Never paste your Gemini key or private screenshots.
+      description: It prints counts only. Never paste an AI key or private screenshots.
       render: text
