@@ -337,6 +337,30 @@ class Controller:
         if self.runtime is not None:
             self.runtime.state.tasks.click_approval = mode
 
+    def set_full_access(self, on: bool) -> None:
+        """The AI does what is asked without asking for an OK. Counts at once."""
+        write_setting(self.settings.data_dir, "JARVIS_FULL_ACCESS", "true" if on else "false")
+        self.settings = replace(self.settings, full_access=on)
+        if self.runtime is not None:
+            self.runtime.executor.full_access = on
+            self.runtime.audit.write("full_access", on=on)
+            self.runtime.state.tell_status()
+
+    # --- one phone only ------------------------------------------------------
+    @property
+    def handed_to(self) -> dict[str, Any] | None:
+        """The phone that alone may use JARVIS now: {"device_id", "name"}."""
+        found = (self.live_status() or {}).get("handed_to")
+        return found if isinstance(found, dict) else None
+
+    def hand_over(self, device_id: str | None) -> bool:
+        """Only this phone uses JARVIS from now on; None: the PC and all phones again."""
+        if self.runtime is None:
+            return False
+        write_setting(self.settings.data_dir, "JARVIS_HANDED_TO", device_id or "")
+        done: bool = self.runtime.state.hand_over(device_id)
+        return done
+
     # --- talking at this PC -------------------------------------------------
     def talk(self) -> Talk:
         """A conversation through the microphone of this PC. Off until it is started."""

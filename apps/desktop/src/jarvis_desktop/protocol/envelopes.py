@@ -51,6 +51,7 @@ class ErrorCode(StrEnum):
     PLANNER_UNAVAILABLE = "PLANNER_UNAVAILABLE"
     PLANNER_ERROR = "PLANNER_ERROR"
     UNSUPPORTED_MEDIA = "UNSUPPORTED_MEDIA"
+    HANDED_OVER = "HANDED_OVER"
 
 
 HTTP_STATUS: dict[ErrorCode, int] = {
@@ -88,6 +89,7 @@ HTTP_STATUS: dict[ErrorCode, int] = {
     ErrorCode.PLANNER_UNAVAILABLE: 503,
     ErrorCode.PLANNER_ERROR: 502,
     ErrorCode.UNSUPPORTED_MEDIA: 415,
+    ErrorCode.HANDED_OVER: 409,
 }
 
 
@@ -114,6 +116,7 @@ CommandType = Literal[
     "task.pause",
     "task.resume",
     "task.answer",
+    "task.say",
     "approval.respond",
     "control.take",
     "control.release",
@@ -178,6 +181,13 @@ class TaskRefPayload(_Strict):
 class TaskAnswerPayload(_Strict):
     task_id: UUID
     answer: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+class TaskSayPayload(_Strict):
+    """What the user said while the task was running."""
+
+    task_id: UUID
+    text: Annotated[str, Field(min_length=1, max_length=2000)]
 
 
 class ApprovalRespondPayload(_Strict):

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import ctypes
 import struct
+import sys
 import threading
 
 import pytest
@@ -31,6 +32,21 @@ def test_unicode_inputs_bangla_and_surrogates() -> None:
     assert scans == [0x0986, 0xD83D, 0xDE00]
     assert all(i.u.ki.dwFlags & win32.KEYEVENTF_UNICODE for i in inputs)
     assert all(i.u.ki.dwFlags & win32.KEYEVENTF_KEYUP for i in inputs[1::2])
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+def test_alt_tab_holds_alt_until_tab_was_pressed(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent: list[tuple[int, bool]] = []
+    monkeypatch.setattr(
+        win32.Win32DesktopAdapter,
+        "_send",
+        lambda _self, inputs: sent.extend(
+            (i.u.ki.wVk, bool(i.u.ki.dwFlags & win32.KEYEVENTF_KEYUP)) for i in inputs
+        ),
+    )
+    win32.Win32DesktopAdapter(threading.Event()).press_keys(["alt", "tab"])
+    alt, tab = win32.VK_CODES["alt"], win32.VK_CODES["tab"]
+    assert sent == [(alt, False), (tab, False), (tab, True), (alt, True)]
 
 
 def test_vk_input_extended_flag() -> None:

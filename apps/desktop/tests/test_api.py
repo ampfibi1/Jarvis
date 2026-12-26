@@ -307,7 +307,7 @@ def test_approval_required_actions_do_not_execute(invoke, adapter) -> None:
 
 def test_denied_hotkeys(invoke, adapter) -> None:
     _focus_notepad(adapter)
-    assert code(invoke("keyboard_hotkey", {"keys": ["win", "r"]})) == "INVALID_ARGS"
+    assert code(invoke("keyboard_hotkey", {"keys": ["win", "r"]})) == "POLICY_DENIED"
     assert code(invoke("keyboard_hotkey", {"keys": ["ctrl", "shift", "esc"]})) == "POLICY_DENIED"
     assert code(invoke("keyboard_hotkey", {"keys": ["alt", "tab"]})) == "POLICY_DENIED"
 

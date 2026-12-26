@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
 import {
   Pressable,
+  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -8,7 +9,7 @@ import {
   type LayoutChangeEvent,
 } from 'react-native';
 
-import { MAX_KEYBOARD_TYPE_LEN, type ManualInputPayload } from '../../protocol/types';
+import type { ManualInputPayload } from '../../protocol/types';
 import {
   describeError,
   manualInput,
@@ -22,8 +23,6 @@ import {
   Dot,
   ErrorText,
   IconButton,
-  Input,
-  Segmented,
   styles,
   useControlHeight,
 } from '../../ui/components';
@@ -34,77 +33,53 @@ import { useLayout } from '../../ui/useLayout';
 import { movePointer, screenCenter, screenToView, scrollNotches, viewToScreen } from './coords';
 import { CursorMarker, FullScreen } from './FullScreen';
 import { InputQueue } from './inputQueue';
+import { KeyPad, Shortcuts, TypeLine } from './KeyPads';
+import { usePcKeys } from './pcKeys';
 import { PcPicture } from './PcPicture';
 import { PICTURE_MOUSE, usePictureMouse } from './pictureMouse';
+import { useHandedAway } from '../handover';
 import { Touchpad, type TouchpadHandlers } from './Touchpad';
 import { useLiveScreen } from './useLiveScreen';
-import { fromLeft, later, t } from '../../i18n/language';
+import { fromLeft, t } from '../../i18n/language';
 
 export { REFRESH_MS, SCREEN_MAX_WIDTH } from './useLiveScreen';
 const SCROLL_NOTCHES = 3;
 
-type TapMode = 'click' | 'double' | 'right';
-const CONTROL_HINT: Record<TapMode, string> = {
-  click: later('You have control. Press the picture to click there'),
-  double: later('You have control. Press the picture to double-click there'),
-  right: later('You have control. Press the picture to right-click there'),
-};
-const TAP_MODES: Array<{ value: TapMode; label: string }> = [
-  { value: 'click', label: later('Click') },
-  { value: 'double', label: later('Double') },
-  { value: 'right', label: later('Right') },
-];
-/** Keys and shortcuts the agent allows in manual control (see tools/keys.py, policy.py). */
-const KEYS: Array<{ key: string; label: string }> = [
-  { key: 'esc', label: 'Esc' },
-  { key: 'tab', label: 'Tab' },
-  { key: 'delete', label: 'Del' },
-  { key: 'up', label: '↑' },
-  { key: 'down', label: '↓' },
-  { key: 'left', label: '←' },
-  { key: 'right', label: '→' },
-];
-const HOTKEYS: Array<{ keys: string[]; label: string }> = [
-  { keys: ['ctrl', 'c'], label: later('Copy') },
-  { keys: ['ctrl', 'v'], label: later('Paste') },
-  { keys: ['ctrl', 'z'], label: later('Undo') },
-  { keys: ['ctrl', 'a'], label: later('Select all') },
-];
-
 /**
- * The PC's screen, live while this page is in front, plus manual control while the human owns control.
+ * The PC's screen, live while this page is in front, plus manual control while the human owns
+ * control. On a phone the picture stays at the top and only what is below it moves.
  */
-export function ScreenPanel({
-  onTouchpadActive,
-}: {
-  /** Lets the page stop scrolling while a finger is on the touchpad. */
-  onTouchpadActive?: (active: boolean) => void;
-} = {}) {
+export function ScreenPanel() {
   const shot = useAppState((s) => s.screenshot);
   const owner = useAppState((s) => s.controlOwner);
   const online = useAppState((s) => s.connection === 'online');
+  const allKeys = useAppState((s) => s.status?.all_keys === true);
   const [layout, setLayout] = useState({ viewWidth: 0, viewHeight: 0 });
   const [auto, setAuto] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [text, setText] = useState('');
   const [lastTap, setLastTap] = useState<{ x: number; y: number } | null>(null);
-  const [tapMode, setTapMode] = useState<TapMode>('click');
+  const [writing, setWriting] = useState(false);
+  /** While a finger is on the touchpad, the page must not scroll under it. */
+  const [padActive, setPadActive] = useState(false);
+  const [room, setRoom] = useState(0);
   const [full, setFull] = useState(false);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
   const cursorRef = useRef<{ x: number; y: number } | null>(null);
   const scrollRest = useRef(0);
   const shotRef = useRef(shot);
   shotRef.current = shot;
-  const inControl = owner === 'human';
+  const away = useHandedAway();
+  const inControl = owner === 'human' && away === null;
 
   const desktop = useLayout() === 'desktop';
   const height = useControlHeight();
 
-  const { refresh, kick, error: screenError } = useLiveScreen(auto);
+  const { refresh, kick, error: screenError } = useLiveScreen(auto && away === null);
 
   // Every input goes through one queue: moves are merged, clicks keep their
   // order, and the picture refreshes right after each click, key or scroll.
+  const keysRef = useRef<ReturnType<typeof usePcKeys> | null>(null);
   const kickRef = useRef(kick);
   kickRef.current = kick;
   const queue = useMemo(
@@ -113,8 +88,7 @@ export function ScreenPanel({
         (p) => manualInput(p),
         (e, p) => {
           setError(describeError(e));
-          // Not to be typed again by hand, unless something new is there already.
-          if (p.tool === 'keyboard_type') setText((now) => now || p.args.text);
+          if (p.tool === 'keyboard_type') keysRef.current?.giveBack(p.args.text);
         },
         (p) => {
           if (p.tool !== 'mouse_move') kickRef.current(p.tool === 'mouse_scroll' ? 0 : 150);
@@ -124,6 +98,7 @@ export function ScreenPanel({
   );
   useEffect(() => {
     if (!inControl) queue.clear();
+    if (!inControl) keysRef.current?.release();
   }, [inControl, queue]);
 
   const placeCursor = (pt: { x: number; y: number }) => {
@@ -164,6 +139,8 @@ export function ScreenPanel({
     setError(null);
     queue.push(p);
   };
+  const keys = usePcKeys(send);
+  keysRef.current = keys;
   const act = async (key: string, fn: () => Promise<unknown>) => {
     setBusy(key);
     setError(null);
@@ -188,11 +165,10 @@ export function ScreenPanel({
       args: {
         x: pt.x,
         y: pt.y,
-        button: right || tapMode === 'right' ? 'right' : 'left',
-        count: tapMode === 'double' ? 2 : 1,
+        button: right ? 'right' : 'left',
+        count: 1,
       },
     });
-    if (tapMode !== 'click') setTapMode('click'); // one-shot, like a long-press menu
   };
   const onTap = (e: GestureResponderEvent) =>
     clickPicture(e.nativeEvent.locationX, e.nativeEvent.locationY, false, false);
@@ -217,16 +193,13 @@ export function ScreenPanel({
   const aspect = shot ? shot.width / shot.height : 16 / 9;
   const marker = shot && cursor ? screenToView(cursor, shot, layout) : null;
 
-  const scroll = (notches: number) =>
-    shot && send({ tool: 'mouse_scroll', args: { ...screenCenter(shot), notches } });
-  const typeText = () => {
-    // Newlines would act as Enter; the agent rejects them and control chars.
-    const clean = text.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
-    if (!clean) return;
-    send({ tool: 'keyboard_type', args: { text: clean } });
-    setText('');
+  const scroll = (notches: number) => {
+    const pt = currentCursor();
+    if (pt) send({ tool: 'mouse_scroll', args: { ...pt, notches } });
   };
-  const pressKey = (key: string) => send({ tool: 'keyboard_press', args: { key } });
+
+  // Never more than about half of the page, or there is no place for the buttons under it.
+  const fits = !desktop && room > 0 ? { width: '100%' as const, maxWidth: room * 0.5 * aspect, alignSelf: 'center' as const } : null;
 
   const toolbar = (
     <View style={[styles.row, { justifyContent: 'space-between' }]}>
@@ -242,7 +215,7 @@ export function ScreenPanel({
           title={t('Take control')}
           icon="pointer"
           busy={busy === 'take'}
-          disabled={!online}
+          disabled={!online || away !== null}
           onPress={() => void act('take', takeControl)}
         />
       )}
@@ -255,13 +228,22 @@ export function ScreenPanel({
           <Dot tone={auto && online ? 'ok' : 'neutral'} size={6} />
           <Text style={[type.secondary, font.medium]}>{auto ? t('Live') : t('Not live')}</Text>
         </Tap>
-        <IconButton
-          icon="refresh"
-          title={t('Refresh')}
-          size={height}
-          disabled={!online}
-          onPress={() => void refresh()}
-        />
+        {inControl ? (
+          <IconButton
+            icon="keyboard"
+            title={writing ? t('Hide the keyboard') : t('Keyboard')}
+            size={height}
+            onPress={() => setWriting((w) => !w)}
+          />
+        ) : (
+          <IconButton
+            icon="refresh"
+            title={t('Refresh')}
+            size={height}
+            disabled={!online}
+            onPress={() => void refresh()}
+          />
+        )}
         <IconButton icon="expand" title={t('Full screen')} size={height} onPress={() => setFull(true)} />
       </View>
     </View>
@@ -271,7 +253,7 @@ export function ScreenPanel({
     <Pressable
       onPress={PICTURE_MOUSE ? undefined : onTap}
       disabled={!inControl}
-      style={[st.picture, inControl ? { borderColor: colors.amber } : null]}
+      style={[st.picture, inControl ? { borderColor: colors.amber } : null, fits]}
     >
       {/* locationX/Y are relative to this view (the Image fills it exactly). */}
       <View
@@ -296,7 +278,7 @@ export function ScreenPanel({
     <View style={st.caption}>
       <Text style={[type.small, { flexShrink: 1 }]}>
         {inControl
-          ? t(CONTROL_HINT[tapMode]) + (lastTap ? ` (${lastTap.x}, ${lastTap.y})` : '')
+          ? t('You have control. Press the picture to click there')
           : t('View only. Take control to click and type; the AI pauses while you do')}
       </Text>
       {shot ? (
@@ -307,125 +289,76 @@ export function ScreenPanel({
     </View>
   );
 
+  // A phone held sideways: the buttons first, the touchpad below them.
+  const low = !desktop && room > 0 && room < 400;
+  // The touchpad takes the room that is left, and the buttons stay near the thumb.
   const mouse = (
-    <Card style={{ gap: space.md }}>
-      <Text style={type.heading}>{t('Mouse')}</Text>
-      <View style={{ gap: space.sm }}>
-        <Touchpad {...pad} onActive={onTouchpadActive} style={[st.pad, { height: desktop ? 150 : 190 }]}>
-          <Text selectable={false} pointerEvents="none" style={[type.small, { textAlign: 'center' }]}>
-            {t('Drag to move, tap to click\nTwo fingers: drag to scroll, tap to right-click')}
-          </Text>
-        </Touchpad>
-        <View style={[fromLeft(), { gap: space.sm }]}>
-          <Button
-            title={t('Left click')}
-            variant="secondary"
-            style={{ flex: 1, paddingHorizontal: 4 }}
-            onPress={() => clickAtCursor('left', 1)}
-          />
-          <Button
-            title={t('Double')}
-            variant="secondary"
-            style={{ flex: 1, paddingHorizontal: 4 }}
-            onPress={() => clickAtCursor('left', 2)}
-          />
-          <Button
-            title={t('Right click')}
-            variant="secondary"
-            style={{ flex: 1, paddingHorizontal: 4 }}
-            onPress={() => clickAtCursor('right', 1)}
-          />
-        </View>
+    <View style={[{ gap: space.sm }, desktop ? null : { flexGrow: 1 }, low ? { flexDirection: 'column-reverse' } : null]}>
+      <Touchpad {...pad} onActive={setPadActive} style={[st.pad, desktop ? { height: 150 } : { minHeight: 170, maxHeight: 360, flexGrow: 1 }]}>
+        <Text selectable={false} pointerEvents="none" style={[type.small, { textAlign: 'center' }]}>
+          {t('Drag to move, tap to click\nTwo fingers: drag to scroll, tap to right-click')}
+        </Text>
+      </Touchpad>
+      <View style={[fromLeft(), { gap: space.sm, flexWrap: 'wrap' }]}>
+        <MouseButton title={t('Left click')} onPress={() => clickAtCursor('left', 1)} />
+        <MouseButton title={t('Double click')} onPress={() => clickAtCursor('left', 2)} />
+        <MouseButton title={t('Right click')} onPress={() => clickAtCursor('right', 1)} />
       </View>
-      <View style={{ gap: 6 }}>
-        <Text style={type.small}>{desktop ? t('A click on the picture does') : t('A tap on the picture does')}</Text>
-        <Segmented
-          options={TAP_MODES.map((m) => ({ ...m, label: t(m.label) }))}
-          value={tapMode}
-          onChange={setTapMode}
-        />
+      <View style={[fromLeft(), { gap: space.sm, flexWrap: 'wrap' }]}>
+        <MouseButton title={t('Scroll up')} onPress={() => scroll(SCROLL_NOTCHES)} />
+        <MouseButton title={t('Scroll down')} onPress={() => scroll(-SCROLL_NOTCHES)} />
       </View>
-      <View style={styles.row}>
-        <Button
-          title={t('Scroll up')}
-          variant="secondary"
-          style={{ flex: 1 }}
-          disabled={!shot}
-          onPress={() => scroll(SCROLL_NOTCHES)}
-        />
-        <Button
-          title={t('Scroll down')}
-          variant="secondary"
-          style={{ flex: 1 }}
-          disabled={!shot}
-          onPress={() => scroll(-SCROLL_NOTCHES)}
-        />
-      </View>
-    </Card>
+    </View>
   );
-
-  const keyboard = (
-    <Card style={{ gap: space.md }}>
-      <Text style={type.heading}>{t('Keyboard')}</Text>
-      <View style={styles.row}>
-        <View style={{ flex: 1 }}>
-          <Input
-            value={text}
-            onChangeText={setText}
-            placeholder={t('Text to type on the PC')}
-            maxLength={MAX_KEYBOARD_TYPE_LEN}
-            onSubmitEditing={typeText}
-            blurOnSubmit={false}
-          />
-        </View>
-        <Button title={t('Type')} disabled={!text} onPress={typeText} />
-      </View>
-      <View style={[st.keys, fromLeft()]}>
-        <Key label={t('Enter')} wide onPress={() => pressKey('enter')} />
-        <Key label={t('Backspace')} wide onPress={() => pressKey('backspace')} />
-        {KEYS.map((k) => (
-          <Key key={k.key} label={k.label} onPress={() => pressKey(k.key)} />
-        ))}
-      </View>
-      <View style={st.keys}>
-        {HOTKEYS.map((h) => (
-          <Key
-            key={h.label}
-            label={t(h.label)}
-            wide
-            onPress={() => send({ tool: 'keyboard_hotkey', args: { keys: h.keys } })}
-          />
-        ))}
-      </View>
-    </Card>
-  );
+  const typing = inControl && writing;
+  // The notice above says who has the PC; an old picture here would only mislead.
+  if (away !== null) return null;
+  const problem = <ErrorText>{error ?? screenError}</ErrorText>;
 
   return (
-    <View style={{ gap: space.md }}>
+    <View style={desktop ? null : { flex: 1, minHeight: 0 }} onLayout={(e) => setRoom(e.nativeEvent.layout.height)}>
       {desktop ? (
         <View style={{ flexDirection: 'row', gap: space.xl, alignItems: 'flex-start' }}>
           <View style={{ flex: 1, gap: space.md, minWidth: 0 }}>
             {toolbar}
             {pictureBox}
             {caption}
-            <ErrorText>{error ?? screenError}</ErrorText>
+            {problem}
           </View>
           {inControl ? (
             <FadeIn style={{ width: 320, gap: space.lg }}>
-              {mouse}
-              {keyboard}
+              <Card>{mouse}</Card>
+              {typing ? (
+                <Card style={{ gap: space.md }}>
+                  <TypeLine keys={keys} autoFocus />
+                  <KeyPad keys={keys} all={allKeys} />
+                  <Shortcuts keys={keys} all={allKeys} />
+                </Card>
+              ) : null}
             </FadeIn>
           ) : null}
         </View>
       ) : (
         <>
-          {toolbar}
-          {pictureBox}
-          {caption}
-          {inControl ? mouse : null}
-          {/* Below the touchpad, so a message never shifts the pad under a finger. */}
-          <ErrorText>{error ?? screenError}</ErrorText>
-          {inControl ? keyboard : null}
+          <View style={{ gap: space.md }}>
+            {toolbar}
+            {pictureBox}
+            {/* Right below the picture: both stay in sight above the phone's keyboard. */}
+            {typing ? <TypeLine keys={keys} autoFocus /> : null}
+          </View>
+          <ScrollView
+            style={{ flex: 1, minHeight: 0 }}
+            contentContainerStyle={{ flexGrow: 1, gap: space.md, paddingVertical: space.md }}
+            keyboardShouldPersistTaps="handled"
+            scrollEnabled={!padActive}
+          >
+            {typing ? <KeyPad keys={keys} all={allKeys} oneRow /> : null}
+            {typing ? <Shortcuts keys={keys} all={allKeys} oneRow /> : null}
+            {inControl ? mouse : null}
+            {/* Below the touchpad, so a message never shifts the pad under a finger. */}
+            {problem}
+            {caption}
+          </ScrollView>
         </>
       )}
       <FullScreen
@@ -436,28 +369,15 @@ export function ScreenPanel({
         inControl={inControl}
         handlers={pad}
         onClick={clickAtCursor}
+        keys={keys}
+        allKeys={allKeys}
       />
     </View>
   );
 }
 
-/** One key, drawn as a keycap. */
-function Key({ label, wide, onPress }: { label: string; wide?: boolean; onPress: () => void }) {
-  const height = useControlHeight();
-  return (
-    <Tap
-      title={label}
-      onPress={onPress}
-      look={({ pressed, hovered }) => [
-        st.key,
-        { height, minWidth: height, paddingHorizontal: wide ? 12 : 8 },
-        hovered || pressed ? { backgroundColor: colors.hover } : null,
-        pressed ? { borderBottomWidth: 1, marginTop: 1 } : null,
-      ]}
-    >
-      <Text style={[type.small, font.medium, { color: colors.text }]}>{label}</Text>
-    </Tap>
-  );
+function MouseButton({ title, onPress }: { title: string; onPress: () => void }) {
+  return <Button title={title} variant="secondary" style={{ flexGrow: 1, paddingHorizontal: space.sm }} onPress={onPress} />;
 }
 
 const st = StyleSheet.create({
@@ -471,15 +391,5 @@ const st = StyleSheet.create({
     borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  keys: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
-  key: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: radius.sm,
-    borderWidth: 1,
-    borderBottomWidth: 2,
-    borderColor: colors.border,
-    backgroundColor: colors.cardHi,
   },
 });

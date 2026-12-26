@@ -76,6 +76,8 @@ class Executor:
         self._shots = TokenBucket(screenshots_per_s, screenshots_per_s * 2)
         self._chars = TokenBucket(chars_per_min / 60.0, chars_per_min)
         self.control = ControlState()
+        # The user lets the AI act without asking. Only the window on the PC sets this.
+        self.full_access = False
         # Told when a hanging action stopped JARVIS, which nobody asked for.
         self.on_timeout: Callable[[], None] | None = None
         # Worker threads cannot be killed. Track how many are still alive so a
@@ -169,7 +171,12 @@ class Executor:
             raise ToolError(ErrorCode.INVALID_ARGS, _validation_summary(e)) from None
         audit_fields["args"] = redact_args(tool, args.model_dump(), self.audit.verbose)
 
-        decision = decide(tool, args)
+        decision = decide(
+            tool,
+            args,
+            by_hand=origin == "human",
+            full_access=origin == "ai" and self.full_access,
+        )
         audit_fields.update(
             decision=decision.verdict.value, rule_id=decision.rule_id, risk=decision.risk.value
         )

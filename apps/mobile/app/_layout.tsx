@@ -13,7 +13,10 @@ import { reconnectNow, refreshTasks, restoreSession } from '../src/services/sess
 import { deleteOldRecordings } from '../src/services/upload';
 import { store } from '../src/state/store';
 import { IconButton } from '../src/ui/components';
+import { loadPhoneKey } from '../src/features/ai/phoneAi';
+import { loadTalkSettings } from '../src/features/voice/talkSettings';
 import { DialogHost } from '../src/ui/DialogHost';
+import { fitAboveKeyboard } from '../src/ui/fitAboveKeyboard';
 import { Mark } from '../src/ui/Icon';
 import { Shell } from '../src/ui/Shell';
 import { StatusLine } from '../src/ui/StatusHero';
@@ -99,6 +102,12 @@ export default function RootLayout() {
       }
     });
     return () => sub.remove();
+  }, []);
+
+  useEffect(() => fitAboveKeyboard(), []);
+  useEffect(() => {
+    void loadPhoneKey();
+    void loadTalkSettings();
   }, []);
 
   // The letters come with the app, so this is a moment; browsers show their own until then.

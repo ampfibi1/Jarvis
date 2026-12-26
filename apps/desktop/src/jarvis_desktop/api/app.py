@@ -49,6 +49,7 @@ from jarvis_desktop.protocol.envelopes import (
     ScreenCapturePayload,
     TaskAnswerPayload,
     TaskRefPayload,
+    TaskSayPayload,
     TaskSubmitPayload,
     ToolInvokePayload,
     VoiceStatePayload,
@@ -154,6 +155,13 @@ class Hub:
 VOICE_SECONDS = {"listening": 120.0, "thinking": 45.0}
 
 
+HANDED_OVER = "JARVIS is handed over to another phone"
+FREE_COMMANDS = frozenset({"status.get", "emergency_stop", "control.release"})
+PC_COMMANDS = frozenset(
+    {"resume", "approval.respond", "task.cancel", "task.pause", "task.resume", "ai.setup"}
+)
+
+
 @dataclass
 class AgentState:
     token: str
@@ -194,6 +202,8 @@ class AgentState:
     open_ai_setup: Callable[[], None] | None = field(default=None, init=False)
     # Phones that listen or think right now, and until when that is believed.
     voices: dict[str, tuple[str, float]] = field(default_factory=dict, init=False)
+    # The only phone that may use JARVIS now, if the PC was handed over to one.
+    handed_to: Principal | None = field(default=None, init=False)
     # What each phone that watches the screen has seen of it.
     live: dict[str, LiveScreen] = field(default_factory=dict, init=False)
 
@@ -251,6 +261,46 @@ class AgentState:
             loop.call_soon_threadsafe(
                 lambda: self.hub.broadcast(self.event("status", status_payload(self)))
             )
+
+    # --- handover -------------------------------------------------------------
+    def hand_over(self, device_id: str | None) -> bool:
+        """Only this phone may use JARVIS, or everyone again (None). From any thread.
+        False when there is no such phone: then nothing changes."""
+        phone = None
+        if device_id:
+            found = [
+                d
+                for d in self.devices.list_devices()
+                if d["device_id"] == device_id and d["revoked_at"] is None
+            ]
+            if not found:
+                return False
+            phone = Principal("device", device_id, str(found[0]["name"]))
+        self.handed_to = phone  # counts at once; the rest follows in the thread of the API
+        self.executor.audit.write("handover", device_id=device_id, name=phone and phone.name)
+        loop = self.loop
+        if loop is not None and not loop.is_closed():
+            loop.call_soon_threadsafe(self._after_handover)
+        return True
+
+    def _after_handover(self) -> None:
+        phone, control = self.handed_to, self.executor.control
+        if phone is not None:
+            if control.owner == "human" and control.device_id != phone.device_id:
+                release_control(self, "this PC")
+            for who in [w for w in self.voices if w != phone.device_id]:
+                self.set_voice(who, "off")
+        self.hub.broadcast(self.event("status", status_payload(self)))
+
+    def refuse_others(self, principal: Principal, command: str) -> None:
+        """After a handover only that phone uses JARVIS. Everyone may still stop it and see
+        how it is; at the PC itself a person may also answer it and take it back."""
+        phone = self.handed_to
+        if phone is None or principal.device_id == phone.device_id:
+            return
+        free = FREE_COMMANDS if principal.kind == "device" else FREE_COMMANDS | PC_COMMANDS
+        if command not in free:
+            raise ToolError(ErrorCode.HANDED_OVER, HANDED_OVER)
 
     # --- hosts / origins ------------------------------------------------------
     def allowed_hosts(self) -> set[str]:
@@ -417,6 +467,7 @@ async def _run_command(
     ex = state.executor
     tasks = state.tasks
     t = cmd.type
+    state.refuse_others(principal, t)
 
     if t == "status.get":
         return state.event("status", status_payload(state), rid, tid)
@@ -463,6 +514,13 @@ async def _run_command(
         ans = TaskAnswerPayload.model_validate(cmd.payload)
         task = tasks.answer(str(ans.task_id), ans.answer, principal.device_id)
         return state.event("task_updated", {"task": task.to_dict()}, rid, str(ans.task_id))
+    if t == "task.say":
+        said_now = TaskSayPayload.model_validate(cmd.payload)
+        task = tasks.say(str(said_now.task_id), said_now.text, principal.device_id)
+        ex.audit.write(
+            "task_say", task_id=task.task_id, actor=principal.name, text_len=len(said_now.text)
+        )
+        return state.event("task_updated", {"task": task.to_dict()}, rid, task.task_id)
     if t == "approval.respond":
         resp = ApprovalRespondPayload.model_validate(cmd.payload)
         if ex.control.owner == "human" and resp.decision != "reject":
@@ -630,6 +688,14 @@ def status_payload(state: AgentState) -> dict[str, Any]:
         "control_by": ex.control.by,
         "voice": state.voice,
         "live_screen": True,  # screen.capture knows "after"
+        "can_interrupt": True,  # task.say is known
+        "all_keys": True,  # manual.input knows the Windows key and every combination
+        "handed_to": (
+            {"device_id": state.handed_to.device_id, "name": state.handed_to.name}
+            if state.handed_to is not None
+            else None
+        ),
+        "full_access": ex.full_access,  # the AI does not ask; only the PC changes it
         "planner": "configured" if ai is not None else "not_configured",
         "can_listen": ai is not None and getattr(ai, "can_listen", True),
         "active_task": active.to_dict() if active is not None else None,
@@ -823,6 +889,8 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         if not state.devices.revoke(device_id):
             return _error(state, ErrorCode.INVALID_ARGS, "no active device with this id")
         state.hub.close_device(device_id)
+        if state.handed_to is not None and state.handed_to.device_id == device_id:
+            state.hand_over(None)  # nobody could use JARVIS any more
         control = state.executor.control
         if control.owner == "human" and control.device_id == device_id:
             release_control(state, "this PC")  # a removed phone can no longer do it
@@ -856,6 +924,10 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
             return _error(state, ErrorCode.INVALID_ARGS, "empty audio")
         if not state.transcribe_bucket.try_take():
             return _error(state, ErrorCode.RATE_LIMITED, "too many transcriptions")
+        try:
+            state.refuse_others(request.state.principal, "transcribe")
+        except ToolError as e:
+            return _error(state, e.code, e.message)
         provider = state.provider_factory()
         if provider is None:
             return _error(state, ErrorCode.PLANNER_UNAVAILABLE, "no AI key is set up on the PC")

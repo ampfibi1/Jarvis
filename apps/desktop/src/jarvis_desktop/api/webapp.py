@@ -44,7 +44,9 @@ def _policy(host: str) -> str:
             "img-src 'self' data: blob:",
             "font-src 'self' data:",
             "media-src 'self' data: blob:",
-            f"connect-src 'self' blob: wss://{host} ws://{host}",
+            # The two AI services: only with an AI key that the user put into that browser.
+            f"connect-src 'self' blob: wss://{host} ws://{host}"
+            " https://generativelanguage.googleapis.com https://openrouter.ai",
             "manifest-src 'self'",
             "base-uri 'none'",
             "form-action 'none'",

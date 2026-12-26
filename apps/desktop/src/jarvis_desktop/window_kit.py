@@ -454,7 +454,11 @@ def setup(root: tk.Tk) -> ttk.Style:
         ("selectForeground", TEXT),
     ):
         root.option_add(f"*TCombobox*Listbox.{part}", colour)
-    root.option_add("*TCombobox*Listbox.borderWidth", 0)
+    root.option_add("*TCombobox*Listbox.borderWidth", px(8))  # room around the names
+    root.option_add("*TCombobox*Listbox.relief", "flat")
+    root.option_add("*TCombobox*Listbox.highlightThickness", 0)
+    style.configure("TCombobox", postoffset=(0, px(4), 0, 0))
+    style.configure("ComboboxPopdownFrame", background=CARD_HI, relief="flat")
 
     picture(
         "Switch.body",
@@ -707,6 +711,11 @@ def button(
     return ttk.Button(parent, text=text, command=command, style=name, cursor="hand2", **more)
 
 
+def _list_of(box: ttk.Combobox) -> Any:
+    """The window with the names. Tk makes it when it is first asked for."""
+    return box.tk.call("ttk::combobox::PopdownWindow", box)
+
+
 def choice(
     parent: tk.Misc, names: Sequence[str], chosen: int, command: Callable[[int], object]
 ) -> ttk.Combobox:
@@ -719,7 +728,15 @@ def choice(
         n = box.current()
         box.after_idle(lambda: command(n))  # it may throw this box away
 
+    def round_list() -> None:
+        with contextlib.suppress(tk.TclError):  # closed again already
+            looks = {_CORNERS: _ROUND_SMALL, _LINE: _for_windows(BORDER_HI)}
+            _frame(str(box.tk.call("wm", "frame", _list_of(box))), looks)
+
     box.bind("<<ComboboxSelected>>", picked)
+    # Only once it is on the screen: Tk makes a new frame for it just before.
+    shown = box.register(round_list)
+    box.configure(postcommand=lambda: box.tk.call("bind", _list_of(box), "<Map>", shown))
     return box
 
 
@@ -785,32 +802,47 @@ class Scroller(ttk.Frame):
             self._view.itemconfigure(self._item, state="normal")
 
 
-def dark_frame(window: tk.Misc, colour: str = BG) -> None:
-    """Square corners and a title bar in the colour of the page (Windows 11), or dark (10)."""
+_DARK, _CORNERS, _LINE, _TITLE_BAR = 20, 33, 34, 35  # what Windows can change on a frame
+_ROUND, _ROUND_SMALL = 2, 3
+
+
+def _frame(frame: str, looks: dict[int, int]) -> None:
+    """Asks Windows for this look of the window ``frame`` (Tk's name of its handle).
+    An older Windows leaves out what it does not know."""
     if sys.platform != "win32":
         return
     import ctypes
 
-    window.update_idletasks()
-    r, g, b = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
     paint = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
-    top = ctypes.c_void_p(int(window.winfo_toplevel().wm_frame(), 16))
-    # Dark mode, square corners, colour of the title bar.
-    for attribute, value in ((20, 1), (33, 1), (35, r | g << 8 | b << 16)):
-        paint(top, attribute, ctypes.byref(ctypes.c_int(value)), 4)
+    for attribute, value in looks.items():
+        paint(ctypes.c_void_p(int(frame, 16)), attribute, ctypes.byref(ctypes.c_int(value)), 4)
+
+
+def _for_windows(colour: str) -> int:
+    r, g, b = (int(colour[i : i + 2], 16) for i in (1, 3, 5))
+    return r | g << 8 | b << 16
+
+
+def dark_frame(window: tk.Misc, colour: str = BG) -> None:
+    """Round corners, a thin line and a title bar in the colour of the page (Windows 11), or
+    a dark title bar (10)."""
+    window.update_idletasks()
+    looks = {_DARK: 1, _TITLE_BAR: _for_windows(colour)}
+    _frame(window.winfo_toplevel().wm_frame(), looks)
+    round_corners(window, BORDER_HI)
 
 
 def round_corners(window: tk.Misc, line: str) -> None:
-    """Round corners and a thin line for a window without a title bar (Windows 11)."""
-    if sys.platform != "win32":
-        return
-    import ctypes
+    """Round corners and a thin line (Windows 11)."""
+    looks = {_CORNERS: _ROUND, _LINE: _for_windows(line)}
+    _frame(window.winfo_toplevel().wm_frame(), looks)
 
-    r, g, b = (int(line[i : i + 2], 16) for i in (1, 3, 5))
-    paint = ctypes.WinDLL("dwmapi").DwmSetWindowAttribute
-    top = ctypes.c_void_p(int(window.winfo_toplevel().wm_frame(), 16))
-    for attribute, value in ((33, 2), (34, r | g << 8 | b << 16)):
-        paint(top, attribute, ctypes.byref(ctypes.c_int(value)), 4)
+
+def corner(window: tk.Tk) -> int:
+    """How round Windows draws the corners of this window now, in pixels."""
+    if sys.platform != "win32" or sys.getwindowsversion().build < 22000:
+        return 0
+    return 0 if window.state() == "zoomed" else px(8)
 
 
 def place_over(window: tk.Toplevel, root: tk.Tk) -> None:

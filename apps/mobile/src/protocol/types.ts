@@ -51,6 +51,7 @@ export const ERROR_CODES = [
   'PLANNER_UNAVAILABLE',
   'PLANNER_ERROR',
   'UNSUPPORTED_MEDIA',
+  'HANDED_OVER',
 ] as const;
 export type ErrorCode = (typeof ERROR_CODES)[number];
 
@@ -106,7 +107,7 @@ export interface KeyboardPressArgs {
   expected_process?: string | null;
 }
 export interface KeyboardHotkeyArgs {
-  /** 2..3 keys. */
+  /** 2..4 keys. */
   keys: string[];
   expected_process?: string | null;
 }
@@ -137,6 +138,8 @@ export interface CommandPayloads {
   'task.pause': { task_id: string };
   'task.resume': { task_id: string };
   'task.answer': { task_id: string; answer: string };
+  /** The user talked while the task was running. */
+  'task.say': { task_id: string; text: string };
   'approval.respond': {
     approval_id: string;
     decision: Decision;
@@ -298,6 +301,14 @@ export interface StatusPayload {
   can_listen?: boolean;
   /** Whether the PC answers screen.capture when something changes (since 0.12). */
   live_screen?: boolean;
+  /** Whether manual input may be any key, also the Windows key (since 0.13). */
+  all_keys?: boolean;
+  /** Whether the PC knows task.say (since 0.13). */
+  can_interrupt?: boolean;
+  /** The only phone that may use JARVIS now, chosen on the PC (since 0.13). */
+  handed_to?: { device_id: string; name: string } | null;
+  /** The AI does not ask for an OK; switched on the PC (since 0.13). */
+  full_access?: boolean;
   /** The current task, or the last one after it ended (check its state). */
   active_task?: Task | null;
   pending_approvals?: Approval[];
@@ -376,6 +387,7 @@ export const RESPONSE_EVENT: { [K in CommandType]: EventType } = {
   'task.pause': 'task_updated',
   'task.resume': 'task_updated',
   'task.answer': 'task_updated',
+  'task.say': 'task_updated',
   'approval.respond': 'approval_resolved',
   'control.take': 'control_changed',
   'control.release': 'control_changed',

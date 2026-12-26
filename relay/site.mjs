@@ -17,7 +17,8 @@ const policy = [
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
   "media-src 'self' data: blob:",
-  "connect-src 'self' blob:",
+  // The two AI services: only with an AI key that the user put into this browser.
+  "connect-src 'self' blob: https://generativelanguage.googleapis.com https://openrouter.ai",
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",

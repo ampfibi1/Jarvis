@@ -102,6 +102,39 @@ def test_administrator_windows_are_refused(desktop: Any) -> None:
         run(desktop, "keyboard_type", text="x", expected_process="notepad.exe")
 
 
+def test_alt_tab_swaps_the_two_windows(desktop: Any) -> None:
+    """What "Switch window" on the phone presses."""
+    adapter = desktop.ctx.adapter
+
+    def in_front(hwnd: int) -> bool:
+        for _ in range(50):
+            now = adapter.active_window()
+            if now is not None and now.hwnd == hwnd:
+                return True
+            time.sleep(0.1)
+        return False
+
+    run(desktop, "open_application", app="notepad")
+    notepad = adapter.active_window().hwnd
+    code = "import tkinter as t; r = t.Tk(); r.title('JARVIS other window'); r.mainloop()"
+    other = subprocess.Popen([sys.executable, "-c", code])
+    try:
+        found: list[int] = []
+        for _ in range(100):
+            found = [w.hwnd for w in adapter.list_windows() if w.title == "JARVIS other window"]
+            if found:
+                break
+            time.sleep(0.1)
+        adapter.focus_window(found[0])
+        assert in_front(found[0])
+        adapter.press_keys(["alt", "tab"])
+        assert in_front(notepad)
+        adapter.press_keys(["alt", "tab"])
+        assert in_front(found[0])
+    finally:
+        other.kill()
+
+
 def test_screen_and_start_menu(desktop: Any) -> None:
     from jarvis_desktop.security.catalog import build_catalog
 

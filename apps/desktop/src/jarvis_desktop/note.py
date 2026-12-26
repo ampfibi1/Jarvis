@@ -16,7 +16,16 @@ from jarvis_desktop.languages import chosen, said, tr
 from jarvis_desktop.voice.talk import View
 
 Action = Literal[
-    "talk", "end", "ai", "resume", "microphone", "continue", "approve", "approve_task", "reject"
+    "talk",
+    "end",
+    "ai",
+    "resume",
+    "microphone",
+    "take_back",
+    "continue",
+    "approve",
+    "approve_task",
+    "reject",
 ]
 Button = tuple[str, Action, str]  # words, what it does, look
 
@@ -28,6 +37,7 @@ _HELP: dict[str, Button] = {
     "ai": ("Get a free key", "ai", "Primary"),
     "resume": ("Resume", "resume", "Primary"),
     "microphone": ("Microphone settings", "microphone", "Primary"),
+    "take_back": ("Take back", "take_back", "Primary"),
 }
 _END: Button = ("End", "end", "Ghost")
 

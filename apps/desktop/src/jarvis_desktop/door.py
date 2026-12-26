@@ -42,6 +42,7 @@ class Box:
     top: float
     width: float
     height: float
+    corner: float = 0.0  # how round Windows draws it
 
 
 @dataclass(frozen=True)
@@ -81,7 +82,7 @@ def _between(ball: Ball, box: Box, k: float) -> Shape:
         _mix(ball.y, box.top + box.height / 2, fall),
         half_width,
         half_height,
-        min(half_width, half_height) * (1 - square),
+        _mix(min(half_width, half_height), box.corner, square),
         square,
         (1 + 1.6 * math.sin(math.pi * k)) * (1 - _ease(0.7, 1, k)),
         pull=0.9 * math.sin(math.pi * min(1.0, k / 0.45)) * (box.top + box.height / 2 > ball.y),

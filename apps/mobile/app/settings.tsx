@@ -2,7 +2,9 @@ import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 
+import { PhoneAiSection } from '../src/features/ai/PhoneAiSection';
 import { setPairingStatus } from '../src/features/pairing/pairingState';
+import { TalkSection } from '../src/features/voice/TalkSection';
 import { PROTOCOL_VERSION } from '../src/protocol/types';
 import { currentCredential, deleteRoutine, describeError, describeRoute, reconnectNow, unpair } from '../src/services/session';
 import { useAppState } from '../src/state/store';
@@ -56,6 +58,8 @@ export default function SettingsScreen() {
         <Section title={t('Language')} hint={t('What JARVIS listens for, answers in and shows on this device')}>
           <LanguageRows />
         </Section>
+        <TalkSection />
+        <PhoneAiSection />
         <Section
           title={t('Paired PC')}
           action={<Button title={t('Reconnect')} icon="refresh" variant="secondary" small onPress={reconnectNow} />}

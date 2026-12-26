@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import json
 import logging
+import os
 import re
 import time
 import uuid
@@ -94,6 +95,10 @@ class TaskCancelledError(Exception):
     pass
 
 
+class SomethingSaidError(Exception):
+    """The user talked while the model was thinking: what it answers is out of date."""
+
+
 @dataclass
 class Step:
     step_id: str
@@ -125,6 +130,7 @@ class Task:
     message: str | None = None
     question: str | None = None
     answers: list[str] = field(default_factory=list)
+    said: list[str] = field(default_factory=list)  # by the user, while it was running
     history: list[dict[str, Any]] = field(default_factory=list)
     notes: str = ""  # what the model wrote down for its own later steps
     recording: list[dict[str, Any]] = field(default_factory=list)
@@ -383,6 +389,27 @@ class TaskManager:
         task.wake.set()
         return task
 
+    def say(self, task_id: str, text: str, device_id: str | None = None) -> Task:
+        """The user talked to JARVIS in the middle of a task: a correction, one more wish or
+        a question. The task goes on with it; nothing planned or approved before it runs."""
+        task = self.get(task_id)
+        if task.state in TERMINAL or task.cancel_requested:
+            raise ToolError(ErrorCode.TASK_NOT_FOUND, "task already finished")
+        if self.executor.control.owner == "human":
+            raise ToolError(ErrorCode.CONTROL_HELD_BY_HUMAN, "give control back first")
+        if task.state == "needs_user_input":
+            return self.answer(task_id, text, device_id)
+        if self._provider_factory() is None:
+            raise ToolError(
+                ErrorCode.PLANNER_UNAVAILABLE, "no AI key is set up; add one in the JARVIS window"
+            )
+        task.said.append(text.strip())
+        task.history.append({"user_said": text.strip()})
+        task.pause_requested = None
+        self.approvals.cancel_for_task(task_id)
+        task.wake.set()
+        return task
+
     # --- hooks from other components ----------------------------------------------
     def on_emergency_stop(self) -> None:
         if self.active is not None and self.active.state not in TERMINAL:
@@ -452,6 +479,8 @@ class TaskManager:
         # Twice: an approval is void if the screen changed while the user looked at it.
         for n in range(2):
             await self._checkpoint(task)
+            if task.said:
+                return False
             step = Step(str(uuid.uuid4()), n, found.description, found.tool, {})
             ok, code = await self._execute_step(task, step, found.tool, found.args, actor="instant")
             if step.state != "skipped":
@@ -459,6 +488,8 @@ class TaskManager:
         if code in ("APPROVAL_REJECTED", "APPROVAL_EXPIRED"):
             task.message = "You did not approve it, so I stopped."
             raise TaskCancelledError
+        if task.said:
+            return False
         if ok and step.state == "succeeded":
             chosen = task.language if english_name(task.language) else found.language
             self._update(task, "completed", done_word(chosen))
@@ -484,9 +515,14 @@ class TaskManager:
                         "is not as it was, and there is no AI key to work out the rest.",
                     )
                     return True
+                why = (
+                    "The user said something before this one"
+                    if task.said
+                    else "It could not do this one"
+                )
                 task.history.append(
                     {
-                        "note": "A saved routine did the steps above. It could not do this one: "
+                        "note": f"A saved routine did the steps above. {why}: "
                         f"{saved['description']}. Look at the screen and finish the TASK."
                     }
                 )
@@ -504,6 +540,8 @@ class TaskManager:
             args = None
             while args is None:
                 await self._checkpoint(task)
+                if task.said:
+                    return False
                 args = await asyncio.to_thread(ready_args, self.executor.ctx, saved)
                 if args is None:
                     if time.monotonic() >= deadline:
@@ -558,6 +596,7 @@ class TaskManager:
         self._update(task, "planning", "Looking at the screen…")
         for index in range(self.max_steps):
             await self._checkpoint(task)
+            said = len(task.said)
             self._update(task, "planning")
             try:
                 observation, screenshot, closeup = await self._observe()
@@ -583,20 +622,28 @@ class TaskManager:
                 savable=self.executor.ctx.finished[0] if self.executor.ctx.finished else None,
                 routines=self._known_routines(),
                 language=task.language,
+                said=task.said,
+                full_access=self.executor.full_access,
             )
             try:
                 decision = await self._cancellable(
                     task, provider.decide(prompt, screenshot, closeup)
                 )
+            except SomethingSaidError:
+                claim = None
+                continue
             except ProviderError as e:
                 self._update(task, "failed", f"Planner error: {e}")
                 return
             await self._checkpoint(task)
+            if len(task.said) != said:
+                claim = None
+                continue
             if decision.summary:
                 task.message = decision.summary
             task.notes = decision.notes or task.notes
 
-            if decision.status == "done" and (fact := self._unsaved_fact(task)):
+            if decision.status in ("answer", "done") and (fact := self._unsaved_fact(task)):
                 # The model said "I'll remember that" without saving anything.
                 decision = AgentDecision(
                     status="continue",
@@ -607,7 +654,7 @@ class TaskManager:
                         description=f"Remember: {fact}",
                     ),
                 )
-            if decision.status == "done" and (
+            if decision.status in ("answer", "done") and (
                 name := self._unsaved_routine(task, decision.save_as)
             ):
                 decision = AgentDecision(
@@ -618,6 +665,12 @@ class TaskManager:
                         description=f"Save the last request as the routine {name}",
                     ),
                 )
+            if decision.status == "answer":
+                # Nothing was done, so there is nothing to prove.
+                if all(s.state == "skipped" for s in task.steps):
+                    self._update(task, "completed", decision.summary or "Done.")
+                    return
+                decision = decision.model_copy(update={"status": "done"})
             if decision.status == "done" and claim is None and self.verify_done:
                 # Models like to report success for things they never did. Look at
                 # the screen again and ask for proof before telling the user.
@@ -709,7 +762,8 @@ class TaskManager:
         self._update(task, "executing")
 
     async def _cancellable(self, task: Task, coro: Any) -> Any:
-        """Await a model call, abandoning it if the task is cancelled meanwhile."""
+        """Await a model call, abandoning it if the task is cancelled or talked into."""
+        said = len(task.said)
         work = asyncio.ensure_future(coro)
         while not work.done():
             waiter = asyncio.ensure_future(task.wake.wait())
@@ -718,6 +772,9 @@ class TaskManager:
             if task.cancel_requested or self.executor.kill.tripped:
                 work.cancel()
                 raise TaskCancelledError
+            if len(task.said) != said:
+                work.cancel()
+                raise SomethingSaidError
             task.wake.clear()
         return work.result()
 
@@ -730,6 +787,7 @@ class TaskManager:
         english: str = "",
         actor: str = "gemini",
     ) -> tuple[bool, str | None]:
+        said = len(task.said)
         task.steps.append(step)
         spec = TOOLS.get(tool)
         if spec is None:
@@ -741,7 +799,7 @@ class TaskManager:
         clean = args.model_dump(exclude_none=True)
         step.args_preview = redact_args(tool, clean)
 
-        decision = decide(tool, args)
+        decision = decide(tool, args, full_access=self.executor.full_access)
         if decision.verdict is Verdict.DENY:
             return self._fail_step(task, step, "POLICY_DENIED", decision.reason)
         needs_approval = decision.verdict is Verdict.REQUIRE_APPROVAL
@@ -768,6 +826,11 @@ class TaskManager:
                 reason = f"JARVIS has not worked {where} {scope.name} in this task yet"
 
         approved_by: str | None = None
+        if needs_approval and self.executor.full_access:
+            # JARVIS's own window and page hold its switches: there it still asks.
+            own = spec.is_input and await asyncio.to_thread(self._own_in_front)
+            if not own:
+                needs_approval, approved_by = False, "full_access"
         opener: str | None = None  # the phone that also allowed the app being opened
         opens = False
         if needs_approval:
@@ -786,6 +849,8 @@ class TaskManager:
             approved_by = answer.decided_by
             if task.cancel_requested:
                 raise TaskCancelledError
+            if len(task.said) != said:
+                return self._skip_stale(task, step, "the user said something meanwhile")
             if not answer.approved:
                 step.state = "rejected"
                 step.finished_at = _now()
@@ -807,6 +872,8 @@ class TaskManager:
         # A cancel or a pause may have come while the screen was looked at.
         if await self._checkpoint(task):
             return self._skip_stale(task, step, "the task was paused just before it")
+        if len(task.said) != said:
+            return self._skip_stale(task, step, "the user said something meanwhile")
         if needs_approval and tool == "open_application":
             self._approved_apps.add(str(clean["app"]))
 
@@ -858,6 +925,16 @@ class TaskManager:
             {"step": step.description, "result": f"not run: {why}; re-check and propose it again"}
         )
         return True, None
+
+    def _own_in_front(self) -> bool:
+        adapter = self.executor.ctx.adapter
+        win = adapter.active_window()
+        if win is None or win.pid == os.getpid():
+            return True
+        if win.process_name.lower() not in BROWSER_PROCESSES:
+            return False
+        scope = scope_of(adapter, win)  # None: the browser does not say which page it is
+        return scope is None or scope.key[-1] in self.own_pages
 
     def _scope_in_front(self) -> Scope | None:
         adapter = self.executor.ctx.adapter

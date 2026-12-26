@@ -122,4 +122,8 @@ Hold the mic and speak in your own language ("open Edge and search weather in Dh
 
 What needs your approval by default: working in an app or on a website, once per task; buttons that send, delete, pay, allow or download something, and buttons without a name; Enter, Space and Delete, Ctrl+Enter / Ctrl+S / Alt+F4 / closing tabs, and opening any URL whose host is not on `JARVIS_AI_URL_ALLOWLIST`. Approval cards show the target window and a crop of where the click will land. If anything changes between your approval and the action (pause, takeover, a different window in front), the approval is thrown away and the AI has to ask again.
 
-What JARVIS cannot do, by design: run shell commands or scripts, read or delete files, launch apps outside the allowlist (`docs/examples/apps.example.toml`), type into elevated (admin) windows, or press the Windows key.
+What JARVIS cannot do, by design: run shell commands or scripts, read or delete files, launch apps outside the allowlist (`docs/examples/apps.example.toml`), type into elevated (admin) windows, or open the Start menu or the Run box with the keyboard.
+
+**Full access** (Settings → Safety, off at first) lets JARVIS do what you ask without asking for your OK. The limits above and STOP stay.
+
+**Handover** (on the start page or under Devices) gives JARVIS to one phone: only that phone talks to it and controls the PC, and the PC's own microphone stays off, until you press **Take back**.

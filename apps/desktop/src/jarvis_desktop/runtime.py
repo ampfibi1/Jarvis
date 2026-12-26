@@ -220,6 +220,9 @@ class Runtime:
             ),
             approval_timeout_s=settings.approval_timeout_s,
         )
+        self.executor.full_access = settings.full_access
+        if settings.handed_to:
+            self.state.hand_over(settings.handed_to)  # not if that phone was removed
         self._log_startup()
         app = create_app(self.state, dev_mode=settings.dev_mode)
         config = uvicorn.Config(

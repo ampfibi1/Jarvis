@@ -17,6 +17,7 @@ from concurrent.futures import Future
 from ctypes import wintypes
 from typing import Any
 
+from jarvis_desktop import window_kit as kit
 from jarvis_desktop.door import LENGTH, SWAP, Ball, Box, Way, draw, shape
 from jarvis_desktop.island import LARGE
 from jarvis_desktop.island_window import (
@@ -146,7 +147,7 @@ class WaterDoor:
         window = wintypes.HWND(self._frame_of_root())
         if _dwm.DwmGetWindowAttribute(window, _FRAME, ctypes.byref(r), ctypes.sizeof(r)) != 0:
             _user32.GetWindowRect(window, ctypes.byref(r))
-        return Box(r.left, r.top, r.right - r.left, r.bottom - r.top)
+        return Box(r.left, r.top, r.right - r.left, r.bottom - r.top, kit.corner(self._root))
 
     def _start(self, way: Way, then: Callable[[], None]) -> None:
         self.finish()

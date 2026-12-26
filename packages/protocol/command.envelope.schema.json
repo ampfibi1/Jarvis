@@ -35,6 +35,7 @@
         "task.pause",
         "task.resume",
         "task.answer",
+        "task.say",
         "approval.respond",
         "control.take",
         "control.release",

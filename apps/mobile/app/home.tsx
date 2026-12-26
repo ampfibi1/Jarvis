@@ -2,7 +2,6 @@ import { useRouter } from 'expo-router';
 import { useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
   ActivityIndicator,
-  KeyboardAvoidingView,
   Platform,
   ScrollView,
   StyleSheet,
@@ -11,7 +10,9 @@ import {
 } from 'react-native';
 
 import { cannotListen, needsAi } from '../src/features/ai/needsAi';
+import { usePhoneService } from '../src/features/ai/phoneAi';
 import { TurnOnAi } from '../src/features/ai/TurnOnAi';
+import { useHandedAway } from '../src/features/handover';
 import { InstallCard } from '../src/features/install/InstallCard';
 import { ApprovalCard } from '../src/features/approvals/ApprovalCard';
 import { RoutineRow } from '../src/features/routines/RoutineRow';
@@ -21,7 +22,7 @@ import { useLiveScreen } from '../src/features/screen/useLiveScreen';
 import { canResume } from '../src/features/tasks/format';
 import { TaskRow } from '../src/features/tasks/TaskRow';
 import { decideSubmission } from '../src/features/tasks/submit';
-import { useConversation, type TalkPhase } from '../src/features/voice/useConversation';
+import { INTERRUPTIBLE, useConversation, type TalkPhase } from '../src/features/voice/useConversation';
 import { MAX_ANSWER_LEN, MAX_INSTRUCTION_LEN, type Task } from '../src/protocol/types';
 import { answerTask, describeError, emergencyStop, submitTask, taskCommand } from '../src/services/session';
 import { isTerminal } from '../src/state/reducer';
@@ -30,6 +31,7 @@ import { Button, ErrorText, Input, styles, type InputRef } from '../src/ui/compo
 import { FadeIn } from '../src/ui/FadeIn';
 import { Glass } from '../src/ui/Glass';
 import { Icon, Mark } from '../src/ui/Icon';
+import { KeyboardRoom } from '../src/ui/KeyboardRoom';
 import { PageHeader } from '../src/ui/Shell';
 import { StatusHero } from '../src/ui/StatusHero';
 import { useOnStop } from '../src/ui/StopButton';
@@ -79,11 +81,16 @@ export default function HomeScreen() {
   const current = useAppState((s) => (s.currentTaskId ? s.tasks[s.currentTaskId] : undefined));
   const deaf = useAppState((s) => cannotListen(s.status));
   const approvalsMap = useAppState((s) => s.approvals);
-  const approvals = useMemo(() => Object.values(approvalsMap), [approvalsMap]);
 
   const talk = useConversation();
+  const ownAi = usePhoneService() !== null; // answers questions also without the PC
   useOnStop(() => void talk.end());
-  useLiveScreen(online);
+  const away = useHandedAway();
+  const usable = online && away === null;
+  useLiveScreen(usable);
+
+  // Another phone was chosen on the PC: that one answers.
+  const approvals = useMemo(() => (away === null ? Object.values(approvalsMap) : []), [approvalsMap, away]);
 
   const box = useRef<InputRef>(null);
   const [typing, setTyping] = useState(false);
@@ -102,17 +109,17 @@ export default function HomeScreen() {
   // In a conversation the answer comes through talk.reply, and the task before is
   // still the current one while the next request is understood.
   const result =
-    current && !running && !(talk.active && talk.heard)
+    current && !running && !talk.words && !(talk.active && talk.heard)
       ? said(current.message ?? TASK_ENDED[current.state] ?? '') || null
       : null;
-  const you = talk.heard ?? (current && (running || result) ? current.instruction : null);
-  const reply = talk.reply ?? result;
+  const you = talk.words ?? talk.heard ?? (current && (running || result) ? current.instruction : null);
+  const reply = talk.words ? null : (talk.reply ?? result);
   const empty = !you && !reply && !running && approvals.length === 0 && !aiCard;
 
   // The newest words, and the buttons of an approval, are at the end.
   const scroller = useRef<ComponentRef<typeof ScrollView>>(null);
   const follow = () => {
-    if (!empty && (desktop || approvals.length > 0 || aiCard)) scroller.current?.scrollToEnd({ animated: true });
+    if (!empty && (desktop || talk.active || approvals.length > 0 || aiCard)) scroller.current?.scrollToEnd({ animated: true });
   };
 
   const write = () => {
@@ -155,9 +162,10 @@ export default function HomeScreen() {
   };
 
   const onTalk = () => {
-    if (talk.active) return void talk.end();
-    setAiCard(deaf);
-    if (!deaf) void talk.start();
+    if (talk.active) return talk.tap();
+    const none = deaf && !ownAi;
+    setAiCard(none);
+    if (!none) void talk.start();
   };
 
   const onTask = (command: 'task.resume' | 'task.cancel') => {
@@ -171,7 +179,7 @@ export default function HomeScreen() {
 
   const conversation = (
     <View style={{ gap: space.lg }}>
-      {empty ? (
+      {empty && away === null ? (
         <View style={{ gap: space.md }}>
           <View style={{ gap: space.xs }}>
             <Text style={type.title}>{t('What should JARVIS do?')}</Text>
@@ -203,8 +211,8 @@ export default function HomeScreen() {
       ) : null}
 
       {you ? (
-        <FadeIn key={you} style={st.you}>
-          <Text style={type.body} numberOfLines={8} accessibilityLabel={t('You: {text}', { text: you })}>
+        <FadeIn key={talk.active ? 'spoken' : you} style={st.you}>
+          <Text style={type.body} numberOfLines={talk.words ? undefined : 8} accessibilityLabel={t('You: {text}', { text: you })}>
             {you}
           </Text>
         </FadeIn>
@@ -232,7 +240,7 @@ export default function HomeScreen() {
                   : said(step?.description ?? later('Working on it…'))}
             </Text>
           </View>
-          {paused || asking ? (
+          {(paused || asking) && away === null ? (
             <View style={[styles.row, { flexWrap: 'wrap' }]}>
               {paused ? (
                 <Button title={t('Resume')} onPress={() => onTask('task.resume')} />
@@ -252,7 +260,7 @@ export default function HomeScreen() {
       ))}
 
       {reply ? (
-        <FadeIn key={reply}>
+        <FadeIn key={talk.active ? 'spoken' : reply}>
           <Said>
             <Text style={type.body} selectable numberOfLines={24} accessibilityLiveRegion="polite">
               {reply}
@@ -280,7 +288,7 @@ export default function HomeScreen() {
     </View>
   );
 
-  const canSend = Boolean(text.trim()) && online && !busy;
+  const canSend = Boolean(text.trim()) && usable && !busy;
   const composer = (
     <View style={st.composer}>
       <Input
@@ -322,20 +330,26 @@ export default function HomeScreen() {
   const talkButton = (
     <View style={{ alignItems: 'center', gap: space.md }}>
       <TalkButton
-        title={talk.active ? t('End conversation') : t('Talk to JARVIS')}
+        title={
+          !talk.active
+            ? t('Talk to JARVIS')
+            : INTERRUPTIBLE.has(talk.phase)
+              ? t('Interrupt and talk')
+              : t('End conversation')
+        }
         icon={talk.phase === 'speaking' ? 'sound' : 'mic'}
         look={now}
         level={talk.level}
-        disabled={!online}
+        disabled={!usable && !ownAi && !talk.active}
         onPress={onTalk}
       />
       <Text style={type.small} accessibilityLiveRegion="polite">
-        {online ? t(TALK[talk.phase].label) : t('Connect to your PC first')}
+        {talk.hint ?? (usable || ownAi || talk.active ? t(TALK[talk.phase].label) : away ? t('Handed over to {name}', { name: away }) : t('Connect to your PC first'))}
       </Text>
     </View>
   );
 
-  const picture = <LivePicture online={online} onPress={() => router.push('/screen')} />;
+  const picture = away === null ? <LivePicture online={online} onPress={() => router.push('/screen')} /> : null;
 
   if (desktop) {
     return (
@@ -369,7 +383,7 @@ export default function HomeScreen() {
   }
 
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardRoom style={styles.screen}>
       <PageHeader title={t('Assistant')} stop={false} />
       <ScrollView
         ref={scroller}
@@ -381,7 +395,7 @@ export default function HomeScreen() {
         <InstallCard />
         {picture}
         {conversation}
-        {running || stopped || !online ? null : <RoutineRow onError={setError} />}
+        {running || stopped || !usable ? null : <RoutineRow onError={setError} />}
       </ScrollView>
       {typing ? <View style={st.typing}>{composer}</View> : null}
       <Glass style={st.dock}>
@@ -411,7 +425,7 @@ export default function HomeScreen() {
           <Text style={[st.stopText, isRtl() ? { letterSpacing: 0 } : null]}>{t('STOP')}</Text>
         </Tap>
       </Glass>
-    </KeyboardAvoidingView>
+    </KeyboardRoom>
   );
 }
 

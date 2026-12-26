@@ -39,6 +39,7 @@ jest.mock('expo-speech', () => ({
   speak: (t: string, o: { onDone: () => void }) => mockSpeak(t, o),
   stop: () => Promise.resolve(),
 }));
+jest.mock('../src/features/voice/ears', () => ({ earsThere: () => false }));
 jest.mock('../src/services/http', () => ({ transcribe: () => mockTranscribe() }));
 jest.mock('../src/services/credentials', () => ({ authHeader: () => 'x' }));
 jest.mock('../src/services/upload', () => ({

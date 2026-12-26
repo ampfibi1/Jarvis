@@ -135,6 +135,7 @@ With your own HTTPS proxy in front of the agent, set `JARVIS_PUBLIC_HOSTNAMES=<i
 | `routine.save` | `{"task_id", "name": str 2–60}`; only a finished task with `can_save`; the same name replaces the old one | `routines_changed` |
 | `routine.run` | `{"routine_id": int}` | `task_created` |
 | `routine.delete` | `{"routine_id": int}` | `routines_changed` |
+| `task.say` | `{"task_id", "text": str}`: something said while JARVIS works (only if the status says `can_interrupt`). The task stops where it is and goes on with it | `task_updated` |
 | `control.take` | `{}` (human takes over; AI pauses) | `control_changed` |
 | `control.release` | `{}` | `control_changed` |
 | `voice.state` | `{"state": "listening"|"thinking"|"off"}`: what the phone's microphone is doing, shown on the water ball. Forgotten when the phone disconnects or after 2 minutes. No sound is sent with it | `status` |
@@ -148,7 +149,7 @@ With your own HTTPS proxy in front of the agent, set `JARVIS_PUBLIC_HOSTNAMES=<i
 
 | `type` | `payload` |
 |---|---|
-| `hello_ok` | status payload + `"control_owner"` |
+| `hello_ok` | status payload + `"control_owner"`. Since 0.13 the status also has `can_interrupt`, `all_keys` (every key may be sent while in control), `handed_to` (`{"device_id","name"}` or null) and `full_access` |
 | `heartbeat` | `{}` |
 | `resync_required` | `{}` |
 | `task_created`, `task_updated` | `{"task": Task}` |
@@ -177,4 +178,4 @@ scope    = {kind: "app"|"website", name, opens} | null
 
 ## New error codes
 
-`CONTROL_HELD_BY_HUMAN` (409, AI action while human has control), `NOT_IN_CONTROL` (409, manual input without taking control), `TASK_NOT_FOUND` (404), `APPROVAL_NOT_FOUND` (404), `APPROVAL_MISMATCH` (409, wrong `step_hash` or expired), `PAIRING_FAILED` (401), `PLANNER_UNAVAILABLE` (503, no API key / model), `PLANNER_ERROR` (502), `UNSUPPORTED_MEDIA` (415).
+`CONTROL_HELD_BY_HUMAN` (409, AI action while human has control), `NOT_IN_CONTROL` (409, manual input without taking control), `TASK_NOT_FOUND` (404), `APPROVAL_NOT_FOUND` (404), `APPROVAL_MISMATCH` (409, wrong `step_hash` or expired), `PAIRING_FAILED` (401), `PLANNER_UNAVAILABLE` (503, no API key / model), `PLANNER_ERROR` (502), `UNSUPPORTED_MEDIA` (415), `HANDED_OVER` (409, another phone was chosen on the PC; `status.get`, `emergency_stop` and `control.release` still work).

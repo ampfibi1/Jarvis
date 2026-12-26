@@ -1,4 +1,5 @@
 import {
+  DEAD_METER_MS,
   END_SILENCE_MS,
   MAX_UTTERANCE_MS,
   NO_SPEECH_TIMEOUT_MS,
@@ -54,5 +55,50 @@ describe('isAlreadyPrepared', () => {
       ),
     ).toBe(true);
     expect(isAlreadyPrepared(new Error('permission denied'))).toBe(false);
+  });
+});
+
+describe('rooms and voices that differ', () => {
+  /** `level` at each moment, as the meter of a phone gives it. */
+  function talk(room: number, voice: number, wobble = 12, was?: number) {
+    const d = new SilenceDetector(was);
+    const seen: string[] = [];
+    let now = 0;
+    const feed = (db: number, ms: number) => {
+      for (const end = now + ms; now < end; now += 150) seen.push(d.feed(db, now));
+    };
+    feed(room, 1200);
+    // Real speech goes up and down with each syllable.
+    for (let i = 0; i < 12; i++) feed(i % 3 === 2 ? voice - wobble : voice, 150);
+    const spoke = seen.includes('speaking');
+    feed(room, 3000);
+    return { spoke, end: d.state };
+  }
+
+  it('hears a quiet voice, or a phone with a weak microphone', () => {
+    expect(talk(-65, -44)).toEqual({ spoke: true, end: 'done' });
+  });
+  it('knows the end of a sentence in a noisy room', () => {
+    expect(talk(-38, -16)).toEqual({ spoke: true, end: 'done' });
+  });
+  it('still knows the noise with the next sentence, spoken at once', () => {
+    const d = new SilenceDetector(-38);
+    for (let t = 0; t < 1500; t += 150) d.feed(-38, t);
+    expect(d.state).toBe('waiting');
+  });
+  it('is not started by a room that is only noisy', () => {
+    const d = new SilenceDetector();
+    for (let t = 0; t < 14_000; t += 150) d.feed(-36 + (t % 300 ? 2 : 0), t);
+    // At first it may be taken for speech, but not for ever.
+    expect(d.state).not.toBe('speaking');
+  });
+  it('tells a meter that never moves from silence', () => {
+    const dead = new SilenceDetector();
+    const quiet = new SilenceDetector();
+    for (let t = 0; t <= DEAD_METER_MS; t += 100) {
+      dead.feed(-160, t);
+      quiet.feed(-90, t);
+    }
+    expect([dead.isDead(DEAD_METER_MS), quiet.isDead(DEAD_METER_MS)]).toEqual([true, false]);
   });
 });

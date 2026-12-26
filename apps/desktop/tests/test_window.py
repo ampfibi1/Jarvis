@@ -36,6 +36,9 @@ class _Agent:
         return lambda *_a, **_k: (200, {"devices": []})
 
 
+windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
+
+
 SETTLE = gui.JarvisWindow.settle  # the window below does without
 
 
@@ -250,6 +253,79 @@ def test_the_switch_to_be_asked_before_every_click(window: gui.JarvisWindow) -> 
         window.c.runtime = None
 
 
+def _switches(window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch, sure: bool) -> list[str]:
+    asked: list[str] = []
+    monkeypatch.setattr(
+        window, "sure", lambda title, *_a: (asked.append(title), sure)[1], raising=False
+    )
+    return asked
+
+
+def test_full_access_is_off_until_the_user_is_sure(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    paired(window)
+    try:
+        window.go("settings")
+        assert window.full_on.get() is False and not window.c.settings.full_access
+        asked = _switches(window, monkeypatch, sure=False)
+        window.full_on.set(True)
+        window.toggle_full_access()
+        assert asked == ["Give JARVIS full access?"]
+        assert window.full_on.get() is False and not window.c.settings.full_access
+
+        _switches(window, monkeypatch, sure=True)
+        window.toggle_full_access()
+        assert window.full_on.get() is True and window.c.settings.full_access
+        saved = (window.c.settings.data_dir / "settings.env").read_text(encoding="utf-8")
+        assert "JARVIS_FULL_ACCESS=true" in saved
+        window.go("home")
+        sign = "Full access is on: JARVIS does what you say without asking."
+        assert sign in words(window.body)
+
+        asked = _switches(window, monkeypatch, sure=False)
+        window.toggle_full_access()  # off needs no question
+        assert not asked and not window.c.settings.full_access
+        window.go("home")
+        assert sign not in words(window.body)
+    finally:
+        window.c.set_full_access(False)
+
+
+@windows
+def test_handover_to_one_phone_and_back(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: list[str | None] = []
+    monkeypatch.setattr(window.c, "hand_over", lambda d: (asked.append(d), True)[1], raising=False)
+    monkeypatch.setattr(window, "in_background", lambda work, done: done(work()))
+    monkeypatch.setattr(window, "poll_once", lambda *_a: None)
+    paired(window, "Pixel 9")
+    device = window.devices[0]["device_id"]
+    window.press_handover()
+    assert asked == [device]
+
+    window.status = {"state": "ready", "handed_to": {"device_id": device, "name": "Pixel 9"}}
+    window.render()  # the change alone draws the page again
+    shown = words(window.body)
+    assert "Take back" in shown and "Handover" not in shown and " Talk" not in shown
+    assert "Only Pixel 9 uses JARVIS now. This PC does not listen." in shown
+    window.take_back()
+    assert asked == [device, None]
+
+    window.status = {"state": "ready"}
+    window.render()
+    shown = words(window.body)
+    assert "Handover" in shown and " Talk" in shown
+
+
+def test_with_two_phones_the_user_chooses(window: gui.JarvisWindow) -> None:
+    paired(window, "Pixel 9", "iPad")
+    window.press_handover()
+    assert window.page == "devices"
+    assert words(window.body).count("Handover") == 2
+
+
 def test_a_bad_answer_can_be_reported(
     window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -381,8 +457,6 @@ def test_the_ball_is_at_the_top_whenever_the_window_is_not_it(
 
 
 # --- talking at this PC ------------------------------------------------------------------
-
-windows = pytest.mark.skipif(sys.platform != "win32", reason="Windows only")
 
 
 @windows
@@ -745,3 +819,34 @@ def test_something_stays_on_the_screen_when_windows_refuses_the_ball(
     SETTLE(window)
     SETTLE(window)
     assert done == ["taskbar"] and not window._hidden
+
+
+@windows
+def test_the_window_its_questions_and_its_lists_have_round_corners(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: dict[str, dict[int, int]] = {}
+    monkeypatch.setattr(kit, "_frame", lambda w, looks: asked.setdefault(w, {}).update(looks))
+    kit.dark_frame(window.root, kit.CHROME)
+    assert asked[window.root.wm_frame()][kit._CORNERS] == kit._ROUND
+    asked.clear()
+    box = kit.choice(window.root, ("One", "Two"), 0, lambda _n: None)
+    window.root.tk.call(box.cget("postcommand"))
+    window.root.tk.call("event", "generate", kit._list_of(box), "<Map>")
+    assert [looks[kit._CORNERS] for looks in asked.values()] == [kit._ROUND_SMALL]
+    box.destroy()
+
+
+@windows
+def test_a_window_over_the_whole_screen_and_windows_10_stay_square(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = SimpleNamespace(build=22000)
+    monkeypatch.setattr(kit.sys, "getwindowsversion", lambda: build)
+    state = ["normal"]
+    monkeypatch.setattr(window.root, "state", lambda: state[0])
+    assert kit.corner(window.root) == kit.px(8)
+    state[0] = "zoomed"
+    assert kit.corner(window.root) == 0
+    state[0], build.build = "normal", 19045
+    assert kit.corner(window.root) == 0
