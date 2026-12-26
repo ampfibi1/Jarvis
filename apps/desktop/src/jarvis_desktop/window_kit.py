@@ -71,12 +71,17 @@ def px(n: float) -> int:
     return round(n * _Look.scale)
 
 
+def _points(size: int) -> int:
+    """A Mac counts 72 of them to an inch of its screen, the others 96."""
+    return round(size * 4 / 3) if sys.platform == "darwin" else size
+
+
 def font(size: int = 10, medium: bool = False) -> Font:
-    return (_Look.medium if medium else _Look.sans, size)
+    return (_Look.medium if medium else _Look.sans, _points(size))
 
 
 def mono(size: int = 10) -> Font:
-    return (_Look.mono, size)
+    return (_Look.mono, _points(size))
 
 
 # Python deletes what nobody holds any more in whichever thread is running. For these, Tk
@@ -117,6 +122,9 @@ def _load_fonts(root: tk.Misc) -> None:
         add = ctypes.WinDLL("gdi32").AddFontResourceExW
         for file in files:
             add(str(file), 0x10, None)  # FR_PRIVATE
+    elif sys.platform == "darwin":
+        _Look.own, _Look.mono = ("Helvetica Neue", "Helvetica Neue"), "Menlo"
+        _fonts_of_mac(files)
     else:
         _Look.own, _Look.mono = ("Noto Sans", "Noto Sans"), "Noto Sans Mono"
         with contextlib.suppress(OSError, AttributeError):
@@ -126,9 +134,19 @@ def _load_fonts(root: tk.Misc) -> None:
     known = set(root.tk.splitlist(root.tk.call("font", "families")))
     # On Linux Tk lists a font by one of its names only, and takes it by all of them.
     if "Geist" in known and (sys.platform != "win32" or "Geist Medium" in known):
-        _Look.own = ("Geist", "Geist Medium")
+        _Look.own = ("Geist", "Geist Medium")  # a Mac finds the second by its full name
     if "Geist Mono" in known:
         _Look.mono = "Geist Mono"
+
+
+def _fonts_of_mac(files: list[Path]) -> None:  # pragma: no cover - Mac only
+    from CoreText import CTFontManagerRegisterFontsForURL
+    from Foundation import NSURL
+
+    for file in files:
+        this_program = 1
+        address = NSURL.fileURLWithPath_(str(file))
+        CTFontManagerRegisterFontsForURL(address, this_program, None)
 
 
 # --- pictures ---------------------------------------------------------------------
@@ -553,6 +571,8 @@ _PIECE = 190  # Tk cuts a line after 200 bytes, and draws the two parts from lef
 _WITH_ARABIC = (
     ("Segoe UI", "Segoe UI Semibold")
     if sys.platform == "win32"
+    else ("Geeza Pro", "Geeza Pro")
+    if sys.platform == "darwin"
     else ("Noto Sans Arabic", "Noto Sans Arabic Medium")
 )
 _ARABIC = re.compile("[\u0590-\u08ff\ufb1d-\ufefc]")  # and Hebrew
@@ -838,6 +858,11 @@ def dark_frame(window: tk.Misc, colour: str = BG) -> None:
     """Round corners, a thin line and a title bar in the colour of the page (Windows 11), or
     a dark title bar (10)."""
     window.update_idletasks()
+    if sys.platform == "darwin":
+        from jarvis_desktop import overlay_mac
+
+        overlay_mac.dark(window)
+        return
     looks = {_DARK: 1, _TITLE_BAR: _for_windows(colour)}
     _frame(window.winfo_toplevel().wm_frame(), looks)
     round_corners(window, BORDER_HI)

@@ -76,6 +76,13 @@ save or name what was just done, call `save_routine`.
 def instruction_for(platform: str) -> str:
     if platform == "win32":
         return _INSTRUCTION
+    if platform == "darwin":
+        text = _INSTRUCTION.replace("the user's Windows PC", "the user's Mac")
+        text = text.replace('(e.g. "chrome.exe")', '(e.g. "google-chrome", as in OBSERVATION)')
+        return text + (
+            '16. In hotkeys write "ctrl" for the Command key and "alt" for the Option key. '
+            "The menus of the program in front are at the top of the screen.\n"
+        )
     text = _INSTRUCTION.replace("the user's Windows PC", "the user's Linux PC")
     return text.replace('(e.g. "chrome.exe")', '(e.g. "chrome", as in OBSERVATION)')
 

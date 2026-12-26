@@ -1,0 +1,46 @@
+name: t
+on: {push: {branches: ["claude/mac-try"]}}
+permissions: {contents: read, actions: read}
+jobs:
+  mac-desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install JARVIS
+        run: python -m pip install -e ".[dev,mac]"
+      - name: Real Mac desktop (opens programs, types, reads back, clicks by name, browses)
+        env:
+          JARVIS_REAL_DESKTOP_TESTS: "1"
+          JARVIS_PICTURES: ${{ runner.temp }}/mac
+        run: |
+          mkdir -p "$JARVIS_PICTURES" "$HOME/Library/Application Support/Google/Chrome"
+          touch "$HOME/Library/Application Support/Google/Chrome/First Run"
+          for what in QuoteSubstitution DashSubstitution SpellingCorrection Capitalization \
+            PeriodSubstitution TextCompletion; do
+            defaults write -g "NSAutomatic${what}Enabled" -bool false
+          done
+          defaults write -g NSQuitAlwaysKeepsWindows -bool false
+          python -m pytest -q -rsP tests/test_real_mac.py tests/test_real_mac_window.py
+      - name: Tests
+        if: always()
+        run: python -m pytest -q --co | tail -1
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.os }}
+          path: ${{ runner.temp }}/mac
+          if-no-files-found: ignore
+          retention-days: 14
+
+

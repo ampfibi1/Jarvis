@@ -68,12 +68,15 @@ from jarvis_desktop.window_kit import (
 
 log = logging.getLogger("jarvis_desktop")
 
-DESKTOP = sys.platform in ("win32", "linux")  # where JARVIS has its ball and its voice
+DESKTOP = sys.platform in ("win32", "linux", "darwin")  # where it has its ball and its voice
+_MAC = sys.platform == "darwin"
 LOCAL = "local"  # the page for the user's own AI, next to the key services
 OWN_AI = "An AI on this PC"
 RELEASES_URL = f"{RELEASES}/latest"
 REPORT_URL = "https://github.com/ampfibi1/Jarvis/issues/new?template=bug.yml"
-TALK_KEYS = ("Ctrl", "Alt", "J")
+TALK_KEYS = ("Control", "Option", "J") if _MAC else ("Ctrl", "Alt", "J")
+STOP_KEYS = (*TALK_KEYS[:2], "Shift", "S")
+_SIGNS = {"Control": "⌃", "Option": "⌥", "Shift": "⇧"} if _MAC else {}  # as in every menu
 MICROPHONE_SETTINGS = "ms-settings:privacy-microphone"
 VOICE_SETTINGS = "ms-settings:speech"
 
@@ -374,6 +377,7 @@ class JarvisWindow:
         self.talk = controller.talk()
         self.talk_wanted = threading.Event()  # the keys for it were pressed
         self.talk_keys: Any = None
+        self.permissions: tuple[bool, bool] | None = None  # on a Mac: (mouse and keys, screen)
         self.note: Any = None  # the words under the ball
 
         self.updates = Updates(
@@ -438,8 +442,10 @@ class JarvisWindow:
         keys = ttk.Frame(side, style="Side.TFrame")
         keys.pack(side="bottom", pady=(px(10), px(20)))
         kit.keep_order(keys)
-        for key in ("Ctrl", "Alt", "Shift", "S"):
-            ttk.Label(keys, text=key, style="Key.TLabel").pack(side="left", padx=px(2))
+        for key in STOP_KEYS:
+            ttk.Label(keys, text=_SIGNS.get(key, key), style="Key.TLabel").pack(
+                side="left", padx=px(2)
+            )
         button(side, tr("STOP"), self.stop, "Stop").pack(side="bottom", fill="x", padx=px(12))
         state = ttk.Frame(side, style="Side.TFrame")
         state.pack(side="bottom", fill="x", padx=px(20), pady=(0, px(12)))
@@ -502,6 +508,8 @@ class JarvisWindow:
         try:
             if sys.platform == "linux":
                 from jarvis_desktop.island_x11 import X11Island as Ball
+            elif sys.platform == "darwin":
+                from jarvis_desktop.island_mac import MacIsland as Ball
             else:
                 from jarvis_desktop.island_window import IslandWindow as Ball
 
@@ -614,7 +622,51 @@ class JarvisWindow:
         elif self.door is None or not self.door.holds_ball:
             self.root.deiconify()
             self.root.lift()
+            if _MAC:
+                from jarvis_desktop import overlay_mac
+
+                overlay_mac.come_forward()
             self.root.focus_force()
+
+    # --- what macOS lets JARVIS do --------------------------------------------------------
+    def watch_permissions(self) -> None:  # pragma: no cover - Mac only
+        """The person switches them on in the settings of macOS, while JARVIS runs."""
+        from jarvis_desktop.tools import mac
+
+        now = mac.allowed()
+        if now != self.permissions:
+            before, self.permissions = self.permissions, now
+            if now[0] and before is not None and not before[0]:  # the keys work from now on
+                self.runtime.start_hotkey()
+                self.set_keys()
+            self.render(force=True)
+        self.root.after(1000, partial(self.safely, self.watch_permissions))
+
+    def _permissions(self) -> None:
+        """What is still missing, with a button to each setting."""
+        mouse, screen = self.permissions or (True, True)
+        if mouse and screen:
+            return
+        from jarvis_desktop.tools import mac
+
+        self._section(tr("macOS asks you first"))
+        rows = Rows(self.body)
+        for allowed, title, text, name in (
+            (
+                mouse,
+                tr("Let JARVIS use the mouse and the keyboard"),
+                tr("Switch JARVIS on in the list that opens, under Accessibility"),
+                "Accessibility",
+            ),
+            (
+                screen,
+                tr("Let JARVIS see the screen"),
+                tr("Switch JARVIS on in the list that opens. Then quit JARVIS and open it again"),
+                "ScreenCapture",
+            ),
+        ):
+            if not allowed:
+                button(rows.row(title, text), tr("Allow"), partial(mac.ask_for, name)).pack()
 
     # --- talking at this PC -------------------------------------------------------------
     def start_talking(self) -> None:
@@ -623,6 +675,10 @@ class JarvisWindow:
             from jarvis_desktop.island_x11 import X11Note
 
             self.note = X11Note(self.root, self.answer_note)
+        elif sys.platform == "darwin":
+            from jarvis_desktop.island_mac import MacNote
+
+            self.note = MacNote(self.root, self.answer_note)
         elif sys.platform == "win32":
             from jarvis_desktop.note_window import NoteWindow
 
@@ -1073,6 +1129,8 @@ class JarvisWindow:
             + (
                 tr("The key itself stays in Windows Credential Manager on this PC.")
                 if sys.platform == "win32"
+                else tr("The key itself stays in the Keychain of this Mac.")
+                if _MAC
                 else tr("The key itself stays in the password store of this PC.")
             ),
             "Muted.TLabel",
@@ -1162,6 +1220,7 @@ class JarvisWindow:
                 self.resume_btn.pack_forget()
 
         self.live.append(refresh)
+        self._permissions()
 
         left, right = self._columns(13, 8)
         self._section(tr("Recent tasks"), left)
@@ -1257,7 +1316,9 @@ class JarvisWindow:
             keys.pack(pady=(px(8), 0))
             kit.keep_order(keys)
             for key in TALK_KEYS:
-                ttk.Label(keys, text=key, style="Card.Key.TLabel").pack(side="left", padx=px(2))
+                ttk.Label(keys, text=_SIGNS.get(key, key), style="Card.Key.TLabel").pack(
+                    side="left", padx=px(2)
+                )
 
         def refresh() -> None:
             if talk is not None:
@@ -1492,6 +1553,8 @@ class JarvisWindow:
                 tr("Direct on the same Wi-Fi"),
                 tr("Works without internet. Windows asks once to allow it")
                 if sys.platform == "win32"
+                else tr("Works without internet. macOS may ask once to allow it")
+                if _MAC
                 else tr("Works without internet. A firewall on this PC has to allow it"),
                 self.c.settings.direct,
                 self.toggle_direct,
@@ -1985,7 +2048,7 @@ class ShowRequest:  # pragma: no cover - Windows only
 
 
 class ShowSocket:
-    """The same on Linux. In a folder that only this user can open."""
+    """The same on Linux and on a Mac. In a folder that only this user can open."""
 
     def __init__(self, port: int) -> None:
         import socket
@@ -2062,12 +2125,16 @@ def _admin_text() -> str:
     )
 
 
-_SYSTEM = "Windows" if sys.platform == "win32" else "Linux"
+_SYSTEM = {"win32": "Windows", "darwin": "Mac"}.get(sys.platform, "Linux")
 
 
 def open_sound_settings() -> None:
     if sys.platform == "win32":
         package.open_page(MICROPHONE_SETTINGS)
+        return
+    if sys.platform == "darwin":
+        page = "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone"
+        package.start(["/usr/bin/open", page])
         return
     from jarvis_desktop.tools.linux_apps import sound_settings
 
@@ -2142,10 +2209,18 @@ def main(argv: list[str] | None = None) -> int:
     runtime.state.open_ai_setup = window.ai_wanted.set
     window.watch_ai_requests()
     window.watch_updates()
+    ready = True
+    if sys.platform == "darwin":
+        from jarvis_desktop.tools import mac
+
+        ready = all(mac.allowed())  # else the window says what is missing
+        window.watch_permissions()
+        root.createcommand("::tk::mac::ReopenApplication", window.show)  # its icon in the Dock
+        root.createcommand("::tk::mac::Quit", window.quit)
     if DESKTOP:
         window.watch_show_requests(show_requests()(settings.port).asked)
         window.start_talking()
-        if settings.island and (runtime.has_phones() or controller.has_ai()):
+        if ready and settings.island and (runtime.has_phones() or controller.has_ai()):
             window.hide()  # set up: only the water ball shows
     if ns.minimized and not window._hidden:
         root.iconify()

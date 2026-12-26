@@ -7,10 +7,13 @@ rejected during validation, before policy is consulted.
 from __future__ import annotations
 
 import string
+import sys
+from collections.abc import Sequence
 
 # They work in any program.
-STOP_HOTKEY_LABEL = "Ctrl+Alt+Shift+S"
-TALK_HOTKEY_LABEL = "Ctrl+Alt+J"
+_BOTH = "Control+Option" if sys.platform == "darwin" else "Ctrl+Alt"
+STOP_HOTKEY_LABEL = f"{_BOTH}+Shift+S"
+TALK_HOTKEY_LABEL = f"{_BOTH}+J"
 
 MODIFIERS: frozenset[str] = frozenset({"ctrl", "shift", "alt", "win"})
 
@@ -119,6 +122,47 @@ KEYSYMS: dict[str, int] = {
     "volumeup": 0x1008FF13,
     "playpause": 0x1008FF14,
 }
+
+# The same keys for a Mac: the number of the place on the keyboard.
+MAC_KEYS: dict[str, int] = {
+    **dict(zip("asdfhgzxcv", range(10), strict=True)),
+    **dict(zip("bqweryt123465", range(11, 24), strict=True)),
+    **{"9": 25, "7": 26, "8": 28, "0": 29, "o": 31, "u": 32, "i": 34, "p": 35, "l": 37},
+    **{"j": 38, "k": 40, "n": 45, "m": 46, "plus": 24, "minus": 27},
+    **{"f1": 122, "f2": 120, "f3": 99, "f4": 118, "f5": 96, "f6": 97, "f7": 98, "f8": 100},
+    **{"f9": 101, "f10": 109, "f11": 103, "f12": 111},
+    **{"enter": 36, "tab": 48, "space": 49, "backspace": 51, "esc": 53, "insert": 114},
+    **{"home": 115, "pageup": 116, "delete": 117, "end": 119, "pagedown": 121},
+    **{"left": 123, "right": 124, "down": 125, "up": 126},
+    **{"command": 55, "shift": 56, "option": 58, "control": 59},
+}
+MAC_FLAGS = {"shift": 1 << 17, "control": 1 << 18, "option": 1 << 19, "command": 1 << 20}
+MAC_MEDIA = {"volumeup": 0, "volumedown": 1, "volumemute": 7, "playpause": 16}
+
+# "ctrl" stands for the key that shortcuts begin with, and that is Command on a Mac.
+_MAC_MODIFIERS = {"ctrl": "command", "alt": "option", "shift": "shift", "win": "control"}
+_MAC_SPECIAL: dict[tuple[str, ...], tuple[tuple[str, ...], str]] = {
+    ("win",): (("command",), "space"),  # where one opens apps, like the Start menu
+    ("printscreen",): (("command", "shift"), "3"),
+    ("ctrl", "y"): (("command", "shift"), "z"),
+    ("alt", "f4"): (("command",), "w"),
+    ("alt", "tab"): (("command",), "tab"),
+    ("alt", "shift", "tab"): (("command", "shift"), "tab"),
+    ("ctrl", "tab"): (("control",), "tab"),
+    ("ctrl", "shift", "tab"): (("control", "shift"), "tab"),
+    ("win", "tab"): (("control",), "up"),  # all windows at once
+    ("ctrl", "left"): (("option",), "left"),  # one word
+    ("ctrl", "right"): (("option",), "right"),
+    ("ctrl", "backspace"): (("option",), "backspace"),
+}
+
+
+def mac_combo(keys: Sequence[str]) -> tuple[tuple[str, ...], str]:
+    """What to hold and what to press on a Mac for these keys of a Windows keyboard."""
+    *mods, main = keys
+    if found := _MAC_SPECIAL.get((*sorted(mods), main)):
+        return found
+    return tuple(_MAC_MODIFIERS[m] for m in mods), main
 
 
 def keysym_of(char: str) -> int:
