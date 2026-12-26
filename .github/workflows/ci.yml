@@ -74,6 +74,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -yq --no-install-recommends xvfb openbox dbus-x11 at-spi2-core \
             mousepad gnome-text-editor featherpad xterm zenity yad kdialog \
+            tk picom libegl1 libopengl0 libgl1-mesa-dri pulseaudio pulseaudio-utils \
+            speech-dispatcher speech-dispatcher-espeak-ng gnome-keyring \
             fonts-noto-core fonts-noto-color-emoji
       - name: Real Linux desktop (opens programs, types, reads back, clicks by name, browses)
         env:
@@ -83,7 +85,9 @@ jobs:
           mkdir -p "$JARVIS_PICTURES" ~/.config/google-chrome
           touch ~/.config/google-chrome/"First Run"  # else it asks questions first
           xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- \
-            bash -c 'openbox & sleep 2; python -m pytest -q -rs tests/test_real_linux.py'
+            bash ../../scripts/linux/test_desktop.sh \
+            python -m pytest -q -rs tests/test_real_linux_window.py tests/test_real_linux.py \
+            tests/test_window.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

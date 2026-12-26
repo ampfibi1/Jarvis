@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import re
 import shlex
+import shutil
 import sys
 from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
@@ -200,6 +201,25 @@ def clean_env(env: Mapping[str, str] | None = None) -> dict[str, str]:
     for name in (*own, "APPDIR", "APPIMAGE", "ARGV0", "OWD", "TCL_LIBRARY", "TK_LIBRARY"):
         out.pop(name, None)
     return out
+
+
+_SOUND_SETTINGS = (
+    ("GNOME", ("gnome-control-center", "sound")),
+    ("Cinnamon", ("cinnamon-settings", "sound")),
+    ("KDE", ("systemsettings", "kcm_pulseaudio")),
+    ("MATE", ("mate-volume-control",)),
+    ("", ("pavucontrol",)),
+)
+
+
+def sound_settings(env: Mapping[str, str] | None = None) -> list[str] | None:
+    """The command that opens the sound settings of this desktop."""
+    env = os.environ if env is None else env
+    desktop = env.get("XDG_CURRENT_DESKTOP", "")
+    for name, (program, *more) in _SOUND_SETTINGS:
+        if name in desktop and (path := shutil.which(program)):
+            return [path, *more]
+    return None
 
 
 def session_problem(env: Mapping[str, str] | None = None) -> str | None:

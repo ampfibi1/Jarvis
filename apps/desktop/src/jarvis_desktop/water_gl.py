@@ -1,8 +1,8 @@
 """Draws the water with the graphics chip, into a picture in memory.
 
-Uses the OpenGL that is part of every Windows graphics driver, so nothing has to be
-installed. The program that says how water looks is assets/water.glsl; the phone app and the
-browser use the same one. Everything here belongs to one thread.
+Uses the OpenGL that is part of every graphics driver, so nothing has to be installed.
+The program that says how water looks is assets/water.glsl; the phone app and the browser
+use the same one. Everything here belongs to one thread.
 """
 
 from __future__ import annotations
@@ -50,13 +50,9 @@ class Painter:
 
     def __init__(self, shader: Path | str = SHADER) -> None:
         """``shader``: the file with the program, or its text."""
-        if sys.platform != "win32":
-            raise OSError("Windows only")
-        self._user = ctypes.WinDLL("user32", use_last_error=True)
-        self._gdi = ctypes.WinDLL("gdi32", use_last_error=True)
-        self._gl = ctypes.WinDLL("opengl32", use_last_error=True)
         self._dc = self._context = self._window = None
         self._size = (0, 0)
+        self._load()
         try:
             self._open()
             self._program = self._compile(
@@ -65,6 +61,13 @@ class Painter:
         except BaseException:
             self.close()
             raise
+
+    def _load(self) -> None:
+        if sys.platform != "win32":
+            raise OSError("Windows only")
+        self._user = ctypes.WinDLL("user32", use_last_error=True)
+        self._gdi = ctypes.WinDLL("gdi32", use_last_error=True)
+        self._gl = ctypes.WinDLL("opengl32", use_last_error=True)
 
     def _open(self) -> None:
         handle, gl = wintypes.HANDLE, self._gl
@@ -100,8 +103,15 @@ class Painter:
         if not chosen or not self._gdi.SetPixelFormat(self._dc, chosen, ctypes.byref(wish)):
             raise OSError("no picture format for OpenGL")
         self._context = gl.wglCreateContext(self._dc)
-        if not self._context or not gl.wglMakeCurrent(self._dc, self._context):
+        if not self._context or not self._current():
             raise OSError("OpenGL does not start")
+        self._tell()
+
+    def _current(self) -> bool:
+        return bool(self._gl.wglMakeCurrent(self._dc, self._context))
+
+    def _tell(self) -> None:
+        gl = self._gl
         gl.glGetString.argtypes, gl.glGetString.restype = (ctypes.c_uint,), ctypes.c_char_p
         chip, driver = (gl.glGetString(n) or b"?" for n in (0x1F01, 0x1F02))
         log.info("water: %s, %s", *(s.decode(errors="replace") for s in (chip, driver)))
@@ -188,7 +198,7 @@ class Painter:
         ``fine``: 2 draws it twice as large and shrinks it, for smooth lines.
         ``into``: put it at this address instead, with this many pixels in a row.
         """
-        if not self._gl.wglMakeCurrent(self._dc, self._context):
+        if not self._current():
             raise OSError("the graphics driver went away")
         wide, high = width * fine, height * fine
         if wide > self._size[0] or high > self._size[1]:
@@ -226,4 +236,71 @@ class Painter:
             self._context = None
         if self._window:
             self._user.DestroyWindow(self._window)
+            self._window = None
+
+
+class LinuxPainter(Painter):  # pragma: no cover - needs Linux
+    """The same with EGL, which every graphics driver for Linux has."""
+
+    _egl: Any
+
+    def _load(self) -> None:
+        self._egl = egl = ctypes.CDLL("libEGL.so.1")
+        try:
+            self._gl = ctypes.CDLL("libOpenGL.so.0")
+        except OSError:  # a driver that is not made for several cards
+            self._gl = ctypes.CDLL("libGL.so.1")
+        pointer = ctypes.c_void_p
+        for name in ("GetDisplay", "CreatePbufferSurface", "CreateContext", "GetProcAddress"):
+            getattr(egl, f"egl{name}").restype = pointer
+        egl.eglGetDisplay.argtypes = (pointer,)
+        egl.eglInitialize.argtypes = (pointer, pointer, pointer)
+        egl.eglChooseConfig.argtypes = (pointer, pointer, pointer, ctypes.c_int, pointer)
+        egl.eglCreatePbufferSurface.argtypes = (pointer, pointer, pointer)
+        egl.eglCreateContext.argtypes = (pointer, pointer, pointer, pointer)
+        egl.eglMakeCurrent.argtypes = (pointer, pointer, pointer, pointer)
+        egl.eglDestroyContext.argtypes = egl.eglDestroySurface.argtypes = (pointer, pointer)
+        egl.eglGetProcAddress.argtypes = (ctypes.c_char_p,)
+
+    def _open(self) -> None:
+        egl, numbers = self._egl, ctypes.c_int
+        self._dc = egl.eglGetDisplay(None)
+        if not self._dc or not egl.eglInitialize(self._dc, None, None):
+            self._dc = None
+            raise OSError("no graphics driver")
+        if not egl.eglBindAPI(0x30A2):  # EGL_OPENGL_API
+            raise OSError("the graphics driver has no OpenGL")
+        # A surface that is never shown (PBUFFER), OpenGL, and 8 bits for each colour.
+        wish = (0x3033, 1, 0x3040, 8, 0x3024, 8, 0x3023, 8, 0x3022, 8, 0x3021, 8, 0x3038)
+        config, count = ctypes.c_void_p(), numbers(0)
+        egl.eglChooseConfig(
+            self._dc, (numbers * 13)(*wish), ctypes.byref(config), 1, ctypes.byref(count)
+        )
+        if not count.value:
+            raise OSError("no picture format for OpenGL")
+        size = (numbers * 5)(0x3057, 1, 0x3056, 1, 0x3038)
+        self._window = egl.eglCreatePbufferSurface(self._dc, config, size)
+        self._context = egl.eglCreateContext(self._dc, config, None, None)
+        if not self._window or not self._context or not self._current():
+            raise OSError("OpenGL does not start")
+        self._tell()
+
+    def _current(self) -> bool:
+        return bool(self._egl.eglMakeCurrent(self._dc, self._window, self._window, self._context))
+
+    def _call(self, name: str, *kinds: Any, result: Any = None) -> Any:
+        address = self._egl.eglGetProcAddress(name.encode())
+        if not address:
+            raise OSError(f"the graphics driver has no {name}")
+        return ctypes.CFUNCTYPE(result, *kinds)(address)
+
+    def close(self) -> None:
+        # The connection stays open: other parts of the program may share it.
+        if self._dc:
+            self._egl.eglMakeCurrent(self._dc, None, None, None)
+        if self._context:
+            self._egl.eglDestroyContext(self._dc, self._context)
+            self._context = None
+        if self._window:
+            self._egl.eglDestroySurface(self._dc, self._window)
             self._window = None

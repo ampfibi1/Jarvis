@@ -1,8 +1,9 @@
-"""Puts the island on the Windows desktop.
+"""Puts the island on the desktop.
 
-A layered window (per-pixel transparency) owned by the JARVIS window's thread. It
-never takes the keyboard focus, is not in the taskbar, and is left out of screen
-pictures, so neither the AI nor the phone sees it.
+On Windows a layered window (per-pixel transparency) owned by the JARVIS window's thread.
+It never takes the keyboard focus, is not in the taskbar, and is left out of screen
+pictures, so neither the AI nor the phone sees it. What Linux does in another way is in
+`island_x11`.
 """
 
 from __future__ import annotations
@@ -147,7 +148,9 @@ def _libraries() -> tuple[Any, Any]:
     return user32, gdi32
 
 
-_user32, _gdi32 = _libraries()
+_user32: Any
+_gdi32: Any
+_user32, _gdi32 = _libraries() if sys.platform == "win32" else (None, None)
 
 
 class _Canvas:
@@ -245,7 +248,15 @@ class IslandWindow:
         self._refused = 0  # so many times in a row Windows did not take the picture
         self._again_at = 0.0
         self._job: str | None = None
+        self._across = Spring(SMALL)
+        self.x = self.y = 0
+        self._open(root)
+        self.tick()
 
+    # --- window ------------------------------------------------------------------
+    top: Any
+
+    def _open(self, root: tk.Misc) -> None:
         self.top = tk.Toplevel(root)
         self.top.withdraw()
         self.top.overrideredirect(True)
@@ -253,24 +264,47 @@ class IslandWindow:
         self.top.configure(bg="#0c0d0f")  # Tk's own is white
         self.top.update_idletasks()
         self.hwnd = int(self.top.wm_frame(), 16)
-        self.scale = max(1.0, _user32.GetDpiForWindow(self.hwnd) / 96)
+        self.scale = self._scale_now()
         self.size = (round(SIDE * self.scale), round(SIDE * self.scale))
         self._canvas = _Canvas(*self.size)
-        self._across = Spring(SMALL)
         self.x = self._middle()
-        self.y = 0
         self.top.geometry(f"{self.size[0]}x{self.size[1]}+{self.x}+{self.y}")
         self._style()  # before it shows: else Windows paints a dark box first
-        self.top.deiconify()
+        self._appear()
         self.top.update_idletasks()
         self.hwnd = int(self.top.wm_frame(), 16)
         self._style()
         leave_out_of_pictures(self.hwnd)
         self.top.bind("<Motion>", self._motion)
         self.top.bind("<ButtonRelease-1>", self._release)
-        self.tick()
 
-    # --- window ------------------------------------------------------------------
+    def _shut(self) -> None:
+        self.top.destroy()
+        self._canvas.close()
+
+    def _appear(self) -> None:
+        self.top.deiconify()
+        self._style()
+
+    def _vanish(self) -> None:
+        self.top.withdraw()
+
+    def _to_top(self) -> None:
+        """Other always-on-top windows may have covered it."""
+        _user32.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, _NOMOVE_NOSIZE_NOACTIVATE)
+
+    def _covered(self) -> bool:
+        return full_screen_app_in_front()
+
+    def _moves(self) -> bool:
+        return animations_on()
+
+    def _scale_now(self) -> float:
+        return max(1.0, float(_user32.GetDpiForWindow(self.hwnd)) / 96)
+
+    def _events(self) -> None:
+        """What the mouse did, where Tk does not say it by itself."""
+
     def _style(self, through: bool = False) -> None:
         style = _user32.GetWindowLongW(self.hwnd, _GWL_EXSTYLE)
         style |= _LAYERED | _TOOLWINDOW | _NOACTIVATE
@@ -284,7 +318,7 @@ class IslandWindow:
 
     def _fit(self) -> None:
         """Another screen, or another size of everything on it."""
-        scale = max(1.0, _user32.GetDpiForWindow(self.hwnd) / 96)
+        scale = self._scale_now()
         if scale == self.scale:
             return
         side = round(SIDE * scale)
@@ -310,8 +344,7 @@ class IslandWindow:
     def close(self) -> None:
         if self._job is not None:
             self.top.after_cancel(self._job)
-        self.top.destroy()
-        self._canvas.close()
+        self._shut()
 
     @property
     def place(self) -> tuple[float, float, float]:
@@ -336,7 +369,7 @@ class IslandWindow:
     def leave(self) -> None:
         """Out of sight at once; ``away`` keeps it there."""
         self._shown = False
-        self.top.withdraw()
+        self._vanish()
 
     def arrive(self, flow: float, clock: float, drawn: Callable[[], None]) -> None:
         """Back at rest at the top, with this water. ``drawn`` once it can be seen."""
@@ -392,25 +425,25 @@ class IslandWindow:
         self._job = self.top.after(wait, self.tick)
 
     def _frame(self, now: float, dt: float) -> int:
+        self._events()
         if self._through_until and now > self._through_until:
             self._through_until = 0.0
             self._style()
         if now - self._read_at >= STATUS_SECONDS:
             self._read_at = now
             self._mode = self._island.mode(self._status(), now)
-            shown = self._mode in ("working", "waiting") or not full_screen_app_in_front()
+            shown = self._mode in ("working", "waiting") or not self._covered()
             shown = shown and not self._away(self._mode) and now >= self._again_at
             if shown != self._shown:
                 self._shown = shown
                 if shown:
-                    self.top.deiconify()
-                    self._style()
+                    self._appear()
                 else:
-                    self.top.withdraw()
+                    self._vanish()
             self._fit()
             self.x = self._middle()  # the display may have changed
-            if shown:  # other always-on-top windows may have covered it
-                _user32.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, _NOMOVE_NOSIZE_NOACTIVATE)
+            if shown:
+                self._to_top()
         if not self._shown:
             return round(STATUS_SECONDS * 1000)
         if self._picture is not None:
@@ -420,7 +453,7 @@ class IslandWindow:
             done, self._picture = self._picture, None
             self._put(done.result())
 
-        mode, moving = self._mode, animations_on()
+        mode, moving = self._mode, self._moves()
         self._across.target = SMALL if mode == "idle" else LARGE
         heard = self._loudness() if mode == "listening" else 0.0
         speak = murmur(self._clock) if heard is None else heard

@@ -25,6 +25,10 @@ FRAME_MS, HIDDEN_MS, STILL_MS, FAILED_MS = 50, 500, 500, 2000
 
 
 def _moves() -> bool:
+    if sys.platform == "linux":
+        from jarvis_desktop import overlay_x11
+
+        return overlay_x11.animations_on()
     if sys.platform != "win32":
         return False
     from jarvis_desktop.island_window import animations_on
