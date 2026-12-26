@@ -128,6 +128,10 @@ class _TalkAgent:
         return body
 
 
+def _can_be_sent(key: str) -> bool:
+    return bool(key) and key.isascii() and not any(c.isspace() for c in key)
+
+
 class Controller:
     def __init__(self, settings: Settings, runtime: Any = None) -> None:
         self.settings = settings
@@ -220,7 +224,7 @@ class Controller:
         except ConfigError as e:
             raise ProviderError(str(e)) from None
         key = clean_key(key) or self._other_key(service.url)
-        if not key.isascii() or not key or any(c.isspace() for c in key):
+        if not _can_be_sent(key):
             raise ProviderError("Paste the key of this service first.")
         return asyncio.run(CompatibleProvider(service, key, "").models())
 
@@ -246,7 +250,8 @@ class Controller:
         try:
             self.other_models(choice[0], key)
         except ProviderError as e:
-            if e.unavailable or not key:  # else it may only be offline, or has no list
+            # Else it may only be offline, or has no list.
+            if e.unavailable or not _can_be_sent(key):
                 return str(e)
         try:
             store_api_key(key, OTHER)

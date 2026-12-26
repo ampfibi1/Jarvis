@@ -93,6 +93,9 @@ class CompatibleProvider:
         }
         self._limit = "max_completion_tokens"
         self._sees = True
+        # Kinds of requests that were answered: with a picture or without. A later refusal
+        # is then about what was in the request, not about what the model can do.
+        self._worked: set[bool] = set()
         self.decide_budget_s = DECIDE_BUDGET_S
         self.transcribe_budget_s = TRANSCRIBE_BUDGET_S
         self.alone = True
@@ -224,6 +227,9 @@ class CompatibleProvider:
             if status == 200:
                 decision = parse_decision(content_of(answer))
                 if decision is not None:
+                    if bool(pictures) in self._worked:
+                        self._extras, self._limit, self._sees = before
+                    self._worked.add(bool(pictures))
                     return decision
                 invalid += 1
                 if invalid == 2:  # one malformed answer should not end the whole task

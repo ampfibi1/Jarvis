@@ -291,6 +291,8 @@ def ended(t: Talk, seconds: float = 5) -> None:
     while t.view.phase != "off":
         assert time.monotonic() < end, t.view
         time.sleep(0.002)
+    with t._lock:  # the agent is told "off" right after the view, under the same lock
+        pass
 
 
 def until(check: Callable[[], bool], seconds: float = 5) -> None:
