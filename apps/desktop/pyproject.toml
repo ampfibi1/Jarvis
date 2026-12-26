@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jarvis-desktop"
-version = "0.14.0"
+version = "0.15.0"
 description = "JARVIS desktop agent for Windows and Linux: voice-controlled, approval-gated PC automation"
 license = "MIT"
 requires-python = ">=3.13"
