@@ -18,7 +18,7 @@ from jarvis_desktop.ai.compatible import GROK_API, OPENAI_API, CompatibleProvide
 from jarvis_desktop.ai.models import DECISION_RESPONSE_SCHEMA, strict
 from jarvis_desktop.ai.multi import MultiProvider
 from jarvis_desktop.ai.provider import ProviderError
-from jarvis_desktop.config import ConfigError, Settings
+from jarvis_desktop.config import ConfigError, Settings, write_setting
 from jarvis_desktop.controller import PAID_MODELS, Controller
 from jarvis_desktop.key_help import KEY_HELP, OTHER_ADDRESSES
 from jarvis_desktop.runtime import build_provider
@@ -238,6 +238,26 @@ def test_a_refusal_for_another_reason_changes_nothing() -> None:
     assert asyncio.run(p.decide("x", b"jpeg")).status == "done"
 
 
+def test_one_refused_picture_does_not_make_it_blind() -> None:
+    asked: list[dict[str, Any]] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        asked.append(body)
+        pictures = len(body["messages"][1]["content"]) - 1
+        if len(asked) > 1 and pictures and refusing:
+            return error(400, "Your input image may contain content that is not allowed")
+        return chat(DONE)
+
+    refusing = True
+    p = compatible(answer)
+    asyncio.run(p.decide("x", b"jpeg"))
+    assert asyncio.run(p.decide("x", b"jpeg")).status == "done"  # without that picture
+    refusing = False
+    asyncio.run(p.decide("x", b"jpeg"))
+    assert len(asked[-1]["messages"][1]["content"]) == 2 and "response_format" in asked[-1]
+
+
 @pytest.mark.parametrize(
     ("status", "text", "said", "unavailable"),
     [
@@ -246,6 +266,7 @@ def test_a_refusal_for_another_reason_changes_nothing() -> None:
         (429, "You exceeded your current quota", "no credit left", True),
         (402, "Insufficient Balance", "no credit left", True),
         (429, "Too many requests", "limit for this key", False),
+        (429, "Rate limit reached. To raise it, add a card: /account/billing", "limit for", False),
         (404, "no such model", "has no model some-model", False),
         (500, "oops", "API error 500", False),
     ],
@@ -358,13 +379,27 @@ def test_whose_key_it_is(key: str, page: str | None, service: str | None) -> Non
     assert secrets.detect_service(key, page) == service
 
 
-def test_the_offered_models_can_be_configured() -> None:
+def test_the_offered_models_can_be_configured(tmp_path: Path) -> None:
+    env = {"JARVIS_DATA_DIR": str(tmp_path)}
     for service, name in PAID_MODELS.items():
         models = [m for m, _what in KEY_HELP[service].models]
         assert getattr(Settings(), name.lower()) == models[0]  # the recommended one
         for m in models:
-            s = Settings.from_env({name: m}, settings_file=False)
-            assert getattr(s, name.lower()) == m
+            write_setting(tmp_path, name, m)
+            assert getattr(Settings.from_env(env), name.lower()) == m
+
+
+def test_what_belongs_to_other_programs_is_left_alone(
+    store: dict[str, str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Many PCs have these for other programs. Using them would cost money unasked."""
+    for name in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "XAI_API_KEY"):
+        monkeypatch.setenv(name, KEY)
+    assert secrets.get_api_keys() == {}
+    env = {"JARVIS_DATA_DIR": str(tmp_path), "OPENAI_MODEL": "some thing/else"}
+    assert Settings.from_env(env).openai_model == Settings().openai_model
+    monkeypatch.setenv("JARVIS_OPENAI_KEY", KEY)
+    assert secrets.get_api_keys() == {"openai": KEY}
 
 
 def test_the_key_only_goes_to_an_encrypted_address() -> None:
@@ -421,6 +456,8 @@ def test_another_service(
     url = "https://api.example.com/v1"
     assert c.save_other_ai(url, KEY, "") is not None
     assert c.save_other_ai("http://api.example.com/v1", KEY, "m1") is not None
+    assert c.save_other_ai(url, "schl\u00fcssel-" + KEY, "m1") is not None
+    assert c.save_other_ai(url, "two words " + KEY, "m1") is not None
     assert store == {} and asked == []
     assert c.save_other_ai(url + "/", KEY, "m1") is None
     assert store == {"other_api_key": KEY}

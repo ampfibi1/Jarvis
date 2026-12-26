@@ -3,12 +3,12 @@
     "name": "JARVIS",
     "slug": "jarvis-mobile",
     "scheme": "jarvis",
-    "version": "0.12.0",
+    "version": "0.12.1",
     "orientation": "portrait",
     "backgroundColor": "#0c0d0f",
     "android": {
       "package": "com.jarvis.mobile",
-      "versionCode": 1200,
+      "versionCode": 1201,
       "permissions": [
         "android.permission.RECORD_AUDIO"
       ],

@@ -16,6 +16,8 @@ class ProviderError(Exception):
 
 def no_credit(status: int, message: str) -> bool:
     """The key is right, but there is no money on the account."""
+    if status == 429 and any(w in message.lower() for w in ("rate limit", "rate_limit")):
+        return False  # OpenAI's advice there is to add a payment method
     words = ("credit", "quota", "billing", "balance", "spending limit")
     return status == 402 or (
         status in (400, 403, 429) and any(word in message.lower() for word in words)

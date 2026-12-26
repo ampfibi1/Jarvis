@@ -96,6 +96,8 @@ def read_settings_file(path: Path) -> dict[str, str]:
     return values
 
 
+ONLY_IN_FILE = frozenset({"CLAUDE_MODEL", "OPENAI_MODEL", "GROK_MODEL"})
+
 _writing = threading.Lock()
 
 
@@ -419,6 +421,8 @@ class Settings:
             Path(env["JARVIS_DATA_DIR"]) if env.get("JARVIS_DATA_DIR") else default_data_dir(env)
         )
         if settings_file:
+            # A variable with one of these names was set for another program.
+            env = {k: v for k, v in env.items() if k not in ONLY_IN_FILE}
             env = {**read_settings_file(data_dir / SETTINGS_FILE_NAME), **env}
         apps_file_raw = env.get("JARVIS_APPS_FILE")
         apps_file = Path(apps_file_raw) if apps_file_raw else data_dir / "apps.toml"

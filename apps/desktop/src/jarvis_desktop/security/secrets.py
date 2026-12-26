@@ -18,11 +18,13 @@ OPENAI = "openai"
 GROK = "grok"
 OTHER = "other"  # any service that speaks OpenAI's dialect; its address is in the settings
 # AI service -> (name shown to people, environment variable, name in the store), in the
-# order JARVIS asks them: who pays for one wants it used.
+# order JARVIS asks them: who pays for one wants it used. The variables of paid services
+# have names of our own: many PCs have an OPENAI_API_KEY for another program, and using
+# that one would cost money and send the screen there without being asked.
 AI_SERVICES = {
-    CLAUDE: ("Claude", "ANTHROPIC_API_KEY", "anthropic_api_key"),
-    OPENAI: ("OpenAI", "OPENAI_API_KEY", "openai_api_key"),
-    GROK: ("Grok", "XAI_API_KEY", "xai_api_key"),
+    CLAUDE: ("Claude", "JARVIS_CLAUDE_KEY", "anthropic_api_key"),
+    OPENAI: ("OpenAI", "JARVIS_OPENAI_KEY", "openai_api_key"),
+    GROK: ("Grok", "JARVIS_GROK_KEY", "xai_api_key"),
     OTHER: ("another AI service", "JARVIS_OTHER_AI_KEY", "other_api_key"),
     GEMINI: ("Google Gemini", "GEMINI_API_KEY", "gemini_api_key"),
     OPENROUTER: ("OpenRouter", "OPENROUTER_API_KEY", "openrouter_api_key"),
