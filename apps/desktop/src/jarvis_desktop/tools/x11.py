@@ -37,6 +37,7 @@ _WHEEL_UP, _WHEEL_DOWN = 4, 5
 _CAPS_LOCK = 0xFFE5
 _LOCK_MASK, _CONTROL_MASK, _ALT_MASK, _NUM_MASK, _SHIFT_MASK = 1 << 1, 1 << 2, 1 << 3, 1 << 4, 1
 _FROM_THE_USER = 2  # window managers let a taskbar, unlike a program, change the front window
+_KEY_HELD_S = 0.03  # window managers miss keys that are let go at once
 _MAPPING_SETTLES_S = 0.15  # programs learn about new keys a moment later
 _LISTED_TYPES = ("NORMAL", "DIALOG", "UTILITY")
 
@@ -334,6 +335,8 @@ class X11DesktopAdapter(ScreenPictures):  # pragma: no cover - needs a real X se
                 for code in codes:
                     self._fake(X.KeyPress, code)
                     pressed.append(code)
+                    self._display.sync()
+                    time.sleep(_KEY_HELD_S)
             finally:
                 for code in reversed(pressed):
                     self._fake(X.KeyRelease, code)

@@ -76,6 +76,22 @@ def told(elements: list[Any]) -> list[Any]:
     return [(e.role, e.name, e.value, e.rect) for e in elements]
 
 
+def tree(executor: Any) -> str:
+    """All that a program tells about its window, also what JARVIS leaves out."""
+    reader = executor.ctx.adapter._atspi
+    window = executor.ctx.adapter.active_window()
+
+    def walk(deadline: float) -> list[str]:
+        frame = reader._frame(window, deadline)
+        nodes = [frame, *reader._walk(frame, deadline)] if frame else []
+        return [
+            f"{'  ' * len(n.order)}{n.role} {n.name[:40]!r} {n.rect} {n.states:x} {len(n.children)}"
+            for n in nodes
+        ]
+
+    return "\n".join([str(window), *reader._read(walk, 10)])
+
+
 @pytest.mark.parametrize("app", ["mousepad", "text-editor", "featherpad"])
 def test_open_type_and_read_back(desktop: Any, app: str) -> None:
     assert app in desktop.ctx.catalog, sorted(desktop.ctx.catalog)
@@ -123,7 +139,7 @@ def test_a_browser_tells_its_page(desktop: Any, app: str) -> None:
     active = wait_for(lambda: (w := adapter.active_window()) and "Example" in w.title and w, 40)
     assert active, [(w.title, w.process_name) for w in adapter.list_windows()]
     pages = wait_for(lambda: adapter.page_addresses(active.hwnd), 15)
-    assert pages == ["https://example.com/"]
+    assert pages == ["https://example.com/"], tree(desktop)
     scope = scope_of(adapter, active)
     assert scope is not None and scope.kind == "website" and scope.name == "example.com"
     assert "Example Domain" in run(desktop, "read_window")["text"]
@@ -177,7 +193,7 @@ def test_switching_between_windows(desktop: Any) -> None:
     run(desktop, "switch_window", title="One")
     assert adapter.active_window().title == "One"
     adapter.press_keys(["alt", "tab"])
-    assert wait_for(lambda: adapter.active_window().title == "Two", 5)
+    assert wait_for(lambda: adapter.active_window().title == "Two", 5), adapter.list_windows()
     assert adapter.list_windows()[0].title == "Two"  # the one in front comes first
 
 
