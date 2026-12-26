@@ -7,4 +7,4 @@ Icon=jarvis
 Terminal=false
 Categories=Utility;Accessibility;
 Keywords=voice;assistant;remote;phone;
-StartupWMClass=JARVIS
+StartupWMClass=Jarvis
