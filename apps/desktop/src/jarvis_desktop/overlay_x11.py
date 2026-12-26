@@ -118,6 +118,7 @@ class Overlay:  # pragma: no cover - needs a real X server
     # -- the window -----------------------------------------------------------
     def open(self, area: Area) -> None:
         from Xlib import X
+        from Xlib.ext import shape
 
         with self._lock:
             deep = [d for d in self._screen.allowed_depths if d.depth == 32]
@@ -142,6 +143,9 @@ class Overlay:  # pragma: no cover - needs a real X server
             self._size = area[2:]
             self._sheet = self._window.create_pixmap(*self._size, 32)
             self._pen = self._window.create_gc()
+            if not self._blends():  # until the first picture it would be a black square
+                self._shape = []
+                self._cut(shape.SK.Bounding, [])
             self._display.sync()
 
     def show(self) -> None:

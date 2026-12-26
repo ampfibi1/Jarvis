@@ -84,14 +84,17 @@ def test_the_ball_and_the_note(root: Any, blends: bool) -> None:
     note = X11Note(root, lambda *_a: None)
     words = Note("Listening", text="Say what JARVIS should do", small=("For example",))
     try:
-        end = time.monotonic() + 2
-        while time.monotonic() < end:
-            note.show(words)
-            turn(root, 0.1)
-        assert ball.works
-        picture = screen(f"ball{'-blended' if blends else ''}")
         x, y, _radius = (round(v) for v in ball.place)
         y += ball.y
+        seen, end = GROUND, time.monotonic() + 15  # the first picture takes long without a card
+        while seen == GROUND and time.monotonic() < end:
+            note.show(words)
+            turn(root, 0.1)
+            seen = screen("ball").getpixel((x, y))
+            assert seen != (0, 0, 0), "a black square before the ball"
+        turn(root, 1)
+        assert ball.works
+        picture = screen(f"ball{'-blended' if blends else ''}")
         assert picture.getpixel((x, y)) != GROUND, "no ball"
         for corner in ((ball.x + 1, ball.y + 1), (ball.x + ball.size[0] - 2, ball.y + 1)):
             assert picture.getpixel(corner) == GROUND, "a box around the ball"
