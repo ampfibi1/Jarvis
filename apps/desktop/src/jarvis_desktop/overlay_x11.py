@@ -219,6 +219,9 @@ class Overlay:  # pragma: no cover - needs a real X server
         with self._lock:
             it = self._display.create_resource_object("window", window)
             try:
+                # Tk puts its window into another one, and only knows the inner one.
+                while (outer := it.query_tree().parent) and outer != self._root:
+                    it = outer
                 size, at = it.get_geometry(), self._root.translate_coords(it, 0, 0)
             except error.XError:
                 return False
