@@ -7,6 +7,7 @@ server cuts the window to the shape of the picture.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import shutil
 import subprocess
@@ -212,16 +213,27 @@ class Overlay:  # pragma: no cover - needs a real X server
                 clicked()
 
     # -- windows of Tk --------------------------------------------------------
+    def _outer(self, window: int) -> Any:
+        """Tk puts its window into another one, and only knows the inner one."""
+        it = self._display.create_resource_object("window", window)
+        while (outer := it.query_tree().parent) and outer != self._root:
+            it = outer
+        return it
+
+    def move(self, window: int, left: int, top: int) -> None:
+        from Xlib import error
+
+        with self._lock, contextlib.suppress(error.XError):
+            self._outer(window).configure(x=left, y=top)
+            self._display.sync()
+
     def hide_at_once(self, window: int, x: int, y: int) -> bool:
         """Takes that window off the screen if it is at this place."""
         from Xlib import error
 
         with self._lock:
-            it = self._display.create_resource_object("window", window)
             try:
-                # Tk puts its window into another one, and only knows the inner one.
-                while (outer := it.query_tree().parent) and outer != self._root:
-                    it = outer
+                it = self._outer(window)
                 size, at = it.get_geometry(), self._root.translate_coords(it, 0, 0)
             except error.XError:
                 return False

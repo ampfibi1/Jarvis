@@ -96,7 +96,7 @@ def test_user_allowlist_validation(tmp_path: Path) -> None:
 
 
 def test_missing_user_file_uses_defaults(tmp_path: Path) -> None:
-    assert set(load_apps(tmp_path / "nope.toml")) == set(WINDOWS_APPS)
+    assert set(load_apps(tmp_path / "nope.toml")) == set(DEFAULT_APPS)
 
 
 @pytest.mark.parametrize("exe", ["cmd.exe", "powershell.exe", "mshta.exe", "rundll32.exe"])

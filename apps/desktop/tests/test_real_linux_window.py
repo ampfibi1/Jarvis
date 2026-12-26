@@ -119,6 +119,8 @@ def test_the_ball_and_the_note(root: Any, blends: bool) -> None:
 
         note.show(words)
         turn(root, 0.6)
+        middle = note.top.winfo_rootx() + note.top.winfo_width() // 2
+        assert abs(middle - x) < 3 and note.top.winfo_rooty() > y, "not below the ball"
         inside = note.top.winfo_rootx() + 20, note.top.winfo_rooty() + 20
         note.let_through(*inside)
         click(*inside)

@@ -10,7 +10,10 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from functools import cache
 from typing import Any
 
-from jarvis_desktop.water_gl import LinuxPainter, Painter
+if sys.platform == "linux":
+    from jarvis_desktop.water_gl import LinuxPainter as Painter
+else:
+    from jarvis_desktop.water_gl import Painter
 
 log = logging.getLogger(__name__)
 
@@ -27,8 +30,7 @@ class Studio:
         if not self._tried:
             self._tried = True
             try:
-                kind = LinuxPainter if sys.platform == "linux" else Painter
-                self._painter = kind(self._program()) if self._program else kind()
+                self._painter = Painter(self._program()) if self._program else Painter()
                 self._painter.plain = self._plain
             except (OSError, AttributeError) as e:
                 log.info("the water is drawn without the graphics chip: %s", e)

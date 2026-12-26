@@ -8,6 +8,7 @@ from __future__ import annotations
 import time
 import tkinter as tk
 from types import SimpleNamespace
+from typing import Any
 
 from PIL import Image
 
@@ -91,10 +92,11 @@ class X11Island(IslandWindow):  # pragma: no cover - needs a real X server
 
 
 class X11Note(NoteWindow):  # pragma: no cover - needs a real X server
-    _overlay: Overlay | None = None
+    _overlay: Any = None
 
     def _style(self) -> None:
         self._overlay = self._overlay or Overlay()
+        self.top.update_idletasks()
         self.hwnd = int(self.top.wm_frame(), 16)
 
     def let_through(self, x: int, y: int) -> None:
@@ -105,6 +107,8 @@ class X11Note(NoteWindow):  # pragma: no cover - needs a real X server
         self.top.withdraw()  # else Tk does not know that let_through hid it
         self.top.deiconify()
         self._style()
+        x, y = self._place()
+        self._overlay.move(self.hwnd, x, y)  # Tk forgets the place of what it hides
 
     def _to_top(self) -> None:
         self.top.lift()
@@ -116,7 +120,6 @@ class X11Note(NoteWindow):  # pragma: no cover - needs a real X server
         """See above."""
 
     def _place(self) -> tuple[int, int]:
-        assert self._overlay is not None
         left, top, width, _height = self._overlay.area()
         return left + (width - px(WIDTH)) // 2, top + px(TOP + LARGE + GAP)
 
