@@ -457,8 +457,8 @@ class JarvisWindow:
         try:
             self._icon = tk.PhotoImage(file=str(icon))
             self.root.iconphoto(True, self._icon)
-        except (tk.TclError, OSError):
-            log.debug("window icon not available")
+        except (tk.TclError, OSError) as e:
+            log.warning("no window icon: %s", e)
 
     def in_background(self, work: Callable[[], Any], done: Callable[[Any], None]) -> None:
         def runner() -> None:

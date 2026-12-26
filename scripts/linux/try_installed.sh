@@ -26,8 +26,10 @@ for i in $(seq 1 40); do
 done
 [ -f "$JARVIS_DATA_DIR/link.json" ] || { echo "it has no key for the connection to phones"; exit 1; }
 timeout 60 "$window" # a second start only shows the window of the first one
+grep "no window icon" "$JARVIS_DATA_DIR"/logs/*.log && exit 1
 if [ -n "${PICTURE-}" ]; then
     sleep 2
+    xprop -name JARVIS WM_CLASS _NET_WM_ICON | cut -c1-150 | head -5 || true
     python3 -c 'import mss, sys; mss.MSS().shot(output=sys.argv[1])' "$PICTURE"
 fi
 echo "It works."
