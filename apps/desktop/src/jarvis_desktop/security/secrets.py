@@ -1,14 +1,17 @@
 """AI key lookup: environment first, then the OS credential store.
 
-On Windows, ``keyring`` stores the keys in Windows Credential Manager. A key
-is never written to config files, logs, or sent to the phone.
+``keyring`` stores the keys: in Windows Credential Manager, or on Linux in the store of
+the desktop (GNOME Keyring, KWallet) that speaks the Secret Service protocol. A key is never
+written to config files, logs, or sent to the phone.
 """
 
 from __future__ import annotations
 
 import os
+import sys
 import unicodedata
 from collections.abc import Mapping
+from contextlib import closing
 
 SERVICE = "jarvis-desktop"
 GEMINI = "gemini"
@@ -65,6 +68,30 @@ def detect_service(key: str, page: str | None = None) -> str | None:
     return GEMINI  # Google has changed its key format before, so do not insist on one
 
 
+_refused = False  # somebody closed the question for the password of the store
+
+
+def _look_in_store(name: str) -> str | None:
+    import keyring
+
+    if sys.platform != "linux" or (
+        type(keyring.get_keyring()).__module__ != "keyring.backends.SecretService"
+    ):
+        return keyring.get_password(SERVICE, name)
+    # keyring makes a store when there is none, and the desktop then asks for a new password.
+    # Looking must not do that, and must ask for the password only when a key is in there.
+    global _refused
+    import secretstorage
+
+    with closing(secretstorage.dbus_init()) as line:
+        for item in secretstorage.search_items(line, {"service": SERVICE, "username": name}):
+            if item.is_locked() and (_refused or item.unlock()):  # True: it was closed
+                _refused = True
+                return None
+            return str(item.get_secret().decode())
+    return None
+
+
 def get_api_key(env: Mapping[str, str] | None = None, service: str = GEMINI) -> str | None:
     env = os.environ if env is None else env
     _, variable, key_name = AI_SERVICES[service]
@@ -72,12 +99,8 @@ def get_api_key(env: Mapping[str, str] | None = None, service: str = GEMINI) -> 
     if value:
         return value
     try:
-        import keyring
-    except ImportError:
-        return None
-    try:
-        stored = keyring.get_password(SERVICE, key_name)
-    except Exception:  # no backend available
+        stored = _look_in_store(key_name)
+    except Exception:  # no store on this PC
         return None
     return clean_key(stored) if stored else None
 
@@ -89,8 +112,10 @@ def get_api_keys() -> dict[str, str]:
 
 
 def store_api_key(value: str, service: str = GEMINI) -> None:
+    global _refused
     import keyring
 
+    _refused = False
     keyring.set_password(SERVICE, AI_SERVICES[service][2], clean_key(value))
 
 
@@ -98,5 +123,5 @@ def delete_api_key(service: str = GEMINI) -> None:
     import keyring
 
     name = AI_SERVICES[service][2]
-    if keyring.get_password(SERVICE, name) is not None:  # else it comes from the environment
+    if _look_in_store(name) is not None:  # else it comes from the environment
         keyring.delete_password(SERVICE, name)

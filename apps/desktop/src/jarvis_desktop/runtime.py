@@ -19,6 +19,7 @@ from typing import Any
 from jarvis_desktop.config import ConfigError, Settings
 from jarvis_desktop.logging_setup import REDACTOR
 from jarvis_desktop.security.scope import own_pages
+from jarvis_desktop.tools.keys import STOP_HOTKEY_LABEL
 
 log = logging.getLogger("jarvis_desktop")
 
@@ -47,11 +48,41 @@ def build_adapter(use_fake: bool, abort: threading.Event, apps: Any) -> Any:
         )
         adapter.foreground = adapter.windows[0].hwnd
         return adapter
-    if sys.platform != "win32":
-        raise ConfigError("The real desktop adapter needs Windows. Use 'serve --fake' elsewhere.")
-    from jarvis_desktop.tools.win32 import Win32DesktopAdapter
+    if sys.platform == "win32":
+        from jarvis_desktop.tools.win32 import Win32DesktopAdapter
 
-    return Win32DesktopAdapter(abort=abort)
+        return Win32DesktopAdapter(abort=abort)
+    if sys.platform != "linux":
+        raise ConfigError("JARVIS controls Windows and Linux. Use 'serve --fake' elsewhere.")
+    from jarvis_desktop.tools import linux_apps
+
+    if problem := linux_apps.session_problem():
+        raise ConfigError(problem)
+    from jarvis_desktop.tools.x11 import X11DesktopAdapter
+
+    adapter_x11 = X11DesktopAdapter(abort=abort)
+    adapter_x11.wake()
+    return adapter_x11
+
+
+def stop_hotkey(on_press: Any) -> Any:
+    if sys.platform == "win32":
+        from jarvis_desktop.tools import win32
+
+        return win32.StopHotkey(on_press)
+    from jarvis_desktop.tools import x11
+
+    return x11.StopHotkey(on_press)
+
+
+def talk_hotkey(on_press: Any) -> Any:
+    if sys.platform == "win32":
+        from jarvis_desktop.tools import win32
+
+        return win32.TalkHotkey(on_press)
+    from jarvis_desktop.tools import x11
+
+    return x11.TalkHotkey(on_press)
 
 
 def build_provider(settings: Settings, keys: Mapping[str, str]) -> Any:
@@ -185,6 +216,12 @@ class Runtime:
             if win32.is_process_elevated():
                 raise AdminRefusedError("refusing to run as Administrator; start JARVIS normally")
 
+        elif not use_fake:
+            from jarvis_desktop.tools import linux_apps
+
+            if linux_apps.is_root():
+                raise AdminRefusedError("refusing to run as root; start JARVIS as yourself")
+
         self._socket = claim_port(settings.bind_host, settings.port)  # a loopback address
         kill = KillSwitch()
         apps = AppResolver(load_apps(settings.apps_file))
@@ -314,15 +351,13 @@ class Runtime:
 
     # --- lifecycle --------------------------------------------------------------
     def start_hotkey(self) -> None:
-        if sys.platform != "win32" or self.use_fake:
+        if self.use_fake:
             return
-        from jarvis_desktop.tools import win32
-
-        self.hotkey = win32.StopHotkey(lambda: self.state.stop_from_thread("hotkey"))
+        self.hotkey = stop_hotkey(lambda: self.state.stop_from_thread("hotkey"))
         if self.hotkey.start():
             log.info(
                 "global emergency stop hotkey active",
-                extra={"fields": {"hotkey": win32.STOP_HOTKEY_LABEL}},
+                extra={"fields": {"hotkey": STOP_HOTKEY_LABEL}},
             )
         else:
             log.warning(

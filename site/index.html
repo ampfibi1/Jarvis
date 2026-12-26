@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>JARVIS: talk to your phone, your PC does the work</title>
-<meta name="description" content="Control your Windows PC by voice from any phone, in your own language. Free, open source, end-to-end encrypted. It asks before anything risky.">
+<meta name="description" content="Control your PC by voice from any phone, in your own language. Free, open source, end-to-end encrypted. It asks before anything risky.">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="theme-color" content="#0c0d0f">
 <meta property="og:title" content="JARVIS: talk to your phone, your PC does the work">
-<meta property="og:description" content="Control your Windows PC by voice from any phone, in your own language. Free and open source.">
+<meta property="og:description" content="Control your PC by voice from any phone, in your own language. Free and open source.">
 <meta property="og:type" content="website">
 <meta property="og:image" content="https://ampfibi1.github.io/Jarvis/og.png">
 <meta name="twitter:card" content="summary_large_image">
@@ -40,7 +40,7 @@
   <div class="say">
     <h1>Talk to your phone.<br>Your PC does the work.</h1>
     <div class="lead">
-      <p>JARVIS presses the buttons on your Windows PC, checks that it worked, and asks you before anything risky. Speak in your own language.</p>
+      <p>JARVIS presses the buttons on your PC, checks that it worked, and asks you before anything risky. Speak in your own language.</p>
       <div class="actions">
         <a class="button main" href="#install">Install for free</a>
         <a class="button" href="https://github.com/ampfibi1/Jarvis">See the code</a>
@@ -106,14 +106,15 @@
 <section id="install">
   <div class="head">
     <h2>Install it, scan the code, talk</h2>
-    <p>No account and no second app. You need Windows 10 or 11 and a phone. To talk to JARVIS you add a free AI key later; it shows you how.</p>
+    <p>No account and no second app. You need a PC with Windows 10, 11 or Linux, and a phone. To talk to JARVIS you add a free AI key later; it shows you how.</p>
   </div>
   <ol class="steps">
     <li>
       <h3>On the PC</h3>
-      <p>Open PowerShell from the Start menu, paste this line and press Enter.</p>
+      <p>On Windows, open PowerShell from the Start menu, paste this line and press Enter.</p>
       <div class="code"><code id="line">irm https://raw.githubusercontent.com/ampfibi1/Jarvis/main/scripts/windows/install.ps1 | iex</code><button type="button" id="copy">Copy</button></div>
       <p class="small">It checks the download before it runs it. <a href="https://github.com/ampfibi1/Jarvis/blob/main/scripts/windows/install.ps1">Read the script</a>, or <a href="https://github.com/ampfibi1/Jarvis/releases/latest">download the installer</a> yourself.</p>
+      <p class="small">On Linux with X11, take <a href="https://github.com/ampfibi1/Jarvis/blob/main/docs/INSTALL.md#on-a-linux-pc">the .deb or the AppImage</a>.</p>
     </li>
     <li>
       <h3>On the phone</h3>
@@ -185,7 +186,7 @@
     <details><summary>Does it work with an iPhone?</summary><p>Yes, in the browser. Scan the QR code with the camera. For an icon, tap Share and “Add to Home Screen”, open JARVIS there and scan the code once more.</p></details>
     <details><summary>Can it do something I do not want?</summary><p>JARVIS needs your OK once for each app or website it works in, and that ends with the task. Before it sends, deletes, pays or opens an unknown website it asks again, with the name of the button and a picture of the place. If you prefer, it asks before every click. STOP is on the phone, in the JARVIS window on the PC, and on Ctrl+Alt+Shift+S. An AI can still make mistakes, so read what you approve.</p></details>
     <details><summary>Do I have to open a port or install a VPN?</summary><p>No. Both sides connect out, like a browser does. If you would rather not use our relay, you can run your own; it is in the same repository. The browser version comes from the relay's address, so there you trust that address like any website; the Android app brings its own code.</p></details>
-    <details><summary>Does it control a Mac or Linux?</summary><p>Not yet. The PC has to run Windows. Any device with a browser can be the remote.</p></details>
+    <details><summary>Does it control a Mac or Linux?</summary><p>Linux yes, on desktops that run on X11, such as Linux Mint, Xfce or Ubuntu with Xorg. On Wayland no program may operate the others, so JARVIS does not work there. A Mac not yet. Any device with a browser can be the remote.</p></details>
   </div>
 </section>
 </main>

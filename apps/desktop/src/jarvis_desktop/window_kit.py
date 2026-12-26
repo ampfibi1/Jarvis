@@ -109,16 +109,23 @@ def tidy_up() -> None:
 
 
 def _load_fonts(root: tk.Misc) -> None:
-    """Geist for this program only; nothing is installed. Segoe UI where that fails."""
-    if sys.platform != "win32":
-        return
+    """Geist for this program only; nothing is installed. One of the system where that fails."""
     import ctypes
 
-    add = ctypes.WinDLL("gdi32").AddFontResourceExW
-    for name in ("Geist-Regular", "Geist-Medium", "GeistMono-Regular"):
-        add(str(ASSETS / f"{name}.ttf"), 0x10, None)  # FR_PRIVATE
+    files = [ASSETS / f"{n}.ttf" for n in ("Geist-Regular", "Geist-Medium", "GeistMono-Regular")]
+    if sys.platform == "win32":
+        add = ctypes.WinDLL("gdi32").AddFontResourceExW
+        for file in files:
+            add(str(file), 0x10, None)  # FR_PRIVATE
+    else:
+        _Look.own, _Look.mono = ("Noto Sans", "Noto Sans"), "Noto Sans Mono"
+        with contextlib.suppress(OSError, AttributeError):
+            fonts = ctypes.CDLL("libfontconfig.so.1")  # Tk finds its fonts with it too
+            for file in files:
+                fonts.FcConfigAppFontAddFile(None, str(file).encode())
     known = set(root.tk.splitlist(root.tk.call("font", "families")))
-    if {"Geist", "Geist Medium"} <= known:
+    # On Linux Tk lists a font by one of its names only, and takes it by all of them.
+    if "Geist" in known and (sys.platform != "win32" or "Geist Medium" in known):
         _Look.own = ("Geist", "Geist Medium")
     if "Geist Mono" in known:
         _Look.mono = "Geist Mono"
@@ -543,7 +550,11 @@ def back() -> str:
 # front of every line: "read from the right".
 _FROM_RIGHT = "\u202b"
 _PIECE = 190  # Tk cuts a line after 200 bytes, and draws the two parts from left to right
-_WITH_ARABIC = ("Segoe UI", "Segoe UI Semibold")
+_WITH_ARABIC = (
+    ("Segoe UI", "Segoe UI Semibold")
+    if sys.platform == "win32"
+    else ("Noto Sans Arabic", "Noto Sans Arabic Medium")
+)
 _ARABIC = re.compile("[\u0590-\u08ff\ufb1d-\ufefc]")  # and Hebrew
 
 

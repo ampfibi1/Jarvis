@@ -273,7 +273,7 @@ def _start_window_again(monkeypatch, tmp_path, *args: str, found: list[bool]) ->
 def test_opening_jarvis_while_another_windows_user_has_it_open(monkeypatch, tmp_path) -> None:
     """Nothing at all happened: the running one cannot show its window to this user."""
     code, said = _start_window_again(monkeypatch, tmp_path, found=[False])
-    assert code == 0 and "another Windows account" in said[0]
+    assert code == 0 and "account or without its window" in said[0]
     # Not at every sign-in, where nobody asked for it.
     assert _start_window_again(monkeypatch, tmp_path, "--minimized", found=[False]) == (0, [])
     # The first one is still building its window.

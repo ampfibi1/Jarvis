@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import re
+import sys
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -63,8 +64,101 @@ BLOCKED_EXECUTABLES = frozenset(
         "mmc.exe",
         "forfiles.exe",
         "runas.exe",
+        # Linux: command lines and what runs scripts, without their version numbers
+        "sh",
+        "bash",
+        "dash",
+        "zsh",
+        "fish",
+        "ksh",
+        "csh",
+        "tcsh",
+        "nu",
+        "pwsh",
+        "busybox",
+        "env",
+        "python",
+        "pypy",
+        "perl",
+        "ruby",
+        "lua",
+        "node",
+        "nodejs",
+        "java",
+        "gjs",
+        "gjs-console",
+        "wish",
+        "tclsh",
+        "osascript",
+        "mono",
+        "wine",
+        "wine-preloader",
+        "wine64-preloader",
+        "xterm",
+        "uxterm",
+        "urxvt",
+        "rxvt",
+        "x-terminal-emulator",
+        "gnome-terminal",
+        "gnome-terminal-server",
+        "gnome-console",
+        "kgx",
+        "ptyxis",
+        "ptyxis-agent",
+        "konsole",
+        "yakuake",
+        "xfce4-terminal",
+        "mate-terminal",
+        "lxterminal",
+        "qterminal",
+        "deepin-terminal",
+        "io.elementary.terminal",
+        "cosmic-term",
+        "terminator",
+        "tilix",
+        "guake",
+        "terminology",
+        "cool-retro-term",
+        "alacritty",
+        "kitty",
+        "wezterm",
+        "wezterm-gui",
+        "foot",
+        "ghostty",
+        "st",
+        "sakura",
+        "tilda",
+        "hyper",
+        "tabby",
+        "warp",
+        "tmux",
+        "screen",
+        "ssh",
+        "putty",
+        "sudo",
+        "su",
+        "doas",
+        "pkexec",
+        "run0",
+        "apt",
+        "apt-get",
+        "dpkg",
+        "dnf",
+        "rpm",
+        "pacman",
+        "zypper",
+        "systemctl",
     }
 )
+_VERSION_RE = re.compile(r"[-.\d]+$")
+
+
+def is_blocked(program: str) -> bool:
+    """Whether a program opens a command line or runs scripts, by its file name."""
+    name = program.lower()
+    return name in BLOCKED_EXECUTABLES or _VERSION_RE.sub("", name) in BLOCKED_EXECUTABLES
+
+
 # Programs that show websites: what is in front is the website, not the program.
 BROWSER_PROCESSES = frozenset(
     {
@@ -86,6 +180,34 @@ BROWSER_PROCESSES = frozenset(
         "helium.exe",
         "duckduckgo.exe",
         "iexplore.exe",
+        # Linux
+        "chrome",
+        "msedge",
+        "firefox",
+        "firefox-bin",
+        "firefox-esr",
+        "brave",
+        "opera",
+        "vivaldi",
+        "vivaldi-bin",
+        "chromium",
+        "chromium-browser",
+        "zen",
+        "zen-bin",
+        "librewolf",
+        "waterfox",
+        "waterfox-bin",
+        "floorp",
+        "floorp-bin",
+        "thorium",
+        "thorium-browser",
+        "helium",
+        "epiphany",
+        "epiphany-browser",
+        "falkon",
+        "konqueror",
+        "midori",
+        "qutebrowser",
     }
 )
 # Sub-folders of the allowed roots that may never hold an allowlisted app.
@@ -101,7 +223,7 @@ class AppEntry:
     accepts_url: bool = False  # may be launched with one validated https URL
 
 
-DEFAULT_APPS: dict[str, AppEntry] = {
+WINDOWS_APPS: dict[str, AppEntry] = {
     e.app_id: e
     for e in (
         # On Windows 11 this stub starts the Store Notepad (different pid), so
@@ -129,6 +251,24 @@ DEFAULT_APPS: dict[str, AppEntry] = {
         AppEntry("paint", (r"%SystemRoot%\System32\mspaint.exe",), "mspaint.exe"),
     )
 }
+# On Linux all other apps come from the menu of the desktop (security/catalog.py). Only
+# browsers are here, because only a program that is known may be given an address.
+LINUX_APPS: dict[str, AppEntry] = {
+    e.app_id: e
+    for e in (
+        AppEntry("firefox", ("/snap/bin/firefox", "/usr/bin/firefox"), "firefox", True),
+        AppEntry("firefox-esr", ("/usr/bin/firefox-esr",), "firefox-esr", True),
+        AppEntry(
+            "chrome", ("/usr/bin/google-chrome-stable", "/usr/bin/google-chrome"), "chrome", True
+        ),
+        AppEntry("chromium", ("/usr/bin/chromium", "/usr/bin/chromium-browser"), "chromium", True),
+        AppEntry("edge", ("/usr/bin/microsoft-edge-stable",), "msedge", True),
+        AppEntry("brave", ("/usr/bin/brave-browser", "/usr/bin/brave"), "brave", True),
+    )
+}
+DEFAULT_APPS = WINDOWS_APPS if sys.platform == "win32" else LINUX_APPS
+# Only an administrator can put programs there.
+_LINUX_ROOTS = ("/usr", "/opt", "/snap")
 
 
 class AppNotAllowedError(LookupError):
@@ -168,10 +308,15 @@ def _read_apps(listed: Any) -> dict[str, AppEntry]:
             or not all(isinstance(c, str) for c in candidates)
         ):
             raise ValueError(f"app {app_id!r}: 'paths' must be a non-empty list of strings")
-        if not isinstance(proc, str) or not re.fullmatch(PROCESS_NAME_PATTERN, proc):
-            raise ValueError(f"app {app_id!r}: 'process' must look like 'name.exe'")
+        ends = "" if all(c.startswith("/") for c in candidates) else ".exe"  # Linux or Windows
+        if (
+            not isinstance(proc, str)
+            or not re.fullmatch(PROCESS_NAME_PATTERN, proc)
+            or not proc.lower().endswith(ends)
+        ):
+            raise ValueError(f"app {app_id!r}: 'process' must look like 'name.exe' or 'name'")
         names = {proc.lower()} | {PureWindowsPath(c).name.lower() for c in candidates}
-        if names & BLOCKED_EXECUTABLES:
+        if any(map(is_blocked, names)):
             raise ValueError(f"app {app_id!r}: shells/script hosts cannot be allowlisted")
         accepts_url = spec.get("browser", False)
         if not isinstance(accepts_url, bool):
@@ -200,6 +345,10 @@ def expand(template: str, env: Mapping[str, str]) -> str | None:
 
 def _is_absolute(p: str) -> bool:
     return PureWindowsPath(p).is_absolute() if os.name == "nt" else Path(p).is_absolute()
+
+
+def _is_linux(template: str) -> bool:
+    return os.name != "nt" and template.startswith("/")
 
 
 class AppResolver:
@@ -236,6 +385,8 @@ class AppResolver:
             v = self._env.get(var)
             if v:
                 roots.append(Path(v).resolve())
+        if os.name != "nt":
+            roots += [Path(root) for root in _LINUX_ROOTS]
         return roots
 
     def _blocked_dirs(self) -> list[Path]:
@@ -251,13 +402,14 @@ class AppResolver:
         """True if a running process image lives where allowlisted apps may live.
 
         Same rule as for launching: under an allowed root (Program Files,
-        Windows, LocalAppData), not in Temp/WindowsApps stubs, not a shell.
+        Windows, LocalAppData; /usr, /opt, /snap), not in Temp/WindowsApps
+        stubs, not a shell.
         Unknown paths fail closed.
         """
         if not image_path or not _is_absolute(image_path):
             return False
         real = Path(image_path.replace("\\", os.sep)).resolve()
-        if real.name.lower() in BLOCKED_EXECUTABLES:
+        if is_blocked(real.name):
             return False
         if not any(real.is_relative_to(root) for root in self._allowed_roots()):
             return False
@@ -273,7 +425,8 @@ class AppResolver:
                 continue
             # Templates use Windows separators; translate on POSIX dev/test hosts.
             path = Path(expanded.replace("\\", os.sep))
-            if not path.is_file() or path.suffix.lower() != ".exe":
+            linux = _is_linux(template)
+            if not path.is_file() or not (linux or path.suffix.lower() == ".exe"):
                 continue
             real = path.resolve()
             # Junction/symlink escape check: the real file must remain under
@@ -282,7 +435,8 @@ class AppResolver:
                 continue
             if any(real.is_relative_to(b) for b in blocked):
                 continue
-            if real.name.lower() in BLOCKED_EXECUTABLES:
+            if is_blocked(real.name):
                 continue
-            return real
+            # A snap is a link to the program "snap", which looks at the name of the link.
+            return path if linux else real
         raise AppNotFoundError(app_id)

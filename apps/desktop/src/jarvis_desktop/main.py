@@ -310,20 +310,24 @@ def _check_keyring() -> int:
 
 
 def _doctor() -> int:
-    """Try each Windows feature JARVIS needs. Prints counts, never contents."""
-    if sys.platform != "win32":
-        print("doctor needs Windows", file=sys.stderr)
-        return 2
+    """Try each feature of the system that JARVIS needs. Prints counts, never contents."""
     import threading
 
-    from jarvis_desktop.runtime import build_provider
+    from jarvis_desktop.runtime import build_adapter, build_provider
     from jarvis_desktop.security.apps import AppResolver, load_apps
     from jarvis_desktop.security.catalog import build_catalog
     from jarvis_desktop.security.secrets import AI_SERVICES, get_api_keys, service_name
-    from jarvis_desktop.tools import package, win32
+    from jarvis_desktop.tools import package
 
-    win32.set_dpi_awareness()
-    adapter = win32.Win32DesktopAdapter(threading.Event())
+    if sys.platform == "win32":
+        from jarvis_desktop.tools import win32
+
+        win32.set_dpi_awareness()
+    try:
+        adapter = build_adapter(False, threading.Event(), None)
+    except ConfigError as e:
+        print(f"FAILED  Desktop: {e}")
+        return 1
 
     def screen() -> str:
         shot = adapter.capture(0, 640, "jpeg")

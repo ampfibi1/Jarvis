@@ -16,6 +16,7 @@ import contextlib
 import http.client
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -29,10 +30,16 @@ from pathlib import Path
 from tkinter import messagebox, ttk
 from typing import Any, Literal
 
-from jarvis_desktop import __version__
+from jarvis_desktop import __version__, sign_in
 from jarvis_desktop import window_kit as kit
 from jarvis_desktop.client import AgentClient, open_here
-from jarvis_desktop.config import ConfigError, Settings, make_folder, write_setting
+from jarvis_desktop.config import (
+    ConfigError,
+    Settings,
+    default_data_dir,
+    make_folder,
+    write_setting,
+)
 from jarvis_desktop.controller import PAID_MODELS, Controller, Pairing, qr_matrix
 from jarvis_desktop.key_help import KEY_HELP, OTHER_ADDRESSES
 from jarvis_desktop.languages import OWN_NAMES, right_to_left, said, tr
@@ -61,6 +68,7 @@ from jarvis_desktop.window_kit import (
 
 log = logging.getLogger("jarvis_desktop")
 
+DESKTOP = sys.platform in ("win32", "linux")  # where JARVIS has its ball and its voice
 LOCAL = "local"  # the page for the user's own AI, next to the key services
 OWN_AI = "An AI on this PC"
 RELEASES_URL = f"{RELEASES}/latest"
@@ -445,12 +453,13 @@ class JarvisWindow:
 
     # --- helpers -----------------------------------------------------------------
     def _set_icon(self) -> None:
-        icon = Path(__file__).with_name("assets") / "jarvis.png"
+        # Not next to this file: in the setup files it lies elsewhere than the package.
+        icon = kit.ASSETS / "jarvis.png"
         try:
             self._icon = tk.PhotoImage(file=str(icon))
             self.root.iconphoto(True, self._icon)
-        except (tk.TclError, OSError):
-            log.debug("window icon not available")
+        except (tk.TclError, OSError) as e:
+            log.warning("no window icon: %s", e)
 
     def in_background(self, work: Callable[[], Any], done: Callable[[Any], None]) -> None:
         def runner() -> None:
@@ -488,12 +497,15 @@ class JarvisWindow:
             self.root.iconify()
 
     def start_island(self) -> bool:
-        if sys.platform != "win32":
+        if not DESKTOP:
             return False
-        from jarvis_desktop.island_window import IslandWindow
-
         try:
-            self.island = IslandWindow(
+            if sys.platform == "linux":
+                from jarvis_desktop.island_x11 import X11Island as Ball
+            else:
+                from jarvis_desktop.island_window import IslandWindow as Ball
+
+            self.island = Ball(
                 self.root,
                 lambda: None if self.server_failed() else self.c.live_status(),
                 self.show,
@@ -503,6 +515,8 @@ class JarvisWindow:
         except Exception:  # JARVIS works without it
             log.exception("the water ball could not start")
             return False
+        if sys.platform != "win32":
+            return True
         try:
             from jarvis_desktop.water_door import WaterDoor
 
@@ -566,6 +580,14 @@ class JarvisWindow:
     def toggle_ask_each(self) -> None:
         self.c.set_ask_every_click(self.ask_each.get())
 
+    def toggle_sign_in(self) -> None:
+        try:
+            sign_in.set_on(self.sign_in_on.get())
+        except OSError:
+            log.exception("the entry for the sign-in could not be saved")
+            self.sign_in_on.set(sign_in.is_on())
+            self._explain(tr("The setting could not be saved. Is the disk full?"))
+
     def toggle_island(self) -> None:
         on = not self.c.settings.island
         self.c.set_island(on)
@@ -597,7 +619,11 @@ class JarvisWindow:
     # --- talking at this PC -------------------------------------------------------------
     def start_talking(self) -> None:
         """The keys and the note. Not before the window runs: tests do without."""
-        if sys.platform == "win32":
+        if sys.platform == "linux":
+            from jarvis_desktop.island_x11 import X11Note
+
+            self.note = X11Note(self.root, self.answer_note)
+        elif sys.platform == "win32":
             from jarvis_desktop.note_window import NoteWindow
 
             self.note = NoteWindow(self.root, self.answer_note)
@@ -610,10 +636,10 @@ class JarvisWindow:
         if self.talk_keys is not None:
             self.talk_keys.close()
             self.talk_keys = None
-        if self.c.settings.pc_voice and sys.platform == "win32":
-            from jarvis_desktop.tools.win32 import TalkHotkey
+        if self.c.settings.pc_voice and DESKTOP:
+            from jarvis_desktop.runtime import talk_hotkey
 
-            keys = TalkHotkey(self.talk_wanted.set)
+            keys = talk_hotkey(self.talk_wanted.set)
             if keys.start():
                 self.talk_keys = keys
             else:
@@ -672,7 +698,7 @@ class JarvisWindow:
             self.resume()
         elif action == "microphone":
             self.talk.forget()
-            package.open_page(MICROPHONE_SETTINGS)
+            open_sound_settings()
         elif action == "take_back":
             self.talk.forget()
             self.take_back()
@@ -1044,7 +1070,11 @@ class JarvisWindow:
             self.body,
             tr(help_.note)
             + " "
-            + tr("The key itself stays in Windows Credential Manager on this PC."),
+            + (
+                tr("The key itself stays in Windows Credential Manager on this PC.")
+                if sys.platform == "win32"
+                else tr("The key itself stays in the password store of this PC.")
+            ),
             "Muted.TLabel",
         ).pack(fill="x", pady=(0, px(24)))
 
@@ -1075,7 +1105,7 @@ class JarvisWindow:
             # Not the APK: Android warns about every file from outside its store.
             keep = tr("The phone then shows how to keep it as an app")
             Words(words, keep, "Muted.TLabel").pack(fill="x", pady=(0, px(8)))
-        if self.c.settings.pc_voice and sys.platform == "win32":
+        if self.can_talk:
             row = ttk.Frame(words)
             row.pack(anchor="w")
             ttk.Label(
@@ -1155,7 +1185,7 @@ class JarvisWindow:
 
     @property
     def can_talk(self) -> bool:
-        return self.c.settings.pc_voice and sys.platform == "win32"
+        return self.c.settings.pc_voice and DESKTOP
 
     def press_talk(self) -> None:
         """Without an AI there is nothing that could understand: first the key."""
@@ -1384,7 +1414,8 @@ class JarvisWindow:
                 tr("Windows has no voice for this language yet"),
                 tr("Answers are shown here but not read aloud. Your phone has its own voice"),
             )
-            button(side, tr("Add a voice"), _open(VOICE_SETTINGS)).pack()
+            if sys.platform == "win32":
+                button(side, tr("Add a voice"), _open(VOICE_SETTINGS)).pack()
 
         self.in_background(lambda: self.c.has_voice(tag), done)
 
@@ -1424,7 +1455,7 @@ class JarvisWindow:
             self.c.settings.ai_click_approval == "always",
             self.toggle_ask_each,
         )
-        if sys.platform == "win32":
+        if DESKTOP:
             self._section(tr("Talking on this PC"))
             rows = Rows(self.body)
             self.pc_voice_on = self._switch(
@@ -1459,19 +1490,29 @@ class JarvisWindow:
             self.direct_on = self._switch(
                 rows,
                 tr("Direct on the same Wi-Fi"),
-                tr("Works without internet. Windows asks once to allow it"),
+                tr("Works without internet. Windows asks once to allow it")
+                if sys.platform == "win32"
+                else tr("Works without internet. A firewall on this PC has to allow it"),
                 self.c.settings.direct,
                 self.toggle_direct,
             )
         self._section(tr("JARVIS on this PC"))
         rows = Rows(self.body)
-        if sys.platform == "win32":
+        if DESKTOP:
             self.island_on = self._switch(
                 rows,
                 tr("Water ball"),
                 tr("Shows at the top of the screen when JARVIS listens or works"),
                 self.c.settings.island,
                 self.toggle_island,
+            )
+        if sign_in.program():
+            self.sign_in_on = self._switch(
+                rows,
+                tr("Start with this PC"),
+                tr("JARVIS is ready as soon as you sign in"),
+                sign_in.is_on(),
+                self.toggle_sign_in,
             )
         rows.row(tr("Version"), __version__)
         if self.updates.how == "installed":
@@ -1943,13 +1984,50 @@ class ShowRequest:  # pragma: no cover - Windows only
         return bool(self._k.WaitForSingleObject(self._event, 0) == 0)
 
 
+class ShowSocket:
+    """The same on Linux. In a folder that only this user can open."""
+
+    def __init__(self, port: int) -> None:
+        import socket
+
+        self._address = self._place(port)
+        self._address.unlink(missing_ok=True)  # of a JARVIS that crashed: the port was free
+        self._socket = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)  # type: ignore[attr-defined,unused-ignore]
+        self._socket.bind(str(self._address))
+        self._socket.setblocking(False)
+
+    @staticmethod
+    def _place(port: int) -> Path:
+        folder = os.environ.get("XDG_RUNTIME_DIR") or default_data_dir(os.environ)
+        return Path(folder) / f"jarvis-show-{port}"
+
+    @classmethod
+    def send(cls, port: int) -> bool:
+        """False: no window of JARVIS for this user."""
+        import socket
+
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:  # type: ignore[attr-defined,unused-ignore]
+            try:
+                s.sendto(b"show", str(cls._place(port)))
+            except OSError:
+                return False
+        return True
+
+    def asked(self) -> bool:
+        found = False
+        with contextlib.suppress(OSError):
+            while self._socket.recv(16):
+                found = True
+        return found
+
+
+def show_requests() -> type[ShowRequest] | type[ShowSocket]:
+    return ShowRequest if sys.platform == "win32" else ShowSocket
+
+
 def _show_running(port: int, quiet: bool) -> None:
-    if sys.platform != "win32":
-        tk.Tk().withdraw()
-        messagebox.showinfo("JARVIS", "JARVIS is already running (check the taskbar).")
-        return
     for _ in range(20):  # it may still be building its window
-        if ShowRequest.send(port):
+        if show_requests().send(port):
             return
         time.sleep(0.5)
     if quiet:
@@ -1957,13 +2035,18 @@ def _show_running(port: int, quiet: bool) -> None:
     tk.Tk().withdraw()
     messagebox.showinfo(
         "JARVIS",
-        "JARVIS is already running on this PC, but in another Windows account or without "
+        f"JARVIS is already running on this PC, but in another {_SYSTEM} account or without "
         "its window.\n\nOnly one can run at a time. Quit that one first, then open JARVIS "
         "again.",
     )
 
 
 def _admin_text() -> str:
+    if sys.platform != "win32":
+        return (
+            "JARVIS was opened as root, and must not have that much power over your PC. Close "
+            "this, then open JARVIS from the menu of your desktop."
+        )
     from jarvis_desktop.tools import win32
 
     if win32.always_elevated():
@@ -1977,6 +2060,19 @@ def _admin_text() -> str:
         "JARVIS was opened as administrator. Close this, then open JARVIS from the Start menu "
         "with a normal click."
     )
+
+
+_SYSTEM = "Windows" if sys.platform == "win32" else "Linux"
+
+
+def open_sound_settings() -> None:
+    if sys.platform == "win32":
+        package.open_page(MICROPHONE_SETTINGS)
+        return
+    from jarvis_desktop.tools.linux_apps import sound_settings
+
+    if command := sound_settings():
+        package.start(command)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -2013,7 +2109,12 @@ def main(argv: list[str] | None = None) -> int:
             tk.Tk().withdraw()
             messagebox.showerror("JARVIS", _admin_text())
         return 2
-    except Exception as e:  # bad apps.toml, database problem, ...
+    except ConfigError as e:  # it says itself what to do
+        if not ns.minimized:
+            tk.Tk().withdraw()
+            messagebox.showerror("JARVIS", f"JARVIS cannot start here: {e}")
+        return 2
+    except Exception as e:  # database problem, ...
         log.exception("could not start the agent")
         tk.Tk().withdraw()
         messagebox.showerror(
@@ -2034,15 +2135,15 @@ def main(argv: list[str] | None = None) -> int:
     server = threading.Thread(target=serve, name="jarvis-server", daemon=True)
     server.start()
 
-    root = tk.Tk()
+    root = tk.Tk(className="Jarvis")  # Linux finds the icon of the taskbar with it
     controller = Controller(settings, runtime)
     window = JarvisWindow(root, controller, runtime)
     window.server_failed = lambda: bool(failures) or not server.is_alive()
     runtime.state.open_ai_setup = window.ai_wanted.set
     window.watch_ai_requests()
     window.watch_updates()
-    if sys.platform == "win32":
-        window.watch_show_requests(ShowRequest(settings.port).asked)
+    if DESKTOP:
+        window.watch_show_requests(show_requests()(settings.port).asked)
         window.start_talking()
         if settings.island and (runtime.has_phones() or controller.has_ai()):
             window.hide()  # set up: only the water ball shows

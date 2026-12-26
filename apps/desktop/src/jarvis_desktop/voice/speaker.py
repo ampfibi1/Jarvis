@@ -1,4 +1,5 @@
-"""Reads answers aloud with the voices that are installed in Windows.
+"""Reads answers aloud with the voices that are installed in Windows; for Linux see
+`speech_dispatcher`.
 
 Windows has no voice for some languages, Bangla for one. Then nothing is read, because
 another voice would only make noise of it, and the words on the screen have to do.
@@ -63,7 +64,11 @@ def _installed(speech: Any, create: Any) -> list[tuple[str, Any]]:
 
 
 def has_voice(tag: str) -> bool:
-    """Whether Windows can read this language aloud, or has the words only."""
+    """Whether this PC can read this language aloud, or has the words only."""
+    if sys.platform == "linux":
+        from jarvis_desktop.voice import speech_dispatcher
+
+        return speech_dispatcher.has_voice(phrases.voice_for("", tag))
     number = _number(phrases.voice_for("", tag))
     if not number or sys.platform != "win32":
         return False
@@ -86,6 +91,11 @@ def has_voice(tag: str) -> bool:
 
 def say(text: str, language: str | None, ended: threading.Event) -> None:
     """Returns when it is said, or as soon as ``ended`` is set."""
+    if sys.platform == "linux":
+        from jarvis_desktop.voice import speech_dispatcher
+
+        speech_dispatcher.say(text, phrases.voice_for(text, language), ended)
+        return
     number = _number(phrases.voice_for(text, language))
     if not number or sys.platform != "win32":
         return

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
-import io
 import logging
 import os
 import sys
@@ -29,16 +28,14 @@ from jarvis_desktop.tools.com_worker import ComWorker
 from jarvis_desktop.tools.desktop import (
     ActionAbortedError,
     DesktopError,
-    ImageFormat,
     MouseButton,
-    Picture,
     Program,
     Rect,
-    Screenshot,
     UiElement,
     WindowInfo,
 )
 from jarvis_desktop.tools.keys import EXTENDED_KEYS, MODIFIERS, VK_CODES
+from jarvis_desktop.tools.screen import ScreenPictures
 from jarvis_desktop.tools.uia import UiaReader
 
 log = logging.getLogger(__name__)
@@ -350,7 +347,7 @@ def _file_description(path: str) -> str:  # pragma: no cover - Windows only
     return ctypes.wstring_at(found.value or 0, length.value).rstrip("\0").strip()
 
 
-class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
+class Win32DesktopAdapter(ScreenPictures):  # pragma: no cover - exercised only on Windows
     name = "win32"
 
     def __init__(self, abort: Any) -> None:
@@ -417,76 +414,6 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         width = user32.GetSystemMetrics(SM_CXVIRTUALSCREEN)
         height = user32.GetSystemMetrics(SM_CYVIRTUALSCREEN)
         return Rect(left, top, left + width, top + height)
-
-    def monitors(self) -> list[Rect]:
-        import mss
-
-        with mss.mss() as sct:
-            return [
-                Rect(m["left"], m["top"], m["left"] + m["width"], m["top"] + m["height"])
-                for m in sct.monitors[1:]
-            ]
-
-    def picture(
-        self, monitor: int = 0, max_width: int = 1600, unless: bytes = b""
-    ) -> Picture | None:
-        import mss
-        from PIL import Image
-
-        with mss.mss() as sct:
-            if monitor >= len(sct.monitors):
-                raise DesktopError("no such monitor")
-            mon = sct.monitors[monitor]
-            shot = sct.grab(mon)
-            raw = bytes(shot.bgra)
-        if raw == unless:
-            return None
-        img = Image.frombytes("RGB", shot.size, raw, "raw", "BGRX")
-        scale = 1.0
-        if img.width > max_width:
-            scale = max_width / img.width
-            img = img.resize((max_width, round(img.height * scale)), Image.Resampling.LANCZOS)
-        return Picture(img, mon["left"], mon["top"], monitor, scale, raw)
-
-    def capture(
-        self, monitor: int = 0, max_width: int = 1600, fmt: ImageFormat = "png"
-    ) -> Screenshot:
-        shot = self.picture(monitor, max_width)
-        if shot is None:
-            raise DesktopError("there is no picture of the screen")
-        img = shot.image
-        buf = io.BytesIO()
-        if fmt == "jpeg":
-            img.save(buf, format="JPEG", quality=70, optimize=False)
-        else:
-            img.save(buf, format="PNG")
-        return Screenshot(
-            buf.getvalue(),
-            img.width,
-            img.height,
-            shot.origin_x,
-            shot.origin_y,
-            monitor,
-            shot.scale,
-            mime=f"image/{fmt}",
-        )
-
-    def capture_region(
-        self, left: int, top: int, width: int, height: int, enlarge: int = 1
-    ) -> Screenshot:
-        import mss
-        from PIL import Image
-
-        with mss.mss() as sct:
-            shot = sct.grab({"left": left, "top": top, "width": width, "height": height})
-            img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
-        if enlarge > 1:
-            size = (img.width * enlarge, img.height * enlarge)
-            img = img.resize(size, Image.Resampling.LANCZOS)
-        buf = io.BytesIO()
-        img.save(buf, format="JPEG", quality=75)
-        scale = float(enlarge)
-        return Screenshot(buf.getvalue(), img.width, img.height, left, top, 0, scale, "image/jpeg")
 
     def active_window(self) -> WindowInfo | None:
         hwnd = user32.GetForegroundWindow()
@@ -695,8 +622,6 @@ MOD_SHIFT = 0x0004
 MOD_NOREPEAT = 0x4000
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
-STOP_HOTKEY_LABEL = "Ctrl+Alt+Shift+S"
-TALK_HOTKEY_LABEL = "Ctrl+Alt+J"
 
 
 class Hotkey:  # pragma: no cover - Windows only

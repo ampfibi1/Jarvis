@@ -1,6 +1,6 @@
 # Install JARVIS
 
-You need a Windows 10/11 PC, a phone (or any device with a browser), and a free AI key. It takes about 5 minutes, and there is nothing else to install and no JARVIS account. After that, the phone controls the PC from anywhere. Only devices you pair can control it.
+You need a PC with Windows 10/11 or Linux, a phone (or any device with a browser), and a free AI key. It takes about 5 minutes, and there is nothing else to install and no JARVIS account. After that, the phone controls the PC from anywhere. Only devices you pair can control it.
 
 ## Which one for which device
 
@@ -8,14 +8,18 @@ You need a Windows 10/11 PC, a phone (or any device with a browser), and a free 
 |---|---|
 | **Windows 10/11 PC** that is to be controlled | The one line below, or **JARVIS-Setup.exe** |
 | The same, without installing | **JARVIS-Windows-Portable.zip**: unpack it and start `JARVIS.exe` |
+| **Linux PC** that is to be controlled: Ubuntu, Linux Mint, Debian | **JARVIS-Linux.deb**, see [On a Linux PC](#on-a-linux-pc) |
+| Other Linux: Fedora, Arch, openSUSE | **JARVIS-Linux.AppImage** |
 | **Android phone** from about 2017 on | **JARVIS-Android-arm64.apk** (small), or the browser |
 | Older or unknown Android | **JARVIS-Android.apk** (for every processor) |
 | **iPhone, iPad** | The browser, then **Add to Home Screen** |
-| **Linux, Mac, Chromebook**, another Windows PC as the remote | The browser (Chrome or Edge), then **Install** |
+| **Mac, Chromebook**, or another PC as the remote | The browser (Chrome or Edge), then **Install** |
 
-All files are on the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest). JARVIS can control Windows PCs only; every other device is the remote for it.
+All files are on the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest). JARVIS can control PCs with Windows or Linux; every other device is the remote for them.
 
 ## On the PC
+
+On Linux read [On a Linux PC](#on-a-linux-pc) for step 1, then go on with step 2.
 
 1. Install JARVIS, one of two ways:
    - **With one line.** Open **PowerShell** from the Start menu, paste this and press Enter:
@@ -89,6 +93,33 @@ Your phones, keys and settings stay. Versions up to 0.13 do not look for updates
 Only pair devices that are yours: a browser has no protected key storage like a phone, so anyone who uses that browser profile can control the PC until you press **Remove** in the JARVIS window.
 
 On a computer you can click, right-click, double-click and use the wheel directly on the picture of the PC after **Take control**. **Enter** sends a typed instruction.
+
+## On a Linux PC
+
+**First look at your desktop.** JARVIS needs **X11** (also called Xorg). On **Wayland** no program may see or operate the others, so JARVIS cannot work there and says so when it starts. To see which one you have, open a terminal and run `echo $XDG_SESSION_TYPE`.
+
+| Desktop | X11? |
+|---|---|
+| Linux Mint (Cinnamon, MATE, Xfce), Xubuntu, Ubuntu MATE | Yes, already |
+| Ubuntu 22.04 and 24.04, Debian 12 and 13 with GNOME | Choose **Ubuntu on Xorg** or **GNOME on Xorg** at the gear on the sign-in screen, after clicking your name |
+| KDE Plasma 5 and 6 | Choose **Plasma (X11)** on the sign-in screen, if your system still has it |
+| Newest GNOME (Ubuntu 26.04, new Fedora) | No: it comes with Wayland only. Another desktop such as Xfce can be installed next to it |
+
+**Then install it,** for a 64-bit Intel or AMD PC:
+
+- **Ubuntu, Linux Mint, Debian 12 or newer:** download **JARVIS-Linux.deb** from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest) and open it with the software centre, or run `sudo apt install ./JARVIS-Linux.deb` in the folder of the download. JARVIS is then in the menu of your programs.
+- **Others:** download **JARVIS-Linux.AppImage**, allow it to run (right-click → *Properties* → *Run as program*, or `chmod +x JARVIS-Linux.AppImage`) and double-click it. There is nothing to install.
+
+Good to know:
+
+- Start JARVIS as yourself, not with `sudo`. It refuses to run as root.
+- **JARVIS keeps your AI key** in GNOME Keyring or KWallet. Without either of them there is no safe place for it, and JARVIS does not write it into a file.
+- **It reads answers aloud** if *speech-dispatcher* has a voice for the language; the Debian package brings it along.
+- **It cannot find buttons by name in a program?** Close that program and open it again. Programs tell others about their buttons only if they were started after JARVIS had asked for it once.
+- **Start with this PC** is a switch in the JARVIS window under **Settings**. It is off at first.
+- **Updates:** the **Update** button opens the releases page. Install the new file over the old one.
+- **What works?** `jarvis-desktop doctor` (or `./JARVIS-Linux.AppImage doctor`) shows it.
+- **Uninstall:** `sudo apt remove jarvis-desktop`, or delete the AppImage. Settings and history are in `~/.local/state/jarvis`.
 
 ## About the warnings
 
@@ -168,6 +199,7 @@ To change only the model later, press **Change** and leave the key field empty. 
 | A routine does the wrong thing | Delete it in the phone's **Settings**, do the task once more and save it again. |
 | *Your own AI* does not answer or forgets things | Is Ollama or LM Studio running? Is its context length at least 16384? A small model may be too weak: try a bigger one, or use Gemini. |
 | Lost or old phone | In the JARVIS window open **Devices** and press **Remove** next to it. |
-| Uninstall | Windows Settings → Apps → JARVIS → Uninstall. |
+| *This desktop runs on Wayland* (Linux) | Sign out, choose the X11 or Xorg session on the sign-in screen and sign in again. See [On a Linux PC](#on-a-linux-pc). |
+| Uninstall | Windows Settings → Apps → JARVIS → Uninstall. On Linux: `sudo apt remove jarvis-desktop`. |
 
 Privacy: while an AI task runs, screenshots and the text of the window in front are sent to the AI services you added a key for: Google Gemini, OpenRouter and the company that runs the chosen model, or the paid service. Free OpenRouter models may be run by companies that store and train on what they receive. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task. With an AI on your own PC, the screen goes only to that AI.

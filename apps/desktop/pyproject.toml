@@ -4,8 +4,8 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jarvis-desktop"
-version = "0.14.0"
-description = "JARVIS Windows desktop agent: voice-controlled, approval-gated PC automation"
+version = "0.15.0"
+description = "JARVIS desktop agent for Windows and Linux: voice-controlled, approval-gated PC automation"
 license = "MIT"
 requires-python = ">=3.13"
 dependencies = [
@@ -27,6 +27,14 @@ windows = [
     "pillow==13.0.0",
     "keyring==25.7.0",
     "comtypes==1.5.1; sys_platform == 'win32'",  # UI Automation: read buttons and text by name
+]
+# The same for Linux with X11.
+linux = [
+    "mss==10.2.0",
+    "pillow==13.0.0",
+    "keyring==25.7.0",
+    "python-xlib==0.33",  # windows, mouse and keyboard
+    "jeepney==0.9.0",  # D-Bus: read buttons and text by name
 ]
 packaging = [
     "pyinstaller==6.22.3",
@@ -65,6 +73,8 @@ ignore = ["S101"]
 # Words in many languages: look-alike letters are meant.
 "**/orchestration/words.py" = ["RUF001"]
 "**/orchestration/instant.py" = ["RUF001"]
+"tests/test_real_linux.py" = ["S104", "S105", "S106", "S603", "S607", "RUF001"]
+"tests/test_linux.py" = ["S104", "S105", "S106", "S603", "S108"]
 "tests/test_languages.py" = ["S104", "S105", "S106", "S603", "RUF001"]
 
 [tool.mypy]
@@ -77,7 +87,7 @@ packages = ["jarvis_desktop"]
 platform = "win32"
 
 [[tool.mypy.overrides]]
-module = ["mss", "mss.*", "keyring", "keyring.*", "comtypes", "comtypes.*"]
+module = ["mss", "mss.*", "keyring", "keyring.*", "comtypes", "comtypes.*", "Xlib", "Xlib.*", "jeepney", "jeepney.*", "secretstorage"]
 ignore_missing_imports = true
 
 [tool.ruff.lint.isort]

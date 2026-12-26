@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from functools import cache
 from pathlib import Path
 
@@ -63,6 +64,8 @@ def tr(text: str, **values: object) -> str:
     """This text in the chosen language, with ``{name}`` filled in."""
     row = table().get(text) if _chosen in _COLUMNS else None
     own = row[_COLUMNS.index(_chosen)] if row else text
+    if sys.platform != "win32":  # the same sentences are true there, only the name differs
+        own = own.replace("Windows", "Linux")
     return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], m[0])), own)
 
 

@@ -16,7 +16,8 @@ from jarvis_desktop.tools.keys import KNOWN_KEYS, MODIFIERS, normalize_key
 
 MAX_TYPE_CHARS = 500
 APP_ID_PATTERN = r"^[a-z][a-z0-9_-]{0,31}$"
-PROCESS_NAME_PATTERN = r"^[A-Za-z0-9_.-]{1,64}\.exe$"
+# "chrome.exe" on Windows, "chrome" on Linux.
+PROCESS_NAME_PATTERN = r"^[A-Za-z0-9_.+-]{1,64}$"
 
 Coord = Annotated[int, Field(ge=-32768, le=32767)]
 

@@ -71,7 +71,9 @@ def _stay_behind() -> tuple[Any, Any]:
 
 
 # Windows calls it as long as a note exists, so it is never thrown away.
-_shell, _answer = _stay_behind()
+_shell: Any
+_answer: Any
+_shell, _answer = _stay_behind() if sys.platform == "win32" else (None, None)
 
 
 class NoteWindow:
@@ -132,19 +134,39 @@ class NoteWindow:
             self._clock.config(text=time_left(approval))
         if now < self._through_until:
             return
-        front = int(_user32.GetForegroundWindow() or 0)
-        if front and front != self.hwnd:
-            self._front = front
+        self._remember_front()
         if not self._shown or self._through_until:
             self._through_until = 0.0
-            self.top.deiconify()
-            self._style()
+            self._appear()
             self._shown, self._seen = True, now
         elif now - self._seen > ARMED_SECONDS:
             for b in self._buttons:
                 if b.instate(["disabled"]):
                     b.state(["!disabled"])
+        self._to_top()
+
+    def _appear(self) -> None:
+        self.top.deiconify()
+        self._style()
+
+    def _to_top(self) -> None:
         _user32.SetWindowPos(self.hwnd, -1, 0, 0, 0, 0, _NOMOVE_NOSIZE_NOACTIVATE)
+
+    def _remember_front(self) -> None:
+        front = int(_user32.GetForegroundWindow() or 0)
+        if front and front != self.hwnd:
+            self._front = front
+
+    def _back_to_front(self) -> None:
+        """Should the click have brought the note to the front, the program the user works in
+        comes back first: the step is approved for that window."""
+        if self._front and int(_user32.GetForegroundWindow() or 0) == self.hwnd:
+            _user32.SetForegroundWindow(self._front)
+
+    def _place(self) -> tuple[int, int]:
+        """Its left and top on the screen."""
+        x = (self.top.winfo_screenwidth() - px(WIDTH)) // 2
+        return x, px(TOP + LARGE + GAP)
 
     def _hide(self) -> None:
         if self._shown:
@@ -204,8 +226,8 @@ class NoteWindow:
                     self._buttons.append(b)
         self.top.update_idletasks()
         high = self.top.winfo_reqheight()
-        x = (self.top.winfo_screenwidth() - px(WIDTH)) // 2
-        self.top.geometry(f"{px(WIDTH)}x{high}+{x}+{px(TOP + LARGE + GAP)}")
+        x, y = self._place()
+        self.top.geometry(f"{px(WIDTH)}x{high}+{x}+{y}")
 
     def _preview(self, page: ttk.Frame, preview: dict[str, Any] | None) -> None:
         """The spot JARVIS will click, with a red circle."""
@@ -233,10 +255,7 @@ class NoteWindow:
         for b in self._buttons:
             b.state(["disabled"])
         self._buttons = []
-        # Should the click have brought the note to the front, the program the user works in
-        # comes back first: the step is approved for that window.
-        if self._front and int(_user32.GetForegroundWindow() or 0) == self.hwnd:
-            _user32.SetForegroundWindow(self._front)
+        self._back_to_front()
         self._act(action, approval)
 
     def close(self) -> None:

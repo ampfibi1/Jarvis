@@ -7,6 +7,8 @@ Unknown tools and errors fail closed (deny).
 
 from __future__ import annotations
 
+import re
+import sys
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -95,12 +97,18 @@ _APPROVAL_HOTKEYS = frozenset(
 
 # Locking the PC would also lock out the phone: Windows shows and takes nothing then.
 _LOCKS_OUT = ("win", "l")
+# With Ctrl+Alt on Linux: another text screen, or the end of the session.
+_LEAVES_RE = re.compile(r"f\d+|backspace|delete")
 
 
 # With full access the AI may also arrange the windows. Never Run (Win+R), the quick menu
 # (Win+X) or the Start menu: from there every program and command starts.
 _FULL_ACCESS_WIN = frozenset({"m", "d", "e", "tab", "up", "down", "left", "right", "home"})
 _NEVER_FOR_AI = frozenset({("ctrl", "esc"), ("ctrl", "shift", "esc"), ("alt", "ctrl", "delete")})
+# Linux desktops open a command line, a box for commands or their menu with these, end the
+# session, or switch to a text screen that neither JARVIS nor the phone can leave.
+_LINUX = sys.platform != "win32"
+_LINUX_NEVER_FOR_AI = frozenset({("alt", "f1"), ("alt", "f2"), ("alt", "f3")})
 _SOUND_KEYS = frozenset({"volumemute", "volumedown", "volumeup", "playpause"})
 
 
@@ -128,6 +136,8 @@ def _arranges(keys: list[str]) -> bool:
     if "win" in mods:
         return main in _FULL_ACCESS_WIN and set(mods) <= {"win", "shift"}
     combo = tuple(keys)
+    if _LINUX and ({"alt", "ctrl"} <= set(mods) or combo in _LINUX_NEVER_FOR_AI):
+        return False
     return combo not in _NEVER_FOR_AI and combo not in _APPROVAL_HOTKEYS
 
 
@@ -138,7 +148,9 @@ def _decide(tool: str, args: BaseModel, by_hand: bool) -> Decision:
     verdict, risk = base
 
     if by_hand and isinstance(args, KeyboardHotkeyArgs):
-        if tuple(args.keys) == _LOCKS_OUT:
+        *mods, main = args.keys
+        leaves = _LINUX and {"alt", "ctrl"} <= set(mods) and _LEAVES_RE.fullmatch(main)
+        if tuple(args.keys) == _LOCKS_OUT or leaves:
             return Decision(
                 Verdict.DENY, Risk.HIGH, "hotkey.locks_out", "the phone could not unlock the PC"
             )

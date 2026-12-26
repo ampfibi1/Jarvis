@@ -72,13 +72,13 @@ def test_serve_refuses_unsafe_startups(tmp_path: Path) -> None:
     assert bad_bind.returncode == 2 and "loopback" in bad_bind.stderr
     no_fake = subprocess.run(
         [sys.executable, "-m", "jarvis_desktop.main", "serve"],
-        env=_env(tmp_path, port),
+        env={**_env(tmp_path, port), "DISPLAY": "", "WAYLAND_DISPLAY": ""},
         capture_output=True,
         text=True,
         timeout=30,
         check=False,
     )
-    assert no_fake.returncode == 2 and "Windows" in no_fake.stderr
+    assert no_fake.returncode == 2 and "no desktop here" in no_fake.stderr
 
 
 def test_serve_end_to_end_with_fake_desktop(tmp_path: Path) -> None:

@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import sys
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import cache
 from typing import Any
 
-from jarvis_desktop.water_gl import Painter
+if sys.platform == "linux":
+    from jarvis_desktop.water_gl import LinuxPainter as Painter
+else:
+    from jarvis_desktop.water_gl import Painter
 
 log = logging.getLogger(__name__)
 

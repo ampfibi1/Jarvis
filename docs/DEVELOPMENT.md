@@ -54,9 +54,29 @@ Windows notes:
 - Windows 11 Notepad is a Store app: the launched pid differs from the window's pid, so windows are matched by process name.
 - Antivirus may flag tools that use `SendInput` (unverified).
 
-## Linux / macOS (development only)
+## Linux
 
-The real adapter needs Windows. Elsewhere use the fake desktop:
+The real adapter is `tools/x11.py` (windows, mouse, keyboard) with `tools/atspi.py` (names and texts, over D-Bus) and `tools/linux_apps.py`. It needs an X11 session.
+
+```bash
+cd apps/desktop
+uv venv -p 3.13 .venv && uv pip install -p .venv -e ".[dev,linux]"
+.venv/bin/jarvis-desktop doctor
+```
+
+`scripts/linux/test_desktop.sh` runs the tests `test_real_linux*.py` on a desktop of their own with real programs; CI does that for every change. **Do not run them in your own session:** they use the real mouse and keyboard.
+
+Setup files, on Ubuntu 22.04 or a container of it (programs made there also run on newer systems):
+
+```bash
+.venv/bin/pip install ".[linux,packaging]"
+.venv/bin/pyinstaller ../../packaging/jarvis-desktop.spec --noconfirm
+bash ../../packaging/linux/make.sh   # dist/JARVIS-Linux.deb and .AppImage
+```
+
+## Elsewhere (development only)
+
+Without Windows or X11 use the fake desktop:
 
 ```bash
 cd apps/desktop

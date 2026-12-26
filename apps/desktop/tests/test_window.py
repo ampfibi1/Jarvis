@@ -771,7 +771,7 @@ def test_arabic_reads_from_the_right_in_every_line(window: gui.JarvisWindow) -> 
     label = ttk.Label(window.root, text="Ready", style="Card.Muted.TLabel")
     label.config(text=text)
     assert label.cget("text") == f"\u202b{text}"
-    assert "Segoe UI" in str(label.cget("font"))
+    assert kit._WITH_ARABIC[0] in str(label.cget("font"))
     label.config(text="Ready")
     assert (label.cget("text"), str(label.cget("font"))) == ("Ready", "")
     label.destroy()

@@ -201,7 +201,7 @@ def _find_app_window(ctx: ToolContext, process_name: str) -> WindowInfo | None:
 
 def _focus(ctx: ToolContext, win: WindowInfo) -> dict[str, Any]:
     if not ctx.adapter.focus_window(win.hwnd):
-        raise ToolError(ErrorCode.FOCUS_FAILED, "Windows refused to bring the window to front")
+        raise ToolError(ErrorCode.FOCUS_FAILED, "the window did not come to the front")
     active = ctx.adapter.active_window()
     if active is None or active.hwnd != win.hwnd:
         raise ToolError(ErrorCode.FOCUS_FAILED, "window did not become the foreground window")

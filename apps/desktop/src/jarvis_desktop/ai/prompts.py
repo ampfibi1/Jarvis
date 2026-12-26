@@ -4,11 +4,12 @@ always wrapped and labelled as data."""
 from __future__ import annotations
 
 import json
+import sys
 from typing import Any
 
 from jarvis_desktop.languages import english_name
 
-SYSTEM_INSTRUCTION = """\
+_INSTRUCTION = """\
 You are JARVIS, an assistant that operates the user's Windows PC on their behalf \
 by choosing ONE tool call at a time. The PC agent executes the call, then shows \
 you the new state of the screen.
@@ -70,6 +71,16 @@ what is still to do) in `notes`; they are shown to you again at every step.
 words or values, follow its steps with the values of the TASK. When the user asks to \
 save or name what was just done, call `save_routine`.
 """
+
+
+def instruction_for(platform: str) -> str:
+    if platform == "win32":
+        return _INSTRUCTION
+    text = _INSTRUCTION.replace("the user's Windows PC", "the user's Linux PC")
+    return text.replace('(e.g. "chrome.exe")', '(e.g. "chrome", as in OBSERVATION)')
+
+
+SYSTEM_INSTRUCTION = instruction_for(sys.platform)
 
 
 def _fenced_json(value: Any) -> str:
