@@ -23,13 +23,16 @@ def generate_token() -> str:
 def write_token_file(data_dir: Path, token: str) -> Path:
     data_dir.mkdir(parents=True, exist_ok=True)
     path = data_dir / TOKEN_FILENAME
+    # Written beside it and then moved: a program that reads it right now never gets half a token.
+    new = data_dir / f"{TOKEN_FILENAME}.new"
     with contextlib.suppress(FileNotFoundError):
-        path.unlink()
+        new.unlink()
     # O_EXCL: never write through a pre-planted file or symlink.
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
-    fd = os.open(path, flags, 0o600)
+    fd = os.open(new, flags, 0o600)
     with os.fdopen(fd, "w", encoding="ascii") as f:
         f.write(token)
+    new.replace(path)
     # On Windows, mode bits are mostly ignored; %LOCALAPPDATA% is per-user by
     # default (see docs/SECURITY.md - to be verified on the target PC).
     return path
