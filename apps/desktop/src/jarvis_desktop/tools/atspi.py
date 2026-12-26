@@ -355,8 +355,14 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
         if len(pages) > MAX_DOCUMENTS:
             return []
         interface = f"{_A11Y}.Document"
-        asked = [_call(*n.place, interface, "GetAttributeValue", "s", ("DocURL",)) for n in pages]
-        return [str(a or "") for a in self._ask(asked, deadline)]
+        # Firefox calls it DocURL, Chrome URI.
+        asked = [
+            _call(*n.place, interface, "GetAttributeValue", "s", (name,))
+            for n in pages
+            for name in ("DocURL", "URI")
+        ]
+        told = [str(a or "") for a in self._ask(asked, deadline)]
+        return [a or b for a, b in zip(told[::2], told[1::2], strict=True)]
 
 
 def _call(
