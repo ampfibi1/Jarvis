@@ -113,6 +113,14 @@ Since 0.9.0 JARVIS brings its own connection. There is no VPN app, no account an
 
 Open: the connection has had no outside review.
 
+## Updates
+
+An update replaces the program that controls the PC, so nobody else may be able to send one.
+
+- **PC.** JARVIS looks at this project's releases on GitHub, over HTTPS and at GitHub's own addresses only, and compares the installer with the release's `SHA256SUMS.txt`. The checksum finds a damaged download. It does not protect against somebody who can publish releases of this project: that person could change both.
+- **Android, small updates.** The app takes only what is signed with the project's update key; its public half is built into the app. The key is not at GitHub and not at Cloudflare, so somebody who controls the server can hold updates back, but cannot change the app. Every build on GitHub tries a forged update on a real Android (`scripts/android/try_update.py`).
+- **Android, new versions.** The button opens this project's releases page address in the browser, whatever the server answers. Android itself refuses an app that is signed with another key.
+
 ## Code review findings and status
 
 Phase 1, from `docs/research/security-code-review-phase1.md` (no Critical/High):

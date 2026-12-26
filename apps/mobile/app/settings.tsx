@@ -1,4 +1,3 @@
-import Constants from 'expo-constants';
 import { useRouter } from 'expo-router';
 import { ScrollView, View } from 'react-native';
 
@@ -10,6 +9,7 @@ import { currentCredential, deleteRoutine, describeError, describeRoute, reconne
 import { useAppState } from '../src/state/store';
 import { Button, IconButton, Row, Section, styles } from '../src/ui/components';
 import { confirm, notify } from '../src/ui/dialog';
+import { AppVersionRow } from '../src/features/updates/UpdateCard';
 import { InstallSection } from '../src/features/install/InstallCard';
 import { LanguageRows } from '../src/ui/LanguagePicker';
 import { PageHeader } from '../src/ui/Shell';
@@ -97,7 +97,7 @@ export default function SettingsScreen() {
         </Section>
 
         <Section title={t('About')}>
-          <Row first label={t('App')} value={Constants.expoConfig?.version ?? '?'} />
+          <AppVersionRow />
           {status?.version ? (
             <Row label={t('PC program')} value={`${status.version} (${status.adapter ?? '?'})`} />
           ) : null}

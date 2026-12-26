@@ -6,11 +6,13 @@ import { DurableObject } from 'cloudflare:workers';
  * the phones in its room; it stores nothing and cannot read them. The same rules in
  * Python, with the tests: apps/desktop/src/jarvis_desktop/link/relay.py.
  *
- * Everything that is not under /v1/ is the browser version of JARVIS (see site.mjs),
- * which Cloudflare serves without running this code.
+ * Everything that is not under /v1/ is the browser version of JARVIS (see site.mjs) and
+ * the files of app updates (app.mjs), which Cloudflare serves without running this code.
+ * Only the question for the newest update comes here, for the headers of its answer.
  */
 interface Env {
   ROOM: DurableObjectNamespace<Room>;
+  ASSETS: Fetcher;
 }
 
 const OPEN = 1;
@@ -47,9 +49,43 @@ function shut(ws: WebSocket, code: number, reason: string): void {
   }
 }
 
+/**
+ * The newest small update for the Android app (the Expo Updates protocol, version 1). The
+ * app sends an identifier too; it is neither read nor kept.
+ */
+async function appUpdate(request: Request, env: Env): Promise<Response> {
+  const head = {
+    'expo-protocol-version': '1',
+    'expo-sfv-version': '0',
+    'cache-control': 'private, max-age=0',
+  };
+  const nothing = () => new Response(null, { status: 204, headers: head });
+  const runtime = request.headers.get('expo-runtime-version') ?? '';
+  const known = request.method === 'GET' && request.headers.get('expo-platform') === 'android';
+  if (!known || !/^\d{1,6}$/.test(runtime)) return new Response('not found', { status: 404 });
+  const file = (name: string) =>
+    env.ASSETS.fetch(new URL(`/app/android/${runtime}/${name}`, request.url).href);
+  const [manifest, signature] = await Promise.all([file('manifest.json'), file('signature.txt')]);
+  // For a file that is not there, the start page of the browser version comes.
+  if (!manifest.ok || !manifest.headers.get('content-type')?.startsWith('application/json')) {
+    return nothing();
+  }
+  const signed = (await signature.text()).trim();
+  if (!/^[A-Za-z0-9+/]+=*$/.test(signed)) return nothing();
+  return new Response(manifest.body, {
+    headers: {
+      ...head,
+      'content-type': 'application/expo+json',
+      'expo-signature': `sig="${signed}", keyid="main", alg="rsa-v1_5-sha256"`,
+    },
+  });
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    const found = PATH.exec(new URL(request.url).pathname);
+    const { pathname } = new URL(request.url);
+    if (pathname === '/app/update') return appUpdate(request, env);
+    const found = PATH.exec(pathname);
     if (!found?.[1] || !found[2]) return new Response('not found', { status: 404 });
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
       return new Response('WebSocket expected', { status: 426 });

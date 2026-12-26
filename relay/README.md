@@ -2,7 +2,7 @@
 
 Lets a phone reach its PC from any network, without opening a port and without a VPN app. The PC and
 the phone both connect **out** to the relay, which passes sealed messages between them. It has no keys,
-stores nothing, and needs no accounts. The same Worker serves the browser version of JARVIS.
+stores nothing, and needs no accounts. The same Worker serves the browser version of JARVIS and the small updates of the Android app.
 
 What it can and cannot see: [docs/SECURITY.md](../docs/SECURITY.md#the-connection-between-phone-and-pc).
 

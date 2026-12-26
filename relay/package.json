@@ -1,11 +1,12 @@
 {
   "name": "jarvis-relay",
-  "version": "0.13.0",
+  "version": "0.14.0",
   "private": true,
   "license": "MIT",
   "type": "module",
   "scripts": {
     "site": "node site.mjs",
+    "app": "node app.mjs",
     "dev": "wrangler dev --ip 127.0.0.1 --port 8790",
     "typecheck": "tsc --noEmit",
     "deploy": "npm run site && wrangler deploy",

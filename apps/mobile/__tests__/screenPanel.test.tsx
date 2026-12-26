@@ -49,6 +49,7 @@ async function inControl(status: object = {}) {
   root = createRoot();
   await act(async () => root.render(createElement(ScreenPanel)));
 }
+/** Inputs leave 120 ms apart: several of them need more time. */
 async function sent(ms = 150) {
   await act(async () => new Promise((r) => setTimeout(r, ms)));
   return mockInput.mock.calls.map((c) => c[0]);
@@ -100,7 +101,7 @@ it('Alt+Tab, a held key and the Backspace of the phone reach the PC', async () =
   await act(async () => box().props.onKeyPress({ nativeEvent: { key: 'Backspace' } }));
   await act(async () => box().props.onChangeText('a'));
   await act(async () => box().props.onKeyPress({ nativeEvent: { key: 'Backspace' } })); // only its own text
-  expect(await sent()).toEqual([
+  expect(await sent(600)).toEqual([
     { tool: 'keyboard_hotkey', args: { keys: ['alt', 'tab'] } },
     { tool: 'keyboard_hotkey', args: { keys: ['ctrl', 'p'] } },
     { tool: 'keyboard_press', args: { key: 'backspace' } },

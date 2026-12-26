@@ -71,6 +71,15 @@ To keep it as an app, with its own icon and window:
 
 **With the Android app file:** download **JARVIS-Android-arm64.apk** (or **JARVIS-Android.apk** for an old phone) from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest), open it, and allow your browser to install apps when Android asks. Open JARVIS, tap **Scan QR code** and point at the code on the PC. That is all. The app keeps its key in the phone's protected storage and connects directly when both are on the same Wi-Fi and that is switched on, which the browser version cannot. Android asks before it installs files from outside the Play Store.
 
+**Updates come by themselves.**
+
+- **PC, from JARVIS-Setup.exe or the one-line install:** a small update installs itself while nobody uses JARVIS. For a bigger one **Update** appears in the menu on the left. A switch in **Settings** makes small ones wait for the button too.
+- **PC, from the Microsoft Store:** Windows updates it.
+- **Android app:** changes of the screens, words, pictures and logic download in the background and start the next time you open JARVIS. When a new version has to be installed, JARVIS shows an **Update** button.
+- **In the browser:** always the newest version.
+
+Your phones, keys and settings stay. Versions up to 0.13 do not look for updates: install the next one yourself, for the last time.
+
 **Different networks are fine.** The PC on Wi-Fi and the phone on mobile data, or on another Wi-Fi in another country: there is nothing to set up. Both connect to the relay, which passes on what it cannot read. The picture of the PC comes as soon as something changes, mostly only the changed part, so it needs little data.
 
 **Did the Android app close right after pairing?** Versions 0.8 to 0.11 did that. Install 0.12 over it; there is no need to delete anything.

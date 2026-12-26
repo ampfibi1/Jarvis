@@ -98,6 +98,25 @@ CI (`.github/workflows/ci.yml`) runs the desktop checks on `ubuntu-latest` and `
 
 `packaging/windows/store` packs the built program for the Store; `docs/STORES.md` says how it gets there. In the Store version Windows gives JARVIS its own copy of AppData. Programs it starts through `tools/package.py` are outside of that and use the person's own folders; every build checks it (`try_msix.ps1`).
 
+## Updates
+
+**PC:** publishing a release is all. 0.14.0 to 0.14.1 is a small update and installs itself; 0.14 to 0.15 shows the button (`update.py`).
+
+**Android, a small update** (JavaScript, words, pictures, fonts): set the version, build the browser version, then
+
+```bash
+cd relay
+npm run site
+JARVIS_UPDATE_KEY=<path of private-key.pem> npm run app
+npm run deploy
+```
+
+`npm run app` stops when the Android parts are not those of the installed apps.
+
+**Android, a new version to install** (a library with Android code, a permission, Expo or React Native): the test `native.test.ts` fails. Run `node scripts/native.mjs --new` in `apps/mobile`, publish the release with its APK first, then the same commands. Older apps then show the Update button.
+
+The key was made once with `npx expo-updates codesigning:generate`. Its public half is `apps/mobile/certs/updates.pem`. Without that file, as in a fork, the app takes no updates. A lost key means that everyone has to install the next version by hand.
+
 ## Signing the Android app
 
 Android accepts an update only when it is signed with the same key as the installed app. Without a key of its own the project's APK carries Android's public debug key, which anybody has, and which Play Protect trusts less. To give it one, once:
