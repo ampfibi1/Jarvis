@@ -346,6 +346,21 @@ class Controller:
             self.runtime.audit.write("full_access", on=on)
             self.runtime.state.tell_status()
 
+    # --- new versions -------------------------------------------------------
+    def set_auto_update(self, on: bool) -> None:
+        write_setting(self.settings.data_dir, "JARVIS_AUTO_UPDATE", "true" if on else "false")
+        self.settings = replace(self.settings, auto_update=on)
+
+    def in_use(self) -> bool:
+        """A phone is connected, or JARVIS works or waits for an answer."""
+        if self.runtime is not None and self.runtime.state.hub.connections:
+            return True
+        status = self.live_status() or {}
+        task = status.get("active_task")
+        return bool(status.get("busy")) or bool(
+            task and task.get("state") not in ("completed", "failed", "cancelled")
+        )
+
     # --- one phone only ------------------------------------------------------
     @property
     def handed_to(self) -> dict[str, Any] | None:
