@@ -63,6 +63,8 @@ def open_page(url: str) -> None:
     """In the person's own browser, also from the Store version."""
     if is_packaged():
         start([str(Path(os.environ["SYSTEMROOT"]) / "explorer.exe"), url])
+    elif sys.platform == "darwin":
+        start(["/usr/bin/open", url])
     elif sys.platform == "linux" and (opener := shutil.which("xdg-open")):
         start([opener, url])
     else:

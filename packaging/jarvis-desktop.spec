@@ -1,12 +1,12 @@
 # PyInstaller spec for the JARVIS desktop agent. Builds for the system it runs on.
 #   cd apps\desktop
-#   .venv\Scripts\pip install -e ".[windows,packaging]"        (Linux: [linux,packaging])
+#   .venv\Scripts\pip install -e ".[windows,packaging]"        (Linux: [linux,packaging], Mac: [mac,packaging])
 #   .venv\Scripts\pyinstaller ..\..\packaging\jarvis-desktop.spec --noconfirm
 # Output folder apps\desktop\dist\jarvis-desktop\ with two programs sharing
 # the same libraries:
 #   JARVIS.exe          the window most people use (no console)
 #   jarvis-desktop.exe  the command line (serve, pair, stop, ...)
-# On Linux they have the same names without .exe.
+# On Linux they have the same names without .exe. On a Mac both are in dist/JARVIS.app.
 # One-folder builds start faster and are flagged by antivirus less often than
 # one-file builds. No secrets are bundled: the AI keys live in the password store
 # of the PC, the session token is created at runtime.
@@ -35,6 +35,8 @@ if sys.platform == "win32":
         collect_submodules("comtypes.gen")
         + ["keyring.backends.Windows", "comtypes.client.dynamic", "comtypes.stream"]
     )
+elif sys.platform == "darwin":
+    system = ["keyring.backends.macOS", "keyring.backends.macOS.api"]
 else:
     system = (
         collect_submodules("Xlib")
@@ -68,14 +70,16 @@ if not os.path.isfile(os.path.join(SPECPATH, WEB, "index.html")):
 datas += [(WEB, "jarvis_desktop/web")]
 
 
+init = os.path.join(SPECPATH, "../apps/desktop/src/jarvis_desktop/__init__.py")
+with open(init, encoding="utf8") as f:
+    version = re.search(r'__version__ = "([\d.]+)"', f.read())[1]
+
+
 def about(file, what):
     """What Windows shows in the file's properties and in Task Manager. Programs that say
     nothing about themselves are also what virus scanners distrust first."""
     if sys.platform != "win32":
         return None
-    init = os.path.join(SPECPATH, "../apps/desktop/src/jarvis_desktop/__init__.py")
-    with open(init, encoding="utf8") as f:
-        version = re.search(r'__version__ = "([\d.]+)"', f.read())[1]
     numbers = (*map(int, version.split(".")), 0)
     texts = {
         "CompanyName": "JARVIS (open source)",
@@ -96,7 +100,8 @@ def about(file, what):
     )
 
 
-ICON = "windows/jarvis.ico"  # made by scripts/make_icon.py
+# Made by scripts/make_icon.py.
+ICON = "mac/jarvis.icns" if sys.platform == "darwin" else "windows/jarvis.ico"
 common = dict(
     pathex=["../apps/desktop/src"],
     hiddenimports=hidden,
@@ -141,3 +146,28 @@ coll = COLLECT(
     upx=False,
     name="jarvis-desktop",
 )
+if sys.platform == "darwin":
+    app = BUNDLE(
+        coll,
+        name="JARVIS.app",
+        icon=ICON,
+        bundle_identifier="com.jarvis.desktop",
+        version=version,
+        info_plist={
+            "CFBundleExecutable": "JARVIS",  # the window, not the command line
+            "CFBundleName": "JARVIS",
+            "CFBundleDisplayName": "JARVIS",
+            "CFBundleVersion": version,
+            "LSBackgroundOnly": False,
+            "LSMinimumSystemVersion": "12.0",
+            "LSApplicationCategoryType": "public.app-category.productivity",
+            "NSHighResolutionCapable": True,
+            "NSHumanReadableCopyright": "MIT licence, github.com/ampfibi1/Jarvis",
+            "NSMicrophoneUsageDescription": (
+                "JARVIS listens only after you press Talk, to do what you say."
+            ),
+            "NSLocalNetworkUsageDescription": (
+                "Your phone reaches this Mac directly when both are on the same Wi-Fi."
+            ),
+        },
+    )

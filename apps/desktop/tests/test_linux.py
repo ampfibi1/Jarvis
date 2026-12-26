@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 import pytest
@@ -149,7 +150,7 @@ def test_the_catalog_takes_apps_of_linux_but_no_command_line() -> None:
     assert set(build_catalog(found)) == {"text-editor"}
 
 
-@pytest.mark.skipif(os.name == "nt", reason="paths of Linux")
+@pytest.mark.skipif(sys.platform != "linux", reason="paths of Linux")
 def test_browsers_are_opened_from_where_only_root_writes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -304,3 +304,45 @@ class LinuxPainter(Painter):  # pragma: no cover - needs Linux
         if self._window:
             self._egl.eglDestroySurface(self._dc, self._window)
             self._window = None
+
+
+class MacPainter(Painter):  # pragma: no cover - needs a Mac
+    """The same with the OpenGL that is part of macOS."""
+
+    def _load(self) -> None:
+        self._gl = gl = ctypes.CDLL("/System/Library/Frameworks/OpenGL.framework/OpenGL")
+        pointer = ctypes.c_void_p
+        gl.CGLChoosePixelFormat.argtypes = (pointer, pointer, pointer)
+        gl.CGLCreateContext.argtypes = (pointer, pointer, pointer)
+        gl.CGLSetCurrentContext.argtypes = (pointer,)
+        gl.CGLDestroyContext.argtypes = gl.CGLDestroyPixelFormat.argtypes = (pointer,)
+
+    def _open(self) -> None:
+        gl = self._gl
+        # 8 bits for each colour, and the chip that saves the battery is good enough.
+        wish = (ctypes.c_int * 7)(8, 24, 11, 8, 96, 101, 0)
+        kind, count, context = ctypes.c_void_p(), ctypes.c_int(0), ctypes.c_void_p()
+        gl.CGLChoosePixelFormat(wish, ctypes.byref(kind), ctypes.byref(count))
+        if not kind:
+            raise OSError("no picture format for OpenGL")
+        gl.CGLCreateContext(kind, None, ctypes.byref(context))
+        gl.CGLDestroyPixelFormat(kind)
+        self._context = context.value
+        if not self._context or not self._current():
+            raise OSError("OpenGL does not start")
+        self._tell()
+
+    def _current(self) -> bool:
+        return bool(self._gl.CGLSetCurrentContext(self._context) == 0)
+
+    def _call(self, name: str, *kinds: Any, result: Any = None) -> Any:
+        try:
+            return ctypes.CFUNCTYPE(result, *kinds)((name, self._gl))
+        except AttributeError as e:
+            raise OSError(f"macOS has no {name}") from e
+
+    def close(self) -> None:
+        if self._context:
+            self._gl.CGLSetCurrentContext(None)
+            self._gl.CGLDestroyContext(self._context)
+            self._context = None

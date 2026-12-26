@@ -70,6 +70,8 @@ def test_serve_refuses_unsafe_startups(tmp_path: Path) -> None:
         check=False,
     )
     assert bad_bind.returncode == 2 and "loopback" in bad_bind.stderr
+    if sys.platform == "darwin":
+        return  # a Mac always has a desktop
     no_fake = subprocess.run(
         [sys.executable, "-m", "jarvis_desktop.main", "serve"],
         env={**_env(tmp_path, port), "DISPLAY": "", "WAYLAND_DISPLAY": ""},

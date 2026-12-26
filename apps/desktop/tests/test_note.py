@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 import tkinter as tk
 from collections.abc import Iterator
@@ -253,10 +254,11 @@ def test_the_agents_own_words_for_a_problem(agent: Any) -> None:  # noqa: F811
 @pytest.fixture(scope="module")
 def shared() -> Iterator[Any]:
     """One for all tests: Tk does not start twice reliably in one program."""
-    try:
-        from jarvis_desktop.note_window import NoteWindow
-    except OSError:
-        pytest.skip("Windows only")
+    Window: Any
+    if sys.platform == "darwin":
+        from jarvis_desktop.island_mac import MacNote as Window
+    else:
+        from jarvis_desktop.note_window import NoteWindow as Window
     try:
         root = tk.Tk()
     except tk.TclError:
@@ -264,7 +266,7 @@ def shared() -> Iterator[Any]:
     root.withdraw()
     kit.setup(root)
     pressed: list[Any] = []
-    w = NoteWindow(root, lambda action, approval: pressed.append((action, approval)))
+    w = Window(root, lambda action, approval: pressed.append((action, approval)))
     w.top.deiconify = lambda: None  # type: ignore[method-assign]  # never on the user's screen
     w.pressed = pressed  # type: ignore[attr-defined]
     yield w

@@ -3,8 +3,8 @@
     python scripts/make_icon.py
 
 Run once; the outputs are committed. Writes packaging/windows/jarvis.ico (installer and
-exe icon), the window icon in apps/desktop, the phone and browser icons in apps/mobile and
-the icon of the website.
+exe icon), packaging/mac/jarvis.icns, the window icon in apps/desktop, the phone and
+browser icons in apps/mobile and the icon of the website.
 """
 
 from __future__ import annotations
@@ -82,6 +82,10 @@ def main() -> None:
     pictures = [draw(n, part=0.72 if n > 48 else 0.86) for n in sizes]
     pictures[-1].save(ico, sizes=[(n, n) for n in sizes], append_images=pictures[:-1])
     draw(64).save(ROOT / "apps" / "desktop" / "src" / "jarvis_desktop" / "assets" / "jarvis.png")
+    # The icons of a Mac leave a margin around their plate, so that all look the same size.
+    mac = Image.new("RGBA", (1024, 1024), (0, 0, 0, 0))
+    mac.alpha_composite(draw(824), (100, 100))
+    mac.save(ROOT / "packaging" / "mac" / "jarvis.icns")
     mobile = ROOT / "apps" / "mobile"
     draw(1024, rounded=False).save(mobile / "assets" / "icon.png")
     # Android adaptive icon: the logo only, inside the 66% safe zone.

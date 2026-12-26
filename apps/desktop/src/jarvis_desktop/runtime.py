@@ -52,8 +52,12 @@ def build_adapter(use_fake: bool, abort: threading.Event, apps: Any) -> Any:
         from jarvis_desktop.tools.win32 import Win32DesktopAdapter
 
         return Win32DesktopAdapter(abort=abort)
+    if sys.platform == "darwin":
+        from jarvis_desktop.tools.mac import MacDesktopAdapter
+
+        return MacDesktopAdapter(abort=abort)
     if sys.platform != "linux":
-        raise ConfigError("JARVIS controls Windows and Linux. Use 'serve --fake' elsewhere.")
+        raise ConfigError("JARVIS controls Windows, Linux and Mac. Use 'serve --fake' elsewhere.")
     from jarvis_desktop.tools import linux_apps
 
     if problem := linux_apps.session_problem():
@@ -70,6 +74,10 @@ def stop_hotkey(on_press: Any) -> Any:
         from jarvis_desktop.tools import win32
 
         return win32.StopHotkey(on_press)
+    if sys.platform == "darwin":
+        from jarvis_desktop.tools import mac
+
+        return mac.StopHotkey(on_press)
     from jarvis_desktop.tools import x11
 
     return x11.StopHotkey(on_press)
@@ -80,6 +88,10 @@ def talk_hotkey(on_press: Any) -> Any:
         from jarvis_desktop.tools import win32
 
         return win32.TalkHotkey(on_press)
+    if sys.platform == "darwin":
+        from jarvis_desktop.tools import mac
+
+        return mac.TalkHotkey(on_press)
     from jarvis_desktop.tools import x11
 
     return x11.TalkHotkey(on_press)
