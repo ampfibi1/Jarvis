@@ -1,0 +1,5 @@
+#!/bin/sh
+# A JARVIS that is still running would mix its own files with those of the new version.
+set -e
+pkill -TERM -f '^/opt/jarvis/JARVIS' || true
+exit 0

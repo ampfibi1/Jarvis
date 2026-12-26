@@ -2134,7 +2134,7 @@ def main(argv: list[str] | None = None) -> int:
     server = threading.Thread(target=serve, name="jarvis-server", daemon=True)
     server.start()
 
-    root = tk.Tk()
+    root = tk.Tk(className="JARVIS")  # Linux finds the icon of the taskbar with it
     controller = Controller(settings, runtime)
     window = JarvisWindow(root, controller, runtime)
     window.server_failed = lambda: bool(failures) or not server.is_alive()

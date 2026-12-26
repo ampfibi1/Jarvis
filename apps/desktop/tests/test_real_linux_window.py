@@ -109,7 +109,7 @@ def test_the_ball_and_the_note(root: Any, blends: bool) -> None:
                 turn(root, 0.05)
             turn(root, 0.3)
 
-        click(ball.x + 2, ball.y + ball.size[1] - 2)
+        click(ball.x + 2, ball.y + 2)
         assert below and not opened, "the clear space around the ball takes clicks"
         click(x, y)
         assert opened and len(below) == 1

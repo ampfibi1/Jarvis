@@ -1,0 +1,8 @@
+#!/bin/sh
+# JARVIS as one file. Without arguments its window; with them the command line, for example
+#   ./JARVIS-Linux.AppImage doctor
+here=$(dirname "$(readlink -f "$0")")
+case "${1-}" in
+    "" | --minimized) exec "$here/opt/jarvis/JARVIS" "$@" ;;
+    *) exec "$here/opt/jarvis/jarvis-desktop" "$@" ;;
+esac

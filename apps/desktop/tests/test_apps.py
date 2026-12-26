@@ -8,6 +8,7 @@ from pathlib import Path
 import pytest
 
 from jarvis_desktop.security.apps import (
+    DEFAULT_APPS,
     WINDOWS_APPS,
     AppNotAllowedError,
     AppNotFoundError,

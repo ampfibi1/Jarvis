@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=JARVIS
+Comment=Tell your PC what to do, by voice or from your phone
+Exec=/opt/jarvis/JARVIS
+Icon=jarvis
+Terminal=false
+Categories=Utility;Accessibility;
+Keywords=voice;assistant;remote;phone;
+StartupWMClass=JARVIS
