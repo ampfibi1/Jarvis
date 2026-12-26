@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ctypes
+from dataclasses import replace
 from itertools import pairwise
 
 import pytest
@@ -12,7 +13,7 @@ from jarvis_desktop.door import LENGTH, SWAP, Ball, Box, Way, around, shape
 from jarvis_desktop.island import LARGE, LOOKS
 from jarvis_desktop.water_gl import Painter
 
-BALL, BOX = Ball(960, 44, 38), Box(420, 184, 1080, 712)
+BALL, BOX = Ball(960, 44, 38), Box(420, 184, 1080, 712, 10)
 MIDDLE = (960, 540)
 
 
@@ -46,7 +47,7 @@ def test_the_window_appears_and_goes_behind_full_water(way: Way) -> None:
     s = shape(way, SWAP[way], BALL, BOX)
     assert (s.x, s.y) == pytest.approx(MIDDLE)
     assert (s.half_width * 2, s.half_height * 2) == pytest.approx((BOX.width, BOX.height))
-    assert (s.corner, s.box, s.loose, s.hole, s.fade) == pytest.approx((0, 1, 0, 0, 0))
+    assert (s.corner, s.box, s.loose, s.hole, s.fade) == pytest.approx((10, 1, 0, 0, 0))
 
 
 def test_closing_gathers_in_the_middle_before_it_rises() -> None:
@@ -96,6 +97,15 @@ def test_the_water_covers_the_window_then_leaves_only_the_border() -> None:
     border, _, _ = paint(door.Shape(960, 540, 540, 356, 0, 1, 0, 1, 0))
     assert alpha(border, across, down) == 0
     assert alpha(border, 4, down) > 200 and alpha(border, across, 4) > 200
+
+
+def test_the_water_is_as_round_as_the_window() -> None:
+    """Else it would stand out behind the round corners of the window on Windows 11."""
+    full, width, height = paint(shape("open", SWAP["open"], BALL, BOX))
+    left, top = round((width - BOX.width) / 2), round((height - BOX.height) / 2)
+    assert alpha(full, left, top) == 0 and alpha(full, left + 5, top + 5) == 255
+    square, _, _ = paint(shape("open", SWAP["open"], BALL, replace(BOX, corner=0)))
+    assert alpha(square, left + 1, top + 1) > 100  # as Windows 10 draws its windows
 
 
 def test_without_a_graphics_chip_there_is_no_animation() -> None:

@@ -819,3 +819,34 @@ def test_something_stays_on_the_screen_when_windows_refuses_the_ball(
     SETTLE(window)
     SETTLE(window)
     assert done == ["taskbar"] and not window._hidden
+
+
+@windows
+def test_the_window_its_questions_and_its_lists_have_round_corners(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    asked: dict[str, dict[int, int]] = {}
+    monkeypatch.setattr(kit, "_frame", lambda w, looks: asked.setdefault(w, {}).update(looks))
+    kit.dark_frame(window.root, kit.CHROME)
+    assert asked[window.root.wm_frame()][kit._CORNERS] == kit._ROUND
+    asked.clear()
+    box = kit.choice(window.root, ("One", "Two"), 0, lambda _n: None)
+    window.root.tk.call(box.cget("postcommand"))
+    window.root.tk.call("event", "generate", kit._list_of(box), "<Map>")
+    assert [looks[kit._CORNERS] for looks in asked.values()] == [kit._ROUND_SMALL]
+    box.destroy()
+
+
+@windows
+def test_a_window_over_the_whole_screen_and_windows_10_stay_square(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    build = SimpleNamespace(build=22000)
+    monkeypatch.setattr(kit.sys, "getwindowsversion", lambda: build)
+    state = ["normal"]
+    monkeypatch.setattr(window.root, "state", lambda: state[0])
+    assert kit.corner(window.root) == kit.px(8)
+    state[0] = "zoomed"
+    assert kit.corner(window.root) == 0
+    state[0], build.build = "normal", 19045
+    assert kit.corner(window.root) == 0
