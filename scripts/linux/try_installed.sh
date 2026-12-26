@@ -3,6 +3,7 @@
 #   xvfb-run -a dbus-run-session -- try_installed.sh WINDOW COMMAND
 # WINDOW starts the window ("jarvis"), COMMAND the command line ("jarvis-desktop").
 set -eu
+trap 'kill $(jobs -p) 2> /dev/null || true' EXIT
 window=$1 command=$2
 export XDG_SESSION_TYPE=x11
 XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-$(mktemp -d)}
@@ -11,7 +12,8 @@ export XDG_RUNTIME_DIR JARVIS_DATA_DIR
 openbox &
 sleep 1
 
-"$command" doctor
+# Nobody is here to answer a question, for example for a password of the key store.
+timeout 90 "$command" doctor
 "$window" &
 for i in $(seq 1 40); do
     sleep 1
@@ -23,7 +25,7 @@ for i in $(seq 1 40); do
     fi
 done
 [ -f "$JARVIS_DATA_DIR/link.json" ] || { echo "it has no key for the connection to phones"; exit 1; }
-"$window" # a second start only shows the window of the first one
+timeout 60 "$window" # a second start only shows the window of the first one
 if [ -n "${PICTURE-}" ]; then
     sleep 2
     python3 -c 'import mss, sys; mss.MSS().shot(output=sys.argv[1])' "$PICTURE"

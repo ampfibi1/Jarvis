@@ -34,7 +34,7 @@ def run_setup(settings: Settings, *, force: bool = False) -> Settings:
         elif key and ai:
             try:
                 store_api_key(key, ai)
-                print("Key saved in Windows Credential Manager.")
+                print("Key saved in the password store of this PC.")
             except Exception as e:  # keyring backend missing, etc.
                 print(f"Could not save the key ({type(e).__name__}).", file=sys.stderr)
         else:

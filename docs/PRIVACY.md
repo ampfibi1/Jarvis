@@ -4,11 +4,11 @@ JARVIS is a free, open-source program. It has no accounts, no advertising, no tr
 
 ## What stays on your PC
 
-- Your AI key, in the Windows Credential Manager.
+- Your AI key, in the password store of the PC: the Windows Credential Manager, or GNOME Keyring or KWallet on Linux.
 - The devices you paired, your recent tasks, what you asked JARVIS to remember, your routines, your settings, and a log of what JARVIS did. The log holds no pictures, and typed text only as its length.
 - On the phone or in its browser: the key of the pairing, an AI key if you added one there, your language and similar settings.
 
-**Remove** in the JARVIS window ends a pairing at once. Settings and history are in `%LOCALAPPDATA%\Jarvis`; the version from the Microsoft Store keeps them in the app's own folder, which Windows deletes together with the app.
+**Remove** in the JARVIS window ends a pairing at once. Settings and history are in `%LOCALAPPDATA%\Jarvis`, on Linux in `~/.local/state/jarvis`; the version from the Microsoft Store keeps them in the app's own folder, which Windows deletes together with the app.
 
 ## What leaves your PC, and to whom
 
@@ -20,6 +20,10 @@ JARVIS is a free, open-source program. It has no accounts, no advertising, no tr
 - **The voice of your phone or browser.** Answers are read aloud by the device; some browsers send the text to their maker for that.
 - **The look for a new version.** The PC program asks GitHub a few times a day which version is the newest, and downloads it there. The Android app asks the server of the relay, and gets small updates from it. Neither says who you are. The update part of the Android app sends a random number with its question; the server neither reads nor keeps it. Both companies, GitHub and Cloudflare, see the internet address, as with any visit.
 - **Reports you write.** "Report a bad answer" only opens a page on GitHub in your browser. JARVIS adds nothing to it, and what you send there is public.
+
+## On Linux
+
+To read the names of buttons, JARVIS switches on the accessibility interface of your desktop, as a screen reader does. Other programs of your account can then read it too. The ball and the note of JARVIS are part of the pictures of the screen that the AI gets.
 
 ## Microphone and camera
 

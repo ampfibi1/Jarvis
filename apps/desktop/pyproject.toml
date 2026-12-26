@@ -87,7 +87,7 @@ packages = ["jarvis_desktop"]
 platform = "win32"
 
 [[tool.mypy.overrides]]
-module = ["mss", "mss.*", "keyring", "keyring.*", "comtypes", "comtypes.*", "Xlib", "Xlib.*", "jeepney", "jeepney.*"]
+module = ["mss", "mss.*", "keyring", "keyring.*", "comtypes", "comtypes.*", "Xlib", "Xlib.*", "jeepney", "jeepney.*", "secretstorage"]
 ignore_missing_imports = true
 
 [tool.ruff.lint.isort]

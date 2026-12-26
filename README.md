@@ -2,12 +2,12 @@
 
 # JARVIS
 
-**Talk to your phone. Your Windows PC does the work.**
+**Talk to your phone. Your PC does the work.**
 
 Speak or type in your own language. JARVIS looks at your PC, presses the right buttons,
 checks that it worked, and asks you before anything risky.
 
-[**Download for Windows and Android**](https://github.com/ampfibi1/Jarvis/releases/latest) ·
+[**Download for Windows, Linux and Android**](https://github.com/ampfibi1/Jarvis/releases/latest) ·
 [Install guide](docs/INSTALL.md) ·
 [How it stays safe](#you-stay-in-control)
 
@@ -20,7 +20,7 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 
 ## What makes it smart
 
-- **It reads buttons by name, not by guessing pixels.** JARVIS uses the same Windows interface as screen
+- **It reads buttons by name, not by guessing pixels.** JARVIS uses the same interface as screen
   readers, so it clicks *"Save"*, not "somewhere near x=812". Just before the click it checks that the
   button is still there.
 - **It proves its work.** AI models like to say "done" when nothing happened. JARVIS has to quote what is on
@@ -93,7 +93,7 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 | **Its own microphone sleeps** | The PC listens only after you press Talk, never by itself, and stops after 15 seconds of silence. An OK is always a click, never a word, because a microphone also hears the television. |
 | **No command line** | The AI can only use a fixed list of tools. It cannot run commands or scripts. |
 | **Private connection** | Built in, nothing else to install. The QR code gives the phone your PC's key, and everything between them is end-to-end encrypted. Away from home it passes through a relay that [cannot read it](docs/SECURITY.md#the-connection-between-phone-and-pc). No open port, no account. |
-| **Your keys stay home** | AI keys are kept in Windows Credential Manager and never sent to the phone. A key you add on the phone stays on the phone. |
+| **Your keys stay home** | AI keys are kept in the password store of the PC (Windows Credential Manager, GNOME Keyring, KWallet) and never sent to the phone. A key you add on the phone stays on the phone. |
 
 **Good to know:** while a task runs, a picture and the text of your screen go to the AI you
 chose: Google Gemini, OpenRouter and the company behind the model, or the paid service whose key you added. On free plans they may keep this and train on it,
@@ -102,7 +102,7 @@ so close private things first. With an AI on your own PC, only your voice goes t
 
 ## Get started
 
-You need a Windows 10/11 PC, a phone or any device with a browser, and one AI key. Free ones are enough:
+You need a PC with Windows 10/11 or [Linux](docs/INSTALL.md#on-a-linux-pc), a phone or any device with a browser, and one AI key. Free ones are enough:
 
 | | Good for | Free limit |
 |---|---|---|
@@ -112,13 +112,17 @@ You need a Windows 10/11 PC, a phone or any device with a browser, and one AI ke
 | Your own: Ollama, LM Studio | Privacy; no key needed. Typing only, unless you add a Gemini key | None, but it needs a strong graphics card |
 
 
-1. On the PC, open PowerShell and paste this, or run
+1. On a Windows PC, open PowerShell and paste this, or run
    [JARVIS-Setup.exe](https://github.com/ampfibi1/Jarvis/releases/latest). Then choose your AI and follow the steps
    on screen to get its key.
 
    ```powershell
    irm https://raw.githubusercontent.com/ampfibi1/Jarvis/main/scripts/windows/install.ps1 | iex
    ```
+
+   On a Linux PC, open **JARVIS-Linux.deb** (Ubuntu, Linux Mint, Debian) or **JARVIS-Linux.AppImage** (others) from
+   the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest). The desktop has to run on X11, not on
+   Wayland: [how to see that](docs/INSTALL.md#on-a-linux-pc).
 
 2. Scan the QR code with your phone's camera. JARVIS opens in the browser, on any phone, tablet or computer.
    Press **Install** there to keep it as an app, without a download or a warning ([iPhone: Home
@@ -143,7 +147,7 @@ flowchart LR
     A -->|"screen + task"| G["Gemini, a free OpenRouter<br/>model or your own AI<br/>picks ONE next step"]
     G --> A
     A --> R{"Rules:<br/>allowed? risky?"}
-    R -->|ok| W["Windows apps"]
+    R -->|ok| W["Your apps"]
     R -->|risky| P
     W -->|"look again, prove it worked"| A
 ```
@@ -154,10 +158,11 @@ step is one structured request that the agent validates, checks against its rule
 ## Project status
 
 Young and moving fast. Every change runs the unit tests, plus a test on a real Windows desktop that opens
-Notepad, types in English and Bangla, reads the text back and clicks by name. Voice and the phone app have
+Notepad, types in English and Bangla, reads the text back and clicks by name, and one on a real Linux desktop
+with GTK, Qt and Chrome windows. The Linux version is new. Voice and the phone app have
 automated tests but still need more use on real phones: [reports are very welcome](https://github.com/ampfibi1/Jarvis/issues).
 
-Ideas for what comes next: a wake word, scheduled tasks, reading files, macOS and Linux.
+Ideas for what comes next: a wake word, scheduled tasks, reading files, macOS, and Linux with Wayland.
 
 ## Contributing
 

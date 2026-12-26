@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import socket
+import sys
 import threading
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image, ImageDraw
@@ -103,3 +105,47 @@ def test_sound_settings_of_the_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
     assert sound_settings({"XDG_CURRENT_DESKTOP": "XFCE"}) == ["/usr/bin/pavucontrol"]
     monkeypatch.setattr("shutil.which", lambda name: None)
     assert sound_settings({}) is None
+
+
+def test_looking_for_keys_never_opens_a_question_without_need(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """keyring itself makes a store when there is none, and the desktop asks for a password."""
+    import keyring
+
+    from jarvis_desktop.security import secrets
+
+    class Item:
+        asked = 0
+
+        def is_locked(self) -> bool:
+            return True
+
+        def unlock(self) -> bool:
+            Item.asked += 1
+            return True  # the person closed the question
+
+        def get_secret(self) -> bytes:
+            raise AssertionError("locked")
+
+    items: list[Item] = []
+    store = SimpleNamespace(
+        dbus_init=lambda: SimpleNamespace(close=lambda: None),
+        search_items=lambda line, wanted: iter(items),
+    )
+    backend = type("Keyring", (), {"__module__": "keyring.backends.SecretService"})()
+    monkeypatch.setitem(sys.modules, "secretstorage", store)
+    monkeypatch.setattr(keyring, "get_keyring", lambda: backend)
+    monkeypatch.setattr(keyring, "get_password", lambda *a: pytest.fail("this asks"))
+    monkeypatch.setattr(secrets.sys, "platform", "linux")
+    monkeypatch.setattr(secrets, "_refused", False)
+    for _, variable, _ in secrets.AI_SERVICES.values():
+        monkeypatch.delenv(variable, raising=False)
+    assert secrets.get_api_keys() == {}
+    items.append(Item())
+    assert secrets.get_api_keys() == {}
+    assert Item.asked == 1  # once, not for each service
+    monkeypatch.setattr(secrets, "_refused", False)
+    monkeypatch.setattr(Item, "is_locked", lambda self: False)
+    monkeypatch.setattr(Item, "get_secret", lambda self: b"a-key-that-is-not-real")
+    assert secrets.get_api_key() == "a-key-that-is-not-real"
