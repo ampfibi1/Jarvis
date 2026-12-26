@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import PureWindowsPath
 
-from jarvis_desktop.security.apps import BLOCKED_EXECUTABLES
+from jarvis_desktop.security.apps import is_blocked
 from jarvis_desktop.text import whole
 
 MAX_APPS = 200
@@ -34,7 +34,7 @@ _APP_USER_MODEL_ID = re.compile(r'^[^"\x00-\x1f]{1,260}$')
 class InstalledApp:
     app_id: str
     name: str
-    launch_id: str  # Windows' AppUserModelID; never sent to the model
+    launch_id: str  # Windows' AppUserModelID or a .desktop file; never sent to the model
 
 
 # An uninstaller, also where its name is not in English.
@@ -88,10 +88,10 @@ def build_catalog(found: Iterable[tuple[str, str, str]]) -> dict[str, InstalledA
             continue
         # A shortcut's name can say anything: also check what it starts.
         programs = {PureWindowsPath(p).name.lower() for p in (launch_id, target) if p}
-        if programs & BLOCKED_EXECUTABLES or any(map(_UNINSTALLER_RE.search, programs)):
+        if any(map(is_blocked, programs)) or any(map(_UNINSTALLER_RE.search, programs)):
             continue
         suffix = PureWindowsPath(target).suffix.lower()
-        if suffix and suffix != ".exe":
+        if suffix and suffix != ".exe" and not launch_id.endswith(".desktop"):
             continue  # a document, web page or script, not a program
         out[slug] = InstalledApp(slug, whole(name)[:80], launch_id)
     return out

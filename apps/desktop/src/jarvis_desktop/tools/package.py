@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import shutil
 import subprocess
 import sys
 import webbrowser
@@ -38,6 +39,11 @@ def is_packaged() -> bool:
 
 def start(argv: Sequence[str], cwd: Path | None = None, flags: int = 0) -> int:
     """Start a program without a shell and return its process id."""
+    env = None
+    if sys.platform != "win32":
+        from jarvis_desktop.tools.linux_apps import clean_env
+
+        env = clean_env()
     return subprocess.Popen(  # noqa: S603
         list(argv),
         shell=False,
@@ -47,6 +53,9 @@ def start(argv: Sequence[str], cwd: Path | None = None, flags: int = 0) -> int:
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         creationflags=flags,
+        env=env,
+        # On Linux it would else end together with JARVIS.
+        start_new_session=sys.platform != "win32",
     ).pid
 
 
@@ -54,5 +63,7 @@ def open_page(url: str) -> None:
     """In the person's own browser, also from the Store version."""
     if is_packaged():
         start([str(Path(os.environ["SYSTEMROOT"]) / "explorer.exe"), url])
+    elif sys.platform == "linux" and (opener := shutil.which("xdg-open")):
+        start([opener, url])
     else:
         webbrowser.open(url)

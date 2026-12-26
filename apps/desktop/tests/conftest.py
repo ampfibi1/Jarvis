@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from jarvis_desktop.api.app import AgentState, create_app
 from jarvis_desktop.orchestration.executor import Executor
 from jarvis_desktop.orchestration.killswitch import KillSwitch
-from jarvis_desktop.security.apps import DEFAULT_APPS, AppResolver
+from jarvis_desktop.security.apps import WINDOWS_APPS, AppResolver
 from jarvis_desktop.storage.audit import AuditLog
 from jarvis_desktop.tools.fake import FakeDesktopAdapter
 from jarvis_desktop.tools.registry import ToolContext
@@ -72,7 +72,7 @@ def ctx(
 ) -> ToolContext:
     return ToolContext(
         adapter=adapter,
-        apps=AppResolver(DEFAULT_APPS, env=fake_windows_env),
+        apps=AppResolver(WINDOWS_APPS, env=fake_windows_env),
         kill=kill,
         launch_wait_s=0.5,
         poll_interval_s=0.01,

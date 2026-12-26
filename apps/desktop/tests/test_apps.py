@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from jarvis_desktop.security.apps import (
-    DEFAULT_APPS,
+    WINDOWS_APPS,
     AppNotAllowedError,
     AppNotFoundError,
     AppResolver,
@@ -18,19 +18,19 @@ from jarvis_desktop.security.apps import (
 
 
 def test_resolves_allowlisted_app(fake_windows_env: dict[str, str]) -> None:
-    r = AppResolver(DEFAULT_APPS, env=fake_windows_env)
+    r = AppResolver(WINDOWS_APPS, env=fake_windows_env)
     exe = r.resolve_executable("notepad")
     assert exe.name == "notepad.exe" and exe.is_absolute()
 
 
 def test_falls_through_candidates(fake_windows_env: dict[str, str]) -> None:
     # ProgramFiles(x86) is unset, so the second edge candidate is used.
-    r = AppResolver(DEFAULT_APPS, env=fake_windows_env)
+    r = AppResolver(WINDOWS_APPS, env=fake_windows_env)
     assert r.resolve_executable("edge").name == "msedge.exe"
 
 
 def test_unknown_app_refused(fake_windows_env: dict[str, str]) -> None:
-    r = AppResolver(DEFAULT_APPS, env=fake_windows_env)
+    r = AppResolver(WINDOWS_APPS, env=fake_windows_env)
     with pytest.raises(AppNotAllowedError):
         r.resolve_executable("cmd")
     with pytest.raises(AppNotAllowedError):
@@ -38,13 +38,13 @@ def test_unknown_app_refused(fake_windows_env: dict[str, str]) -> None:
 
 
 def test_missing_app(fake_windows_env: dict[str, str]) -> None:
-    r = AppResolver(DEFAULT_APPS, env=fake_windows_env)
+    r = AppResolver(WINDOWS_APPS, env=fake_windows_env)
     with pytest.raises(AppNotFoundError):
         r.resolve_executable("chrome")
 
 
 def test_installed_ids_leaves_out_apps_that_cannot_start(fake_windows_env: dict[str, str]) -> None:
-    r = AppResolver(DEFAULT_APPS, env=fake_windows_env)
+    r = AppResolver(WINDOWS_APPS, env=fake_windows_env)
     ids = r.installed_ids()
     assert "notepad" in ids and "edge" in ids and "chrome" not in ids
 
@@ -64,7 +64,7 @@ def test_symlink_escape_refused(tmp_path: Path) -> None:
     outside.parent.mkdir()
     outside.write_bytes(b"MZ")
     (root / "notepad.exe").symlink_to(outside)
-    r = AppResolver(DEFAULT_APPS, env={"SystemRoot": str(tmp_path / "Windows")})
+    r = AppResolver(WINDOWS_APPS, env={"SystemRoot": str(tmp_path / "Windows")})
     with pytest.raises(AppNotFoundError):
         r.resolve_executable("notepad")
 
@@ -96,7 +96,7 @@ def test_user_allowlist_validation(tmp_path: Path) -> None:
 
 
 def test_missing_user_file_uses_defaults(tmp_path: Path) -> None:
-    assert set(load_apps(tmp_path / "nope.toml")) == set(DEFAULT_APPS)
+    assert set(load_apps(tmp_path / "nope.toml")) == set(WINDOWS_APPS)
 
 
 @pytest.mark.parametrize("exe", ["cmd.exe", "powershell.exe", "mshta.exe", "rundll32.exe"])
@@ -132,7 +132,7 @@ def test_example_allowlist_file_is_valid() -> None:
 def test_trusted_image_paths(fake_windows_env, tmp_path) -> None:
     lad = tmp_path / "Local"
     env = {**fake_windows_env, "LOCALAPPDATA": str(lad)}
-    r = AppResolver(DEFAULT_APPS, env=env)
+    r = AppResolver(WINDOWS_APPS, env=env)
     pf = fake_windows_env["ProgramFiles"]
     assert r.is_trusted_image(f"{pf}/Microsoft/Edge/Application/msedge.exe")
     assert r.is_trusted_image(f"{pf}/WindowsApps/Microsoft.WindowsNotepad_1/Notepad/Notepad.exe")

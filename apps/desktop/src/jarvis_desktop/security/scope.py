@@ -1,7 +1,7 @@
 """What the window in front belongs to: the limits of an OK for a whole task.
 
 The user allows one app, or one website, until the task ends. Everything here is
-read from Windows and from the browser itself, never from the AI or from the words
+read from the system and from the browser itself, never from the AI or from the words
 on a page. When it is not certain, there is no scope and JARVIS asks for each step.
 """
 
@@ -13,14 +13,14 @@ from dataclasses import dataclass, field
 from typing import Literal
 from urllib.parse import urlsplit
 
-from jarvis_desktop.security.apps import BLOCKED_EXECUTABLES, BROWSER_PROCESSES
+from jarvis_desktop.security.apps import BROWSER_PROCESSES, is_blocked
 from jarvis_desktop.tools.desktop import DesktopAdapter, Program, WindowInfo
 
 # Shows the windows of many Store apps, so it says nothing about which one it is.
 FRAME_HOST = "applicationframehost.exe"
 
 # One wrong click here changes the PC, or starts any other program.
-_EVERY_STEP = BLOCKED_EXECUTABLES | {
+_EVERY_STEP = {
     FRAME_HOST,
     # Windows: settings, security, sign-in prompts, the Store, tools
     "systemsettings.exe",
@@ -51,6 +51,63 @@ _EVERY_STEP = BLOCKED_EXECUTABLES | {
     "tabby.exe",
     "putty.exe",
     "kitty.exe",
+    # Linux: settings, passwords, software
+    "gnome-control-center",
+    "systemsettings",
+    "systemsettings5",
+    "cinnamon-settings",
+    "xfce4-settings-manager",
+    "mate-control-center",
+    "lxqt-config",
+    "dconf-editor",
+    "gnome-tweaks",
+    "gnome-software",
+    "plasma-discover",
+    "synaptic",
+    "gdebi-gtk",
+    "pamac-manager",
+    "snap-store",
+    "gparted",
+    "gnome-disks",
+    "seahorse",
+    "kwalletd5",
+    "kwalletd6",
+    "kwalletmanager5",
+    "gcr-prompter",
+    "gnome-keyring-daemon",
+    "polkit-gnome-authentication-agent-1",
+    "polkit-mate-authentication-agent-1",
+    "polkit-kde-authentication-agent-1",
+    "lxqt-policykit-agent",
+    "lxpolkit",
+    "ssh-askpass",
+    # The desktop itself, its menus and its file windows start anything
+    "gnome-shell",
+    "cinnamon",
+    "plasmashell",
+    "krunner",
+    "kwin_x11",
+    "xfce4-panel",
+    "xfce4-appfinder",
+    "xfdesktop",
+    "mate-panel",
+    "lxqt-panel",
+    "lxpanel",
+    "rofi",
+    "dmenu",
+    "ulauncher",
+    "albert",
+    "nautilus",
+    "nemo",
+    "nemo-desktop",
+    "caja",
+    "thunar",
+    "dolphin",
+    "pcmanfm",
+    "pcmanfm-qt",
+    # One program that shows many different apps
+    "electron",
+    "webkitwebprocess",
 }
 _INSTALLER = re.compile(r"setup|install|unins|update(r|service)?\.exe$|\.tmp$|^systemproperties")
 _DEFAULT_PORTS = {"https": 443, "http": 80}
@@ -70,7 +127,9 @@ def scope_of(adapter: DesktopAdapter, win: WindowInfo | None) -> Scope | None:
     program = adapter.program(win)
     if program is None or not program.process or not program.image_path:
         return None
-    if program.process in _EVERY_STEP or _INSTALLER.search(program.process):
+    if program.process in _EVERY_STEP or is_blocked(program.process):
+        return None
+    if _INSTALLER.search(program.process):
         return None
     who = (program.process, program.image_path.lower())
     if program.process not in BROWSER_PROCESSES:

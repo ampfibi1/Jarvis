@@ -25,7 +25,7 @@
         "expected_process": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
               "type": "string"
             },
             {
@@ -70,7 +70,7 @@
         "expected_process": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
               "type": "string"
             },
             {
@@ -140,7 +140,7 @@
         "expected_process": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
               "type": "string"
             },
             {
@@ -172,7 +172,7 @@
         "expected_process": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
               "type": "string"
             },
             {
@@ -199,7 +199,7 @@
         "expected_process": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
               "type": "string"
             },
             {
@@ -271,7 +271,7 @@
         "expected_process": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
               "type": "string"
             },
             {
@@ -324,7 +324,7 @@
         "expected_process": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
               "type": "string"
             },
             {
@@ -360,7 +360,7 @@
         "expected_process": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
               "type": "string"
             },
             {
@@ -502,7 +502,7 @@
         "expected_process": {
           "anyOf": [
             {
-              "pattern": "^[A-Za-z0-9_.-]{1,64}\\.exe$",
+              "pattern": "^[A-Za-z0-9_.+-]{1,64}$",
               "type": "string"
             },
             {
