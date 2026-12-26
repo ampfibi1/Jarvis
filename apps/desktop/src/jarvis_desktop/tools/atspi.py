@@ -22,6 +22,7 @@ log = logging.getLogger(__name__)
 READ_TIMEOUT_S = 3.0
 TEXT_TIMEOUT_S = 6.0
 MAX_NODES = 4000
+_OPENS_UP_S = 0.8
 _A11Y = "org.a11y.atspi"
 _ROOT = "/org/a11y/atspi/accessible/root"
 _PROPERTIES = "org.freedesktop.DBus.Properties"
@@ -138,6 +139,7 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._bus: Any = None
+        self._opened: set[Place] = set()
         # Width of the shadow that a program draws around its window: left and top.
         self.shadow: Callable[[int], tuple[int, int]] = lambda hwnd: (0, 0)
 
@@ -222,7 +224,22 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
         if len(showing) > 1:  # two windows with one title: the one of this size
             size = (win.rect.width, win.rect.height)
             showing.sort(key=lambda n: abs(n.rect.width - size[0]) + abs(n.rect.height - size[1]))
-        return showing[0] if showing else None
+        if not showing:
+            return None
+        self._open_up(showing[0], deadline)
+        return showing[0]
+
+    def _open_up(self, frame: Node, deadline: float) -> None:
+        """Chrome and all programs made with it describe their pages only from the moment
+        that somebody asks for this. They need a moment to do so the first time."""
+        self._ask([_call(*frame.place, f"{_A11Y}.Accessible", "GetAttributes")], deadline)
+        if frame.place in self._opened:
+            return
+        self._opened.add(frame.place)
+        kit = self._ask([_get((frame.place[0], _ROOT), "Application", "ToolkitName")], deadline)
+        if kit[0] and str(kit[0][1]) == "Chromium":
+            time.sleep(_OPENS_UP_S)
+            self._describe([frame], deadline)
 
     def _describe(self, nodes: list[Node], deadline: float) -> list[Node]:
         questions = [
