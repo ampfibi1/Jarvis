@@ -103,12 +103,17 @@ jobs:
             & "$home_\jarvis-desktop.exe" doctor
             if ($LASTEXITCODE -ne 0) { throw "$time install: the program does not work" }
           }
-          # A small update installs itself: afterwards JARVIS runs again, without its window.
-          $code = Run dist\JARVIS-Setup.exe ($quiet + "/ASADMIN=yes" + "/UNSEEN=yes")
+          # A small update installs itself: Setup then opens JARVIS once, without its window.
+          # As administrator JARVIS closes at once, so ask Setup's log and not the running programs.
+          $code = Run dist\JARVIS-Setup.exe ($quiet + "/ASADMIN=yes" + "/UNSEEN=yes" + "/LOG=$env:RUNNER_TEMP\unseen.log")
           if ($code -ne 0) { throw "update by itself: code $code" }
-          Start-Sleep -Seconds 5
-          $jarvis = @(Get-CimInstance Win32_Process -Filter "Name='JARVIS.exe'")
-          if (-not ($jarvis.CommandLine -match "--minimized")) { throw "not running again: $($jarvis.CommandLine)" }
+          $log = Get-Content "$env:RUNNER_TEMP\unseen.log" -Raw
+          $opened = [regex]::Matches($log, "-- Run entry --[\s\S]*?Filename: (\S.*)\r?\n[\s\S]*?Parameters: (.*)")
+          $opened | ForEach-Object { "opened: $($_.Groups[1].Value.Trim()) $($_.Groups[2].Value.Trim())" }
+          if ($opened.Count -ne 1 -or $opened[0].Groups[2].Value.Trim() -ne "--minimized") {
+            Get-Content "$env:RUNNER_TEMP\unseen.log" -Tail 40
+            throw "Setup did not open JARVIS again as it should"
+          }
           $start = [Environment]::GetFolderPath("Programs")
           if (-not (Test-Path "$start\JARVIS.lnk")) { throw "not in the Start menu" }
           $code = Run "$home_\unins000.exe" $quiet
