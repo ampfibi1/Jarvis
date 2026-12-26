@@ -58,7 +58,8 @@ class AgentDecision(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    status: Literal["continue", "done", "need_user_input", "cannot_do"]
+    # "answer": the task was only a question or talk, and `summary` is the whole reply.
+    status: Literal["answer", "continue", "done", "need_user_input", "cannot_do"]
     summary: Annotated[str, _clip(1200), Field(max_length=1200)] = ""
     action: ProposedAction | None = None
     question: Annotated[str, _clip(500), Field(max_length=500)] | None = None
@@ -77,7 +78,7 @@ DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
     "properties": {
         "status": {
             "type": "string",
-            "enum": ["continue", "done", "need_user_input", "cannot_do"],
+            "enum": ["answer", "continue", "done", "need_user_input", "cannot_do"],
         },
         "summary": {"type": "string", "description": "Short user-facing progress note."},
         "action": {

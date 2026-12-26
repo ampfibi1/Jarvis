@@ -106,7 +106,7 @@ Code { Invoke-WebRequest "$B/v1/status" -Headers @{Authorization="Bearer $T"} -U
 
 **Policy negatives** (nothing must happen on screen)
 14. `open_application {"app":"cmd"}` → APP_NOT_ALLOWED; `{"app":"powershell"}` → APP_NOT_ALLOWED; `invoke run_shell` → UNKNOWN_TOOL.
-15. `keyboard_hotkey {"keys":["win","r"]}` → INVALID_ARGS; `["alt","tab"]` → POLICY_DENIED; `["ctrl","s"]` and `keyboard_press {"key":"enter"}` → APPROVAL_REQUIRED.
+15. `keyboard_hotkey {"keys":["win","r"]}` → POLICY_DENIED; `["alt","tab"]` → POLICY_DENIED; `["ctrl","s"]` and `keyboard_press {"key":"enter"}` → APPROVAL_REQUIRED.
 16. `mouse_click {"x":30000,"y":10}` → OUT_OF_BOUNDS; `keyboard_type {"text":"a\nb"}` → INVALID_ARGS.
 17. (Optional) Run Notepad as administrator, focus it, `keyboard_type {"text":"x"}` → TARGET_ELEVATED.
 

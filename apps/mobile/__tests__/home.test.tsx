@@ -76,6 +76,25 @@ it('shows the question and sends typed text as its answer', async () => {
   expect(mockSubmit).not.toHaveBeenCalled();
 });
 
+it('says so when the PC was handed over to another phone, and asks nothing here', async () => {
+  await show({ state: 'awaiting_approval' }, [approval()]);
+  const status = { control_owner: 'ai' as const, active_task: task({ state: 'awaiting_approval' }), pending_approvals: [approval()] };
+  const chosen = (name: string | null) =>
+    act(async () =>
+      store.dispatch({
+        kind: 'event',
+        event: ev('status', { ...status, handed_to: name ? { device_id: 'other', name } : null }),
+      }),
+    );
+  expect(screen()).toContain('Approve');
+  await chosen('Pixel 9');
+  expect(screen()).toContain('Handed over to Pixel 9');
+  expect(screen()).not.toContain('Approve');
+  await chosen(null);
+  expect(screen()).not.toContain('Handed over');
+  expect(screen()).toContain('Approve');
+});
+
 it('does not cut a long answer without a word', async () => {
   await show({ state: 'needs_user_input', question: 'What should the letter say?' });
   await press('Type an answer');

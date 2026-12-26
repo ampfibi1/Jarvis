@@ -93,7 +93,7 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 | **Its own microphone sleeps** | The PC listens only after you press Talk, never by itself, and stops after 15 seconds of silence. An OK is always a click, never a word, because a microphone also hears the television. |
 | **No command line** | The AI can only use a fixed list of tools. It cannot run commands or scripts. |
 | **Private connection** | Built in, nothing else to install. The QR code gives the phone your PC's key, and everything between them is end-to-end encrypted. Away from home it passes through a relay that [cannot read it](docs/SECURITY.md#the-connection-between-phone-and-pc). No open port, no account. |
-| **Your keys stay home** | AI keys are kept in Windows Credential Manager, never on the phone. |
+| **Your keys stay home** | AI keys are kept in Windows Credential Manager and never sent to the phone. A key you add on the phone stays on the phone. |
 
 **Good to know:** while a task runs, a picture and the text of your screen go to the AI you
 chose: Google Gemini, OpenRouter and the company behind the model, or the paid service whose key you added. On free plans they may keep this and train on it,

@@ -409,9 +409,11 @@ def test_manual_input_requires_control(ai, adapter) -> None:
         cmd(ai, "manual.input", {"tool": "keyboard_press", "args": {"key": "enter"}}).status_code
         == 200
     )
-    # ...but denied actions stay denied.
-    r = cmd(ai, "manual.input", {"tool": "keyboard_hotkey", "args": {"keys": ["alt", "tab"]}})
-    assert r.json()["payload"]["code"] == "POLICY_DENIED"
+    # ...and any other key is theirs to press, but not the one that locks the phone out.
+    for keys, status in ((["alt", "tab"], 200), (["win", "m"], 200), (["win", "l"], 403)):
+        r = cmd(ai, "manual.input", {"tool": "keyboard_hotkey", "args": {"keys": keys}})
+        assert r.status_code == status, r.json()
+    assert ("press_keys", ("win", "m")) in adapter.calls
     r = cmd(ai, "manual.input", {"tool": "open_application", "args": {"app": "notepad"}})
     assert r.json()["payload"]["code"] == "INVALID_ENVELOPE"
 

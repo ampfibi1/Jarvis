@@ -1,6 +1,7 @@
 import { StyleSheet, Text, View } from 'react-native';
 
 import { TASK_TONE, stateLabel } from '../features/tasks/format';
+import { useHandedAway } from '../features/handover';
 import { currentCredential, describeError, reconnectNow, send } from '../services/session';
 import { isTerminal } from '../state/reducer';
 import { useAppState } from '../state/store';
@@ -17,9 +18,17 @@ export function heroText(
   conn: string,
   stopped: boolean,
   working: boolean,
+  handedTo: string | null = null,
 ): { title: string; detail: string; tone: HeroTone } {
   if (conn === 'online') {
     if (stopped) return { title: t('Stopped'), detail: t('Nothing runs until you resume.'), tone: 'bad' };
+    if (handedTo) {
+      return {
+        title: t('Handed over to {name}', { name: handedTo }),
+        detail: t('Only that phone uses JARVIS now. STOP works from here too.'),
+        tone: 'warn',
+      };
+    }
     if (working) return { title: t('Working…'), detail: t('Doing your task on the PC.'), tone: 'busy' };
     return { title: t('Ready'), detail: t('Tap the button and say what to do.'), tone: 'ok' };
   }
@@ -43,7 +52,10 @@ export function useAgentState() {
   });
   const working = state !== null;
   const inControl = useAppState((s) => s.connection === 'online' && s.controlOwner === 'human');
-  const text = heroText(conn, stopped, working);
+  const handedTo = useHandedAway();
+  const chosen = useAppState((s) => Boolean(s.status?.handed_to)) && !handedTo;
+  const fullAccess = useAppState((s) => s.connection === 'online' && s.status?.full_access === true);
+  const text = heroText(conn, stopped, working, handedTo);
   return {
     ...text,
     // It waits for you, so it is not working.
@@ -56,6 +68,9 @@ export function useAgentState() {
     stopped,
     working,
     inControl,
+    handedTo,
+    chosen,
+    fullAccess,
   };
 }
 
@@ -73,7 +88,14 @@ export function StatusLine({ name = true }: { name?: boolean }) {
         {name ? <Text style={{ color: colors.secondary }}>{s.pc}  </Text> : null}
         {s.title}
       </Text>
-      {s.inControl ? <Badge tone="warn">{t('You have control')}</Badge> : null}
+      {/* There is room for one: the one that matters most. */}
+      {s.inControl ? (
+        <Badge tone="warn">{t('You have control')}</Badge>
+      ) : s.fullAccess ? (
+        <Badge tone="warn">{t('Full access')}</Badge>
+      ) : s.online && s.chosen ? (
+        <Badge tone="ok">{t('Only this phone')}</Badge>
+      ) : null}
     </View>
   );
 }
@@ -81,7 +103,7 @@ export function StatusLine({ name = true }: { name?: boolean }) {
 /** Only when something needs you: not reachable, or stopped. */
 export function StatusHero() {
   const s = useAgentState();
-  if (s.online && !s.stopped) return null;
+  if (s.online && !s.stopped && !s.handedTo) return null;
   return (
     <FadeIn style={[st.notice, { backgroundColor: TONE[s.tone].soft }]}>
       <View style={{ flex: 1, gap: 2 }}>

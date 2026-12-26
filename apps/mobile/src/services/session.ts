@@ -255,6 +255,10 @@ export const deleteRoutine = (routineId: number) =>
 export const answerTask = (taskId: string, answer: string) =>
   send('task.answer', { task_id: taskId, answer }, taskId);
 
+/** What the user says while the task runs. PCs before 0.13 do not know it (status.can_interrupt). */
+export const sayToTask = (taskId: string, text: string) =>
+  send('task.say', { task_id: taskId, text }, taskId);
+
 export const respondApproval = (
   approvalId: string,
   taskId: string,
@@ -290,6 +294,8 @@ export function describeError(e: unknown): string {
         return t('Take control first.');
       case 'CONTROL_HELD_BY_HUMAN':
         return t('Someone has manual control of the PC. Open Remote control and press "Give back to AI" first.');
+      case 'HANDED_OVER':
+        return t('JARVIS is handed over to another phone. Take it back in the JARVIS window on the PC.');
       case 'AGENT_STOPPED':
         return t('JARVIS is stopped. Press "Resume JARVIS" to use it again.');
       case 'PLANNER_UNAVAILABLE':

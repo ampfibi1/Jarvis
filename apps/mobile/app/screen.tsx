@@ -1,8 +1,8 @@
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { ScreenPanel } from '../src/features/screen/ScreenPanel';
 import { styles } from '../src/ui/components';
+import { KeyboardRoom } from '../src/ui/KeyboardRoom';
 import { PageHeader } from '../src/ui/Shell';
 import { StatusHero, StatusLine } from '../src/ui/StatusHero';
 import { space } from '../src/ui/theme';
@@ -11,11 +11,10 @@ import { t, useLanguage } from '../src/i18n/language';
 
 export default function ScreenScreen() {
   useLanguage();
-  // While a finger is on the touchpad, the page must not scroll under it.
-  const [padActive, setPadActive] = useState(false);
   const layout = useLayout();
+  const desktop = layout === 'desktop';
   return (
-    <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <KeyboardRoom style={styles.screen}>
       <PageHeader title={t('PC screen')}>
         {layout === 'tablet' ? (
           <View style={{ marginRight: space.sm }}>
@@ -23,15 +22,22 @@ export default function ScreenScreen() {
           </View>
         ) : null}
       </PageHeader>
-      <ScrollView
-        contentContainerStyle={[styles.content, layout === 'desktop' ? { maxWidth: 1440, padding: space.xl } : null]}
-        keyboardShouldPersistTaps="handled"
-        scrollEnabled={!padActive}
-      >
-        {layout === 'phone' ? <StatusLine /> : null}
-        <StatusHero />
-        <ScreenPanel onTouchpadActive={setPadActive} />
-      </ScrollView>
-    </KeyboardAvoidingView>
+      {desktop ? (
+        <ScrollView
+          contentContainerStyle={[styles.content, { maxWidth: 1440, padding: space.xl }]}
+          keyboardShouldPersistTaps="handled"
+        >
+          <StatusHero />
+          <ScreenPanel />
+        </ScrollView>
+      ) : (
+        // The picture stays in its place; ScreenPanel scrolls what is under it.
+        <View style={[styles.content, { flex: 1, minHeight: 0, paddingBottom: 0, gap: space.md }]}>
+          {layout === 'phone' ? <StatusLine /> : null}
+          <StatusHero />
+          <ScreenPanel />
+        </View>
+      )}
+    </KeyboardRoom>
   );
 }

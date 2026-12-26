@@ -6,7 +6,7 @@ JARVIS is a free, open-source program. It has no accounts, no advertising, no tr
 
 - Your AI key, in the Windows Credential Manager.
 - The devices you paired, your recent tasks, what you asked JARVIS to remember, your routines, your settings, and a log of what JARVIS did. The log holds no pictures, and typed text only as its length.
-- On the phone or in its browser: the key of the pairing, your language and similar settings.
+- On the phone or in its browser: the key of the pairing, an AI key if you added one there, your language and similar settings.
 
 **Remove** in the JARVIS window ends a pairing at once. Settings and history are in `%LOCALAPPDATA%\Jarvis`; the version from the Microsoft Store keeps them in the app's own folder, which Windows deletes together with the app.
 
@@ -15,6 +15,8 @@ JARVIS is a free, open-source program. It has no accounts, no advertising, no tr
 - **The AI you chose** (Google Gemini, OpenRouter and the company behind the model, or a paid service whose key you added: Claude, OpenAI, Grok or another one). While a task runs, it gets your instruction, pictures of the screen and text from the windows. When you talk, it gets the recording of what you said. JARVIS sends this with your own key, under that company's terms: [Google](https://ai.google.dev/gemini-api/terms), [OpenRouter](https://openrouter.ai/privacy), [Anthropic](https://www.anthropic.com/legal/commercial-terms), [OpenAI](https://developers.openai.com/api/docs/guides/your-data), [xAI](https://x.ai/legal). With several keys, any of these services may get it: when one cannot answer, the next is asked. The recommended Claude model keeps requests for 30 days. On free plans the company may keep it and train on it, so close private things first. Before you add a key and start a task, nothing is sent. With an AI on your own PC it stays there; speech can still need one of the services above.
 - **Your paired devices.** They see the PC's screen and your tasks. What they exchange with the PC is encrypted from end to end.
 - **The relay**, a small server that connects the phone with the PC when they are not in the same place. It passes on encrypted messages, cannot read them, and stores neither messages nor logs. It runs at Cloudflare, which like any network company sees the internet addresses of both sides. You can run your own.
+- **The speech recognition of your phone or browser.** To show your words while you speak, the phone's own recognition writes them down. Depending on the phone, Apple or Google gets the sound for that. Settings → Talking turns it off.
+- **The AI key on your phone,** if you add one: your questions go from the phone straight to that service (Google Gemini or OpenRouter).
 - **The voice of your phone or browser.** Answers are read aloud by the device; some browsers send the text to their maker for that.
 - **Reports you write.** "Report a bad answer" only opens a page on GitHub in your browser. JARVIS adds nothing to it, and what you send there is public.
 

@@ -8,10 +8,9 @@ from __future__ import annotations
 
 import string
 
-MODIFIERS: frozenset[str] = frozenset({"ctrl", "shift", "alt"})
+MODIFIERS: frozenset[str] = frozenset({"ctrl", "shift", "alt", "win"})
 
-# Windows virtual-key codes. The Windows key is deliberately absent: it opens
-# the Run dialog, Settings, lock screen, etc. and is never allowed in Phase 1.
+# Windows virtual-key codes.
 VK_CODES: dict[str, int] = {
     **{c: ord(c.upper()) for c in string.ascii_lowercase},
     **{d: ord(d) for d in string.digits},
@@ -33,11 +32,53 @@ VK_CODES: dict[str, int] = {
     "ctrl": 0x11,
     "shift": 0x10,
     "alt": 0x12,
+    "win": 0x5B,
+    "insert": 0x2D,
+    "printscreen": 0x2C,
+    "plus": 0xBB,
+    "minus": 0xBD,
+    "volumemute": 0xAD,
+    "volumedown": 0xAE,
+    "volumeup": 0xAF,
+    "playpause": 0xB3,
 }
+
+# Only for a person in manual control, never for the AI (see security/policy.py): the
+# Windows key opens the Run dialog, Settings and more.
+HAND_ONLY_KEYS: frozenset[str] = frozenset(
+    {
+        "win",
+        "insert",
+        "printscreen",
+        "plus",
+        "minus",
+        "volumemute",
+        "volumedown",
+        "volumeup",
+        "playpause",
+    }
+)
 
 # Keys that need KEYEVENTF_EXTENDEDKEY when sent with SendInput.
 EXTENDED_KEYS: frozenset[str] = frozenset(
-    {"delete", "home", "end", "pageup", "pagedown", "left", "up", "right", "down"}
+    {
+        "delete",
+        "home",
+        "end",
+        "pageup",
+        "pagedown",
+        "left",
+        "up",
+        "right",
+        "down",
+        "insert",
+        "printscreen",
+        "win",
+        "volumemute",
+        "volumedown",
+        "volumeup",
+        "playpause",
+    }
 )
 
 KNOWN_KEYS: frozenset[str] = frozenset(VK_CODES)
@@ -47,6 +88,8 @@ _ALIASES = {
     "escape": "esc",
     "return": "enter",
     "del": "delete",
+    "windows": "win",
+    "ins": "insert",
     "pgup": "pageup",
     "pgdn": "pagedown",
     "arrowleft": "left",

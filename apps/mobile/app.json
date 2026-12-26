@@ -38,10 +38,17 @@
       [
         "expo-audio",
         {
-          "microphonePermission": "JARVIS records your voice while a conversation is on and sends it to your own PC for transcription.",
+          "microphonePermission": "JARVIS listens while a conversation is on, to do what you say.",
           "recordAudioAndroid": true,
           "enableBackgroundRecording": false,
           "enableBackgroundPlayback": false
+        }
+      ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "JARVIS listens while a conversation is on, to do what you say.",
+          "speechRecognitionPermission": "Your words appear while you speak. The speech recognition of your phone writes them down."
         }
       ],
       [

@@ -180,6 +180,9 @@ def status_view(
                 )
             return tr("Paused"), AMBER, tr("The task waits. Continue it on your phone.")
         return tr("Working"), ACCENT, tr("Doing a task. Press STOP to end it.")
+    if phone_only := status.get("handed_to"):
+        text = tr("Only {name} uses JARVIS now. This PC does not listen.", name=phone_only["name"])
+        return tr("Handed over"), ACCENT, text
     if status.get("planner") == "not_configured":
         return tr("Ready"), GREEN, tr("Your phone can see and control this PC.")
     if talk:
@@ -536,6 +539,23 @@ class JarvisWindow:
             self.island.close()
             self.island = None
 
+    def toggle_full_access(self) -> None:
+        on = not self.full_access
+        if on and not self.sure(
+            tr("Give JARVIS full access?"),
+            tr(
+                "It will then click, type, send, delete, buy and open things for your request "
+                "without asking you first. It can make mistakes, and text on a web page may "
+                "mislead it. This also holds for requests from your phones. You can press STOP "
+                "at any time, and turn this off here."
+            ),
+            tr("Turn on"),
+        ):
+            self.full_on.set(False)
+            return
+        self.c.set_full_access(on)
+        self.render(force=True)
+
     def toggle_ask_each(self) -> None:
         self.c.set_ask_every_click(self.ask_each.get())
 
@@ -646,6 +666,9 @@ class JarvisWindow:
         elif action == "microphone":
             self.talk.forget()
             package.open_page(MICROPHONE_SETTINGS)
+        elif action == "take_back":
+            self.talk.forget()
+            self.take_back()
         elif action == "continue":
             self.in_background(self.c.resume_task, self._explain)
         else:
@@ -699,7 +722,8 @@ class JarvisWindow:
         if not self.devices_loaded:
             view = ("loading",)
         elif self.page in ("home", "devices"):
-            view = (self.page, self.set_up, tuple(d["device_id"] for d in self.devices))
+            ids = tuple(d["device_id"] for d in self.devices)
+            view = (self.page, self.set_up, ids, self.handed_to, self.full_access)
         else:
             view = (self.page, self.set_up)
         if view == self.view and not force:
@@ -1077,10 +1101,16 @@ class JarvisWindow:
         sentence.pack(fill="x", pady=(px(4), 0))
         reach = Words(words, style="Card.Muted.TLabel")
         reach.pack(fill="x", pady=(px(12), 0))
+        if self.full_access:
+            text = tr("Full access is on: JARVIS does what you say without asking.")
+            sign = Words(words, text, "Card.Muted.TLabel")
+            sign.config(foreground=AMBER)
+            sign.pack(fill="x", pady=(px(12), 0))
         self.resume_btn = button(now, tr("Resume"), self.resume, "Primary")
         if self.can_talk:
             ball.configure(cursor="hand2")
             ball.bind("<ButtonRelease-1>", lambda _e: self.press_talk())
+        if self.can_talk or self.devices:
             self._talk_button(now, words)
 
         def refresh() -> None:
@@ -1127,6 +1157,41 @@ class JarvisWindow:
         else:
             self.open_ai()
 
+    # --- handover ----------------------------------------------------------------------
+    @property
+    def handed_to(self) -> str | None:
+        """The phone that alone uses JARVIS now."""
+        phone = (self.status or {}).get("handed_to")
+        return str(phone["device_id"]) if phone else None
+
+    @property
+    def full_access(self) -> bool:
+        return self.c.settings.full_access
+
+    def press_handover(self) -> None:
+        """With one phone there is nothing to choose."""
+        if len(self.devices) == 1:
+            self.hand_over(str(self.devices[0]["device_id"]))
+        else:
+            self.go("devices")
+
+    def hand_over(self, device_id: str | None) -> None:
+        if device_id is not None:
+            self.talk.end()
+            self.talk.forget()
+
+        def done(ok: Any) -> None:
+            if isinstance(ok, OSError):
+                self._explain(tr("The setting could not be saved. Is the disk full?"))
+            elif ok is not True:
+                self._explain(tr("The setting could not be changed. Try again."))
+            self.poll_once()
+
+        self.in_background(lambda: self.c.hand_over(device_id), done)
+
+    def take_back(self) -> None:
+        self.hand_over(None)
+
     @staticmethod
     def _beside(text: str) -> str:
         """With room to the picture next to it."""
@@ -1135,16 +1200,22 @@ class JarvisWindow:
     def _talk_button(self, parent: ttk.Frame, words: ttk.Frame) -> None:
         place = ttk.Frame(parent, style="Card.TFrame")
         place.pack(side="right", padx=(px(16), 0), before=words)
-        talk = button(
-            place,
-            self._beside(tr("Talk")),
-            self.press_talk,
-            "Primary",
-            image=kit.photo(self.root, kit.icon, "ai", kit.ON_PRIMARY, 16),
-            compound=kit.start(),
-        )
-        talk.pack(fill="x")
-        if self.talk_keys is not None:
+        talk = None
+        if self.handed_to is not None:
+            button(place, tr("Take back"), self.take_back, "Primary").pack(fill="x")
+        elif self.can_talk:
+            talk = button(
+                place,
+                self._beside(tr("Talk")),
+                self.press_talk,
+                "Primary",
+                image=kit.photo(self.root, kit.icon, "ai", kit.ON_PRIMARY, 16),
+                compound=kit.start(),
+            )
+            talk.pack(fill="x")
+        if self.handed_to is None and self.devices:
+            button(place, tr("Handover"), self.press_handover).pack(fill="x", pady=(px(8), 0))
+        if talk is not None and self.talk_keys is not None:
             keys = ttk.Frame(place, style="Card.TFrame")
             keys.pack(pady=(px(8), 0))
             kit.keep_order(keys)
@@ -1152,7 +1223,8 @@ class JarvisWindow:
                 ttk.Label(keys, text=key, style="Card.Key.TLabel").pack(side="left", padx=px(2))
 
         def refresh() -> None:
-            talk.config(text=self._beside(tr("End") if self.talk.on else tr("Talk")))
+            if talk is not None:
+                talk.config(text=self._beside(tr("End") if self.talk.on else tr("Talk")))
             stopped = self.status is not None and self.status.get("state") == "stopped"
             if stopped and place.winfo_manager():
                 place.pack_forget()
@@ -1203,11 +1275,29 @@ class JarvisWindow:
         if not self.devices:
             about = tr("A phone, a tablet or another computer can see and control this PC.")
         self._heading(tr("Devices"), about)
+        if self.devices:
+            Words(
+                self.body,
+                tr(
+                    "Handover: only that phone talks to JARVIS and controls this PC, until you "
+                    "press Take back. Then this PC listens with its own microphone again."
+                ),
+                "Muted.TLabel",
+            ).pack(fill="x", pady=(0, px(16)))
         devices = Rows(self.body) if self.devices else None
         for d in self.devices:
             device_id, name = str(d["device_id"]), str(d.get("name") or tr("Phone"))
             assert devices is not None
-            button(devices.row(name), tr("Remove"), partial(self.revoke, device_id, name)).pack()
+            alone = self.handed_to == device_id
+            text = tr("Only this one uses JARVIS now") if alone else ""
+            side = devices.row(name, text)
+            remove = partial(self.revoke, device_id, name)
+            button(side, tr("Remove"), remove, "Ghost").pack(side="right", padx=(px(8), 0))
+            if alone:
+                button(side, tr("Take back"), self.take_back, "Primary").pack(side="right")
+            else:
+                hand = partial(self.hand_over, device_id)
+                button(side, tr("Handover"), hand).pack(side="right")
         card = Panel(self.body)
         if self._adding:
             self.qr = QrPanel(card, explain=False)
@@ -1310,10 +1400,20 @@ class JarvisWindow:
         self._section(tr("Language"))
         self._language_row()
         self._section(tr("Safety"))
+        rows = Rows(self.body)
+        self.full_on = self._switch(
+            rows,
+            tr("Full access"),
+            tr("JARVIS does everything you ask without asking for your OK. STOP always works"),
+            self.full_access,
+            self.toggle_full_access,
+        )
         self.ask_each = self._switch(
-            Rows(self.body),
+            rows,
             tr("Ask before every click"),
-            tr("Off: JARVIS asks once for each app in a task, and before every risky step"),
+            tr("Not used with full access")
+            if self.full_access
+            else tr("Off: JARVIS asks once for each app in a task, and before every risky step"),
             self.c.settings.ai_click_approval == "always",
             self.toggle_ask_each,
         )

@@ -77,7 +77,7 @@ In backend terms: `api/app.py` is the controller, `Executor` is the service, `po
 | `mouse_scroll` | `x`, `y`, `notches` ±20, `expected_process?` | allow, same guards |
 | `keyboard_type` | `text` ≤500 chars, no control/line-break chars, `expected_process?` | allow, same guards |
 | `keyboard_press` | `key` | allow; **Enter needs approval** |
-| `keyboard_hotkey` | `keys` (mods + 1 key) | allowlisted combos only; Alt+F4, Ctrl+W, Ctrl+Shift+W, Ctrl+S, Ctrl+Enter need approval; Win key never |
+| `keyboard_hotkey` | `keys` (mods + 1 key) | allowlisted combos only; Alt+F4, Ctrl+W, Ctrl+Shift+W, Ctrl+S, Ctrl+Enter need approval; the Windows key never. A person who has control may use every key and combination except those Windows keeps to itself; with full access the AI gets a few more (`security/policy.py`) |
 | `open_url` | `app` (browser with `accepts_url`), `url` (https only) | allow for manual use |
 
 When the **AI** proposes a step, extra rules apply on top of this table: working in an app or on a website needs one OK per task (`security/scope.py`); risky or unnamed buttons, clicks by position, Space, Delete and single characters need approval each time; and `open_url` needs approval unless the host is on `JARVIS_AI_URL_ALLOWLIST`. Approval comes from the phone or the CLI and is bound to a hash of the exact step. There are no shell, file, drag or close-window tools.

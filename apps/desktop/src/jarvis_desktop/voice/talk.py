@@ -193,6 +193,11 @@ class Talk:
             raise TalkError("JARVIS is not running. Close and reopen its window.")
         if status.get("state") == "stopped":
             raise TalkError("JARVIS is stopped. Nothing runs until you press Resume.", "resume")
+        if phone := status.get("handed_to"):
+            raise TalkError(
+                f"JARVIS is handed over to {phone['name']}. Only that phone uses it now.",
+                "take_back",
+            )
         if not status.get("can_listen"):
             raise TalkError("JARVIS needs a free AI key to understand your voice.", "ai")
 

@@ -341,8 +341,7 @@ def test_the_messages_that_are_recognised_are_still_written_like_that() -> None:
     assert not old
 
 
-def test_what_the_ai_wrote_itself_stays_as_it_is() -> None:
-    languages.use("es")
+def test_what_the_ai_wrote_itself_stays_as_it_is(spanish: None) -> None:
     for own in ("Run the setup", "The file was not removed", "Tu calculadora está abierta."):
         assert languages.said(own) == own
     assert languages.said("Planner error: Gemini rejected the API key") == (

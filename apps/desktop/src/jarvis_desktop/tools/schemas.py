@@ -154,13 +154,13 @@ class KeyboardPressArgs(InputTargetArgs):
     @classmethod
     def _known(cls, v: str) -> str:
         key = normalize_key(v)
-        if key not in KNOWN_KEYS or key in MODIFIERS:
+        if key not in KNOWN_KEYS or key in MODIFIERS - {"win"}:
             raise ValueError("unknown or unsupported key")
         return key
 
 
 class KeyboardHotkeyArgs(InputTargetArgs):
-    keys: Annotated[list[str], Field(min_length=2, max_length=3)]
+    keys: Annotated[list[str], Field(min_length=2, max_length=4)]
 
     @field_validator("keys")
     @classmethod

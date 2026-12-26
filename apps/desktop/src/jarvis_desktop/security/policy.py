@@ -12,6 +12,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel
 
+from jarvis_desktop.tools.keys import HAND_ONLY_KEYS
 from jarvis_desktop.tools.schemas import KeyboardHotkeyArgs, KeyboardPressArgs
 
 
@@ -92,18 +93,64 @@ _APPROVAL_HOTKEYS = frozenset(
 )
 
 
-def decide(tool: str, args: BaseModel) -> Decision:
+# Locking the PC would also lock out the phone: Windows shows and takes nothing then.
+_LOCKS_OUT = ("win", "l")
+
+
+# With full access the AI may also arrange the windows. Never Run (Win+R), the quick menu
+# (Win+X) or the Start menu: from there every program and command starts.
+_FULL_ACCESS_WIN = frozenset({"m", "d", "e", "tab", "up", "down", "left", "right", "home"})
+_NEVER_FOR_AI = frozenset({("ctrl", "esc"), ("ctrl", "shift", "esc"), ("alt", "ctrl", "delete")})
+_SOUND_KEYS = frozenset({"volumemute", "volumedown", "volumeup", "playpause"})
+
+
+def decide(
+    tool: str, args: BaseModel, *, by_hand: bool = False, full_access: bool = False
+) -> Decision:
+    """``by_hand``: a person in manual control presses this key themselves, so it may be
+    any key. They could click the same thing with the mouse anyway.
+
+    ``full_access``: the user switched it on, on the PC. It widens the keys of the AI; that
+    nobody is asked is decided where the asking is done (orchestration/tasks.py)."""
     try:
-        return _decide(tool, args)
+        if full_access and (
+            (isinstance(args, KeyboardHotkeyArgs) and _arranges(args.keys))
+            or (isinstance(args, KeyboardPressArgs) and args.key in _SOUND_KEYS)
+        ):
+            return Decision(Verdict.ALLOW, Risk.MEDIUM, "hotkey.full_access", "full access is on")
+        return _decide(tool, args, by_hand)
     except Exception:  # fail closed
         return Decision(Verdict.DENY, Risk.HIGH, "policy.error", "policy evaluation failed")
 
 
-def _decide(tool: str, args: BaseModel) -> Decision:
+def _arranges(keys: list[str]) -> bool:
+    *mods, main = keys
+    if "win" in mods:
+        return main in _FULL_ACCESS_WIN and set(mods) <= {"win", "shift"}
+    combo = tuple(keys)
+    return combo not in _NEVER_FOR_AI and combo not in _APPROVAL_HOTKEYS
+
+
+def _decide(tool: str, args: BaseModel, by_hand: bool) -> Decision:
     base = _BASE_RULES.get(tool)
     if base is None:
         return Decision(Verdict.DENY, Risk.HIGH, "tool.unregistered", "tool is not allowed")
     verdict, risk = base
+
+    if by_hand and isinstance(args, KeyboardHotkeyArgs):
+        if tuple(args.keys) == _LOCKS_OUT:
+            return Decision(
+                Verdict.DENY, Risk.HIGH, "hotkey.locks_out", "the phone could not unlock the PC"
+            )
+        return Decision(verdict, risk, "hotkey.by_hand", "pressed by a person in control")
+
+    pressed: list[str] = []
+    if isinstance(args, KeyboardPressArgs):
+        pressed = [args.key]
+    elif isinstance(args, KeyboardHotkeyArgs):
+        pressed = args.keys
+    if not by_hand and not HAND_ONLY_KEYS.isdisjoint(pressed):
+        return Decision(Verdict.DENY, Risk.HIGH, "key.hand_only", "key not allowed")
 
     if isinstance(args, KeyboardPressArgs) and args.key in _APPROVAL_KEYS:
         return Decision(

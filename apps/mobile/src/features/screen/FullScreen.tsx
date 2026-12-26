@@ -8,7 +8,11 @@ import { colors, font, radius, type } from '../../ui/theme';
 import { screenToView } from './coords';
 import { PcPicture } from './PcPicture';
 import type { Shot } from './picture';
+import { KeyPad, Shortcuts, TypeLine } from './KeyPads';
+import type { PcKeys } from './pcKeys';
 import { Touchpad, type TouchpadHandlers } from './Touchpad';
+import { useSeenHeight } from '../../ui/fitAboveKeyboard';
+import { KeyboardRoom } from '../../ui/KeyboardRoom';
 import { fromLeft, t } from '../../i18n/language';
 
 /** Turns a drag on the phone into a drag on the picture when it is rotated 90° clockwise. */
@@ -61,6 +65,8 @@ export function FullScreen({
   inControl,
   handlers,
   onClick,
+  keys,
+  allKeys,
 }: {
   visible: boolean;
   onClose: () => void;
@@ -69,12 +75,18 @@ export function FullScreen({
   inControl: boolean;
   handlers: TouchpadHandlers;
   onClick: (button: 'left' | 'right', count: 1 | 2) => void;
+  keys: PcKeys;
+  allKeys: boolean;
 }) {
   // A phone held upright shows the PC sideways; a wide screen already fits it.
-  const [rotated, setRotated] = useState(() => {
+  const [turned, setTurned] = useState(() => {
     const w = Dimensions.get('window');
     return w.height > w.width;
   });
+  const [writing, setWriting] = useState(false);
+  const typing = writing && inControl;
+  const rotated = turned && !typing; // the phone's keyboard stands upright, so the picture does too
+  const seen = useSeenHeight();
   const [area, setArea] = useState({ w: 0, h: 0 });
   const onLayout = (e: LayoutChangeEvent) =>
     setArea({ w: e.nativeEvent.layout.width, h: e.nativeEvent.layout.height });
@@ -102,7 +114,8 @@ export function FullScreen({
   return (
     <Modal visible={visible} animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <StatusBar hidden={visible} />
-      <View style={{ flex: 1, backgroundColor: '#000' }} onLayout={onLayout}>
+      <KeyboardRoom style={[{ backgroundColor: '#000' }, seen === undefined ? { flex: 1 } : { height: seen }]}>
+      <View style={{ flex: 1, minHeight: 0 }} onLayout={onLayout}>
         {boxW > 0 ? (
           <Touchpad
             {...padHandlers}
@@ -139,12 +152,25 @@ export function FullScreen({
               <Chip label={t('Left')} onPress={() => onClick('left', 1)} />
               <Chip label={t('Double')} onPress={() => onClick('left', 2)} />
               <Chip label={t('Right')} onPress={() => onClick('right', 1)} />
+              <Chip
+                label={typing ? t('Hide the keyboard') : t('Keyboard')}
+                icon="keyboard"
+                onPress={() => setWriting((w) => !w)}
+              />
             </>
           ) : null}
-          <Chip label={t('Rotate')} icon="rotate" onPress={() => setRotated((r) => !r)} />
+          <Chip label={t('Rotate')} icon="rotate" onPress={() => setTurned((r) => !r)} />
           <Chip label={t('Close')} icon="close" onPress={onClose} />
         </View>
       </View>
+      {typing ? (
+        <View style={{ gap: 8, padding: 10, backgroundColor: colors.bg }}>
+          <TypeLine keys={keys} autoFocus />
+          <KeyPad keys={keys} all={allKeys} oneRow />
+          <Shortcuts keys={keys} all={allKeys} oneRow />
+        </View>
+      ) : null}
+      </KeyboardRoom>
     </Modal>
   );
 }

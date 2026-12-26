@@ -38,7 +38,7 @@ from jarvis_desktop.tools.desktop import (
     UiElement,
     WindowInfo,
 )
-from jarvis_desktop.tools.keys import EXTENDED_KEYS, VK_CODES
+from jarvis_desktop.tools.keys import EXTENDED_KEYS, MODIFIERS, VK_CODES
 from jarvis_desktop.tools.uia import UiaReader
 
 log = logging.getLogger(__name__)
@@ -679,7 +679,7 @@ class Win32DesktopAdapter:  # pragma: no cover - exercised only on Windows
         def down(vk: int) -> bool:
             return bool(user32.GetAsyncKeyState(vk) & 0x8000)
 
-        ups = [vk_input(k, up=True) for k in ("ctrl", "shift", "alt") if down(VK_CODES[k])]
+        ups = [vk_input(k, up=True) for k in sorted(MODIFIERS) if down(VK_CODES[k])]
         ups += [mouse_input(_BUTTON_FLAGS[b][1]) for b, vk in _BUTTON_VK.items() if down(vk)]
         with contextlib.suppress(DesktopError):
             self._send(ups)

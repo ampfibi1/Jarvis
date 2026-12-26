@@ -80,7 +80,7 @@ def test_expected_process_format() -> None:
 
 def test_key_normalization_and_rejections() -> None:
     assert KeyboardPressArgs.model_validate({"key": "Escape"}).key == "esc"
-    for bad in ["win", "lwin", "ctrl", "printscreen", "f13"]:
+    for bad in ["lwin", "ctrl", "capslock", "f13"]:
         with pytest.raises(ValidationError):
             KeyboardPressArgs.model_validate({"key": bad})
 
@@ -91,7 +91,7 @@ def test_hotkey_shape() -> None:
         "shift",
         "tab",
     ]
-    for bad in (["ctrl"], ["a", "ctrl"], ["ctrl", "ctrl"], ["win", "r"], ["ctrl", "a", "b"]):
+    for bad in (["ctrl"], ["a", "ctrl"], ["ctrl", "ctrl"], ["r", "win"], ["ctrl", "a", "b"]):
         with pytest.raises(ValidationError):
             KeyboardHotkeyArgs.model_validate({"keys": bad})
 
@@ -115,11 +115,32 @@ def _hk(*keys: str) -> KeyboardHotkeyArgs:
         ("keyboard_hotkey", _hk("ctrl", "shift", "esc"), Verdict.DENY),  # task manager
         ("keyboard_hotkey", _hk("alt", "tab"), Verdict.DENY),
         ("keyboard_hotkey", _hk("ctrl", "alt", "delete"), Verdict.DENY),
+        ("keyboard_hotkey", _hk("win", "r"), Verdict.DENY),
+        ("keyboard_hotkey", _hk("win", "m"), Verdict.DENY),
+        ("keyboard_press", KeyboardPressArgs(key="win"), Verdict.DENY),
+        ("keyboard_press", KeyboardPressArgs(key="printscreen"), Verdict.DENY),
+        ("keyboard_press", KeyboardPressArgs(key="volumeup"), Verdict.DENY),
         ("run_shell", NoArgs(), Verdict.DENY),
     ],
 )
 def test_policy_table(tool: str, args, verdict: Verdict) -> None:
     assert decide(tool, args).verdict is verdict
+
+
+def test_a_person_in_control_may_press_any_key() -> None:
+    for keys in (
+        ["win", "m"],
+        ["win", "r"],
+        ["alt", "tab"],
+        ["ctrl", "shift", "esc"],
+        ["alt", "f4"],
+    ):
+        assert decide("keyboard_hotkey", _hk(*keys), by_hand=True).verdict is Verdict.ALLOW
+    for key in ("win", "printscreen", "volumeup", "f11"):
+        args = KeyboardPressArgs(key=key)
+        assert decide("keyboard_press", args, by_hand=True).verdict is Verdict.ALLOW
+    # Nobody could unlock the PC from the phone.
+    assert decide("keyboard_hotkey", _hk("win", "l"), by_hand=True).verdict is Verdict.DENY
 
 
 def test_policy_fails_closed_on_error() -> None:

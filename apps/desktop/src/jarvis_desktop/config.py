@@ -62,6 +62,8 @@ FILE_KEYS = frozenset(
         "JARVIS_PC_VOICE",
         "JARVIS_SPEAK",
         "JARVIS_LANGUAGE",
+        "JARVIS_FULL_ACCESS",
+        "JARVIS_HANDED_TO",
         "JARVIS_ISLAND_PLACE",  # up to 0.8 the bar could be moved: still in some files, unused
         "JARVIS_RELAY_URL",
         "JARVIS_DIRECT",
@@ -391,6 +393,10 @@ class Settings:
     # "app": once per app or website in a task, and before every risky step.
     # "always": also before every click. "risky": only before risky steps.
     ai_click_approval: str = "app"
+    # The AI never asks for an OK. Switched on only in the window on the PC.
+    full_access: bool = False
+    # The only phone that may use JARVIS (its device id); empty: every paired one, and the PC.
+    handed_to: str = ""
     ai_url_allowlist: tuple[str, ...] = DEFAULT_AI_URL_HOSTS
     island: bool = True  # the water ball at the top of the screen
     pc_voice: bool = True  # talking with the microphone of the PC: the button and the keys
@@ -468,6 +474,8 @@ class Settings:
             max_task_steps=_int(env, "JARVIS_MAX_TASK_STEPS", 25, 1, 100),
             approval_timeout_s=_int(env, "JARVIS_APPROVAL_TIMEOUT_S", 120, 15, 900),
             ai_click_approval=click_mode,
+            full_access=_bool(env, "JARVIS_FULL_ACCESS", False),
+            handed_to=env.get("JARVIS_HANDED_TO", "").strip(),
             ai_url_allowlist=url_hosts,
             island=_bool(env, "JARVIS_ISLAND", True),
             pc_voice=_bool(env, "JARVIS_PC_VOICE", True),

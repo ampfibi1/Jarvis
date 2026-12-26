@@ -11,6 +11,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn(), replace: mockReplace }),
   usePathname: () => '/settings',
 }));
+jest.mock('../src/features/voice/ears', () => ({ earsThere: () => true }));
 jest.mock('../src/services/session', () => {
   const { store: s } = jest.requireActual<typeof import('../src/state/store')>('../src/state/store');
   return {
