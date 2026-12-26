@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import logging.handlers
 import os
@@ -9,6 +10,7 @@ import stat
 import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -41,6 +43,23 @@ def test_token_file_roundtrip_and_permissions(tmp_path: Path) -> None:
     assert read_token_file(tmp_path) == "def"
     remove_token_file(tmp_path)
     assert not path.exists()
+
+
+def test_nobody_ever_reads_half_a_token(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Another JARVIS that starts right now sees the old token or the new one."""
+    write_token_file(tmp_path, "old")
+    real, seen = os.fdopen, []
+
+    def fdopen(fd: int, *args: Any, **kwargs: Any) -> Any:
+        with contextlib.suppress(FileNotFoundError):  # "not running" is a fair answer
+            seen.append(read_token_file(tmp_path))
+        return real(fd, *args, **kwargs)
+
+    monkeypatch.setattr(os, "fdopen", fdopen)
+    write_token_file(tmp_path, "new")
+    assert seen in ([], ["old"])
+    assert read_token_file(tmp_path) == "new"
+    assert [p.name for p in tmp_path.iterdir()] == ["session.token"]
 
 
 @pytest.mark.parametrize(
