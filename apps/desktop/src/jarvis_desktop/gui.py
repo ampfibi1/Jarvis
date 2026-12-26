@@ -453,12 +453,11 @@ class JarvisWindow:
 
     # --- helpers -----------------------------------------------------------------
     def _set_icon(self) -> None:
-        icon = Path(__file__).with_name("assets") / "jarvis.png"
+        # Not next to this file: in the setup files it lies elsewhere than the package.
+        icon = kit.ASSETS / "jarvis.png"
         try:
             self._icon = tk.PhotoImage(file=str(icon))
             self.root.iconphoto(True, self._icon)
-            if sys.platform == "linux":  # some versions of Tk forget it until the window shows
-                self.root.after(500, lambda: self.root.iconphoto(False, self._icon))
         except (tk.TclError, OSError) as e:
             log.warning("no window icon: %s", e)
 
