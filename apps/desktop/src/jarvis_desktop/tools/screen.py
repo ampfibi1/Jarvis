@@ -11,7 +11,7 @@ class ScreenPictures:  # pragma: no cover - needs a real screen
     def monitors(self) -> list[Rect]:
         import mss
 
-        with mss.mss() as sct:
+        with mss.MSS() as sct:
             return [
                 Rect(m["left"], m["top"], m["left"] + m["width"], m["top"] + m["height"])
                 for m in sct.monitors[1:]
@@ -23,7 +23,7 @@ class ScreenPictures:  # pragma: no cover - needs a real screen
         import mss
         from PIL import Image
 
-        with mss.mss() as sct:
+        with mss.MSS() as sct:
             if monitor >= len(sct.monitors):
                 raise DesktopError("no such monitor")
             mon = sct.monitors[monitor]
@@ -67,7 +67,7 @@ class ScreenPictures:  # pragma: no cover - needs a real screen
         import mss
         from PIL import Image
 
-        with mss.mss() as sct:
+        with mss.MSS() as sct:
             shot = sct.grab({"left": left, "top": top, "width": width, "height": height})
             img = Image.frombytes("RGB", shot.size, shot.bgra, "raw", "BGRX")
         if enlarge > 1:

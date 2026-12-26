@@ -80,7 +80,8 @@ jobs:
           JARVIS_REAL_DESKTOP_TESTS: "1"
           JARVIS_PICTURES: ${{ runner.temp }}/linux
         run: |
-          mkdir -p "$JARVIS_PICTURES"
+          mkdir -p "$JARVIS_PICTURES" ~/.config/google-chrome
+          touch ~/.config/google-chrome/"First Run"  # else it asks questions first
           xvfb-run -a -s "-screen 0 1440x900x24" dbus-run-session -- \
             bash -c 'openbox & sleep 2; python -m pytest -q -rs tests/test_real_linux.py'
       - uses: actions/upload-artifact@v4

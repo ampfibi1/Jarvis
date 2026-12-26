@@ -55,6 +55,7 @@ class X11DesktopAdapter(ScreenPictures):  # pragma: no cover - needs a real X se
             if not self._display.has_extension(extension):
                 raise DesktopError(f"this X server has no {extension}")
         self._atspi = AtspiReader()
+        self._atspi.shadow = self._shadow
         self.before_pointer: Callable[[int, int], None] | None = None
 
     def wake(self) -> None:
@@ -104,6 +105,11 @@ class X11DesktopAdapter(ScreenPictures):  # pragma: no cover - needs a real X se
         # Not the place from get_geometry: that is inside the frame of the window manager.
         at = self._root.translate_coords(window, 0, 0)
         return Rect(at.x, at.y, at.x + size.width, at.y + size.height)
+
+    def _shadow(self, hwnd: int) -> tuple[int, int]:
+        with self._lock:
+            found = self._property(self._window(hwnd), "_GTK_FRAME_EXTENTS")
+        return (int(found[0]), int(found[2])) if found is not None and len(found) == 4 else (0, 0)
 
     def _window_info(self, hwnd: int) -> WindowInfo | None:
         from Xlib import error

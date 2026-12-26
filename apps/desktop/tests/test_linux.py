@@ -14,7 +14,7 @@ from jarvis_desktop.security.catalog import build_catalog
 from jarvis_desktop.security.policy import Verdict, decide
 from jarvis_desktop.security.scope import scope_of
 from jarvis_desktop.tools import linux_apps
-from jarvis_desktop.tools.atspi import Node, element, shift
+from jarvis_desktop.tools.atspi import Node, Places, element, places
 from jarvis_desktop.tools.desktop import DesktopError, Rect
 from jarvis_desktop.tools.fake import FakeDesktopAdapter
 from jarvis_desktop.tools.keys import KEYSYMS, VK_CODES, keysym_of
@@ -228,10 +228,17 @@ def test_wayland_is_said_and_not_half_supported() -> None:
 
 
 def test_places_counted_from_the_window_are_moved_to_the_screen() -> None:
-    window = Rect(100, 50, 500, 350)
-    assert shift(window, Rect(100, 50, 500, 350)) == (0, 0)
-    assert shift(window, Rect(110, 60, 490, 340)) == (0, 0)  # without its shadow
-    assert shift(window, Rect(0, 0, 400, 300)) == (100, 50)
+    window, button = Rect(100, 50, 500, 350), Rect(10, 20, 30, 40)
+    titled = Rect(99, 30, 501, 351)  # GTK 3 counts the frame of the window manager too
+    assert places(window, titled, False, (0, 0)).rect(button) == button
+    in_window = places(window, Rect(0, 0, 350, 250), True, (25, 20))  # GTK 4 with a shadow
+    assert in_window.rect(button) == Rect(135, 90, 155, 110)
+
+
+def test_places_on_a_screen_with_twice_the_size() -> None:
+    window = Rect(200, 100, 1000, 700)
+    large = places(window, Rect(100, 36, 500, 350), False, (0, 0))
+    assert large.rect(Rect(110, 60, 120, 70)) == Rect(220, 120, 240, 140)
 
 
 def node(role: int, name: str = "", states: tuple[int, ...] = (8, 25)) -> Node:
@@ -240,19 +247,19 @@ def node(role: int, name: str = "", states: tuple[int, ...] = (8, 25)) -> Node:
 
 
 def test_controls_are_told_as_on_windows() -> None:
-    button = element(node(43, "Send"), 1, "", (100, 0))
+    button = element(node(43, "Send"), 1, "", Places(1, 100, 0))
     assert button is not None and (button.role, button.name) == ("button", "Send")
     assert button.rect == Rect(110, 10, 160, 30) and button.enabled
-    box = element(node(7, "Remember", (4, 8, 25)), 1, "", (0, 0))
+    box = element(node(7, "Remember", (4, 8, 25)), 1, "", Places())
     assert box is not None and box.state == "on"
-    grey = element(node(43, "Send", (25,)), 1, "", (0, 0))
+    grey = element(node(43, "Send", (25,)), 1, "", Places())
     assert grey is not None and not grey.enabled
-    assert element(node(39, "Panel"), 1, "", (0, 0)) is None
-    assert element(node(43), 1, "", (0, 0)) is None  # nothing to recognise it by
+    assert element(node(39, "Panel"), 1, "", Places()) is None
+    assert element(node(43), 1, "", Places()) is None  # nothing to recognise it by
 
 
 def test_passwords_are_never_read() -> None:
-    secret = element(node(40, "Password"), 1, "hunter2", (0, 0))
+    secret = element(node(40, "Password"), 1, "hunter2", Places())
     assert secret is not None and secret.value == "(password, hidden)"
 
 

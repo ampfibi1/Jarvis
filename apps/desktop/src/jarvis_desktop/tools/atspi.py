@@ -10,7 +10,7 @@ import contextlib
 import logging
 import threading
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -76,31 +76,41 @@ class Node:
     name: str = ""
     rect: Rect = field(default_factory=lambda: Rect(0, 0, 0, 0))
     children: list[Place] = field(default_factory=list)
+    counts: int = 0  # places from the corner of the screen or of the window
 
     def has(self, state: int) -> bool:
         return bool(self.states >> state & 1)
 
 
-def shift(window: Rect, frame: Rect) -> tuple[int, int]:
-    """What to add to the places a program tells. Some count from the corner of the
-    screen, others (GTK 4) cannot know that and count from the corner of their window."""
-    inside = (
-        window.left <= frame.left
-        and window.top <= frame.top
-        and frame.right <= window.right
-        and frame.bottom <= window.bottom
-    )
-    return (0, 0) if inside else (window.left - frame.left, window.top - frame.top)
+@dataclass(frozen=True)
+class Places:
+    """From the places that a program tells to the pixels of the screen."""
+
+    factor: int = 1  # a program that draws everything twice as large tells half of it
+    left: int = 0
+    top: int = 0
+
+    def rect(self, told: Rect) -> Rect:
+        return Rect(
+            told.left * self.factor + self.left,
+            told.top * self.factor + self.top,
+            told.right * self.factor + self.left,
+            told.bottom * self.factor + self.top,
+        )
 
 
-def element(node: Node, ref: int, value: str, move: tuple[int, int]) -> UiElement | None:
+def places(window: Rect, frame: Rect, in_window: bool, shadow: tuple[int, int]) -> Places:
+    """``in_window``: the program counts from the corner of its window, without the
+    ``shadow`` around it. Others count from the corner of the screen."""
+    factor = max(1, round(window.width / frame.width)) if frame.width > 0 else 1
+    if not in_window:
+        return Places(factor)
+    return Places(factor, window.left + shadow[0], window.top + shadow[1])
+
+
+def element(node: Node, ref: int, value: str, where: Places) -> UiElement | None:
     role = ROLES.get(node.role)
-    rect = Rect(
-        node.rect.left + move[0],
-        node.rect.top + move[1],
-        node.rect.right + move[0],
-        node.rect.bottom + move[1],
-    )
+    rect = where.rect(node.rect)
     if role is None or rect.width <= 1 or rect.height <= 1:
         return None
     name = _clean(node.name)
@@ -128,6 +138,8 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._bus: Any = None
+        # Width of the shadow that a program draws around its window: left and top.
+        self.shadow: Callable[[int], tuple[int, int]] = lambda hwnd: (0, 0)
 
     # -- the bus -------------------------------------------------------------
     def _connect(self) -> None:
@@ -195,12 +207,16 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
         programs = self._ask([_children(registry)], deadline)[0] or []
         pids = self._ask([_pid(name) for name, _path in programs], deadline)
         own = [tuple(p) for p, pid in zip(programs, pids, strict=True) if pid == win.pid]
-        frames = [
-            tuple(child)
-            for found in self._ask([_children(p) for p in own], deadline)
-            for child in found or []
-        ]
-        nodes = self._describe([Node(p, ()) for p in frames], deadline)
+        inside = self._ask([_children(p) for p in own], deadline)
+        kits = self._ask([_get(p, "Application", "ToolkitName") for p in own], deadline)
+        versions = self._ask([_get(p, "Application", "Version") for p in own], deadline)
+        nodes = []
+        for children, kit, version in zip(inside, kits, versions, strict=True):
+            # GTK 4 does not know where on the screen it is, and answers 0, 0.
+            gtk = bool(kit and version) and str(kit[1]).lower() == "gtk"
+            counts = _IN_WINDOW if gtk and not str(version[1]).startswith("3") else _ON_SCREEN
+            nodes += [Node((c[0], c[1]), (), counts=counts) for c in children or []]
+        nodes = self._describe(nodes, deadline)
         titled = [n for n in nodes if n.name.strip() == win.title.strip()]
         showing = [n for n in titled or nodes if n.has(_SHOWING)] or titled
         if len(showing) > 1:  # two windows with one title: the one of this size
@@ -216,7 +232,7 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
                 _call(*n.place, f"{_A11Y}.Accessible", "GetRole"),
                 _call(*n.place, f"{_A11Y}.Accessible", "GetState"),
                 _get(n.place, "Accessible", "Name"),
-                _call(*n.place, f"{_A11Y}.Component", "GetExtents", "u", (_ON_SCREEN,)),
+                _call(*n.place, f"{_A11Y}.Component", "GetExtents", "u", (n.counts,)),
                 _children(n.place),
             )
         ]
@@ -238,7 +254,7 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
         level = [frame]
         while level and len(out) < MAX_NODES:
             following = [
-                Node(place, (*node.order, n))
+                Node(place, (*node.order, n), counts=node.counts)
                 for node in level
                 if into_documents or ROLES.get(node.role) != "document"
                 for n, place in enumerate(node.children)
@@ -249,7 +265,13 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
         return sorted(out, key=lambda n: n.order)
 
     def _texts(self, nodes: Sequence[Node], limit: int, deadline: float) -> list[str]:
-        asked = [_call(*n.place, f"{_A11Y}.Text", "GetText", "ii", (0, limit)) for n in nodes]
+        # Qt gives nothing at all when it is asked for more than there is.
+        counts = self._ask([_get(n.place, "Text", "CharacterCount") for n in nodes], deadline)
+        ends = [min(int(c[1]), limit) if c else 0 for c in counts]
+        asked = [
+            _call(*n.place, f"{_A11Y}.Text", "GetText", "ii", (0, end))
+            for n, end in zip(nodes, ends, strict=True)
+        ]
         # An object inside the text (a picture, a link) leaves a U+FFFC behind.
         return [str(t or "").replace("\ufffc", " ") for t in self._ask(asked, deadline)]
 
@@ -271,10 +293,10 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
         numbers = self._ask([_get(n.place, "Value", "CurrentValue") for n in sliders], deadline)
         for node, number in zip(sliders, numbers, strict=True):
             values[node.place] = f"{number[1]:g}" if number else ""
-        move = shift(win.rect, frame.rect)
+        where = places(win.rect, frame.rect, frame.counts == _IN_WINDOW, self.shadow(win.hwnd))
         out: list[UiElement] = []
         for node in nodes:
-            made = element(node, len(out) + 1, values.get(node.place, ""), move)
+            made = element(node, len(out) + 1, values.get(node.place, ""), where)
             if made is not None:
                 out.append(made)
             if len(out) >= limit:
@@ -296,7 +318,7 @@ class AtspiReader:  # pragma: no cover - needs a real desktop
         if len(best) >= SHORT_TEXT:
             return best[:limit]
         # A page is many small pieces: each one says its own words.
-        pieces = [n for n in nodes if ROLES.get(n.role) not in (None, "button", "edit")]
+        pieces = [n for n in nodes if ROLES.get(n.role) not in (None, "button")]
         words = self._texts(pieces, 4000, deadline)
         lines = [_tidy(w) or _clean(n.name) for n, w in zip(pieces, words, strict=True)]
         listed = "\n".join(dict.fromkeys(line for line in lines if line))

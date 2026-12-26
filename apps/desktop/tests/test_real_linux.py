@@ -110,7 +110,8 @@ def test_click_a_button_by_its_name(desktop: Any, command: list[str], button: st
     found = wait_for(lambda: [e for e in look(desktop) if button in e.name], 8)
     assert found, told(look(desktop))
     run(desktop, "click_element", element=found[0].ref)
-    assert asked.wait(timeout=10) == 0
+    ended = wait_for(lambda: asked.poll() is not None, 5)
+    assert ended and asked.returncode == 0, (window[0].rect, told(look(desktop)))
 
 
 @pytest.mark.parametrize("app", ["firefox", "chrome"])
@@ -133,7 +134,9 @@ def test_windows_of_root_are_refused(desktop: Any) -> None:
     from jarvis_desktop.tools.registry import ToolError
 
     adapter = desktop.ctx.adapter
-    subprocess.Popen(["sudo", "--preserve-env=DISPLAY,XAUTHORITY", "xterm", "-title", "Root"])
+    subprocess.Popen(
+        ["sudo", "--preserve-env=DISPLAY,XAUTHORITY", "xterm", "-title", "Root", "-e", "cat"]
+    )
     root = wait_for(lambda: [w for w in adapter.list_windows() if w.title == "Root"])
     assert root and root[0].is_elevated is True
     assert adapter.focus_window(root[0].hwnd)
@@ -146,7 +149,7 @@ def test_a_terminal_is_never_opened_nor_allowed_for_a_whole_task(desktop: Any) -
 
     assert not any("term" in a for a in desktop.ctx.catalog), sorted(desktop.ctx.catalog)
     adapter = desktop.ctx.adapter
-    subprocess.Popen(["xterm", "-title", "Mine"])
+    subprocess.Popen(["xterm", "-title", "Mine", "-e", "cat"])
     mine = wait_for(lambda: [w for w in adapter.list_windows() if w.title == "Mine"])
     assert mine and mine[0].is_elevated is False
     assert scope_of(adapter, mine[0]) is None
@@ -169,7 +172,7 @@ def test_the_stop_keys_work_in_any_program(desktop: Any) -> None:
 def test_switching_between_windows(desktop: Any) -> None:
     adapter = desktop.ctx.adapter
     for title in ("One", "Two"):
-        subprocess.Popen(["xterm", "-title", title])
+        subprocess.Popen(["xterm", "-title", title, "-e", "cat"])
         assert wait_for(lambda t=title: [w for w in adapter.list_windows() if w.title == t])
     run(desktop, "switch_window", title="One")
     assert adapter.active_window().title == "One"
