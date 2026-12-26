@@ -16,6 +16,7 @@ JARVIS is MIT licensed (see [LICENSE](LICENSE)). It contains work from these pro
 | [Geist](https://github.com/vercel/geist-font) | The typeface of the app and of the window (Geist and Geist Mono) | SIL Open Font License 1.1, Copyright 2024 The Geist Project Authors; full text in `apps/desktop/src/jarvis_desktop/assets/Geist-LICENSE.txt` |
 | [python-xlib](https://github.com/python-xlib/python-xlib) | Mouse, keyboard and windows on Linux; unchanged, in the setup files for Linux | LGPL 2.1 or later, Copyright (C) 2000-2002 Peter Liljenberg and others. The source of JARVIS and `packaging/` let you build it with another version |
 | [jeepney](https://gitlab.com/takluyver/jeepney) | Reading buttons and texts of Linux programs over D-Bus; in the setup files for Linux | MIT, Copyright (c) 2017 Thomas Kluyver |
+| [PyObjC](https://github.com/ronaldoussoren/pyobjc) | Mouse, keyboard, windows and buttons on a Mac; in the setup files for Mac | MIT, Copyright 2002, 2003 Bill Bumgarner, Ronald Oussoren, Steve Majewski, Lele Gaifax and others |
 | [AppImage type2-runtime](https://github.com/AppImage/type2-runtime) | The part of `JARVIS-Linux.AppImage` that opens it | MIT, Copyright (c) 2004-23 Simon Peter and contributors; contains squashfuse, libfuse, zstd, zlib and musl |
 
 Libraries that are installed as packages keep their own licences, listed in

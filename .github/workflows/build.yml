@@ -213,6 +213,54 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15-intel, file: JARVIS-Mac-Intel.dmg }
+          - { os: macos-latest, file: JARVIS-Mac-AppleSilicon.dmg }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install ".[mac,packaging]"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/mobile/package-lock.json
+      - name: Build the browser app (served by the agent to iPhones, tablets, computers)
+        working-directory: apps/mobile
+        run: npm ci && npm run build:web
+      - name: Build (PyInstaller, one app)
+        run: pyinstaller ../../packaging/jarvis-desktop.spec --noconfirm --distpath dist --workpath build
+      - name: Make the disk image
+        run: bash ../../packaging/mac/make.sh
+      - name: Install it like a user, open it and quit it
+        env:
+          PICTURE: ${{ runner.temp }}/mac-installed.png
+        run: bash ../../scripts/mac/try_installed.sh "dist/${{ matrix.file }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.file }}
+          path: apps/desktop/dist/${{ matrix.file }}
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: installed-${{ matrix.os }}
+          path: ${{ runner.temp }}/mac-installed.png
+          if-no-files-found: ignore
+          retention-days: 14
+
   # Other Linux systems have other libraries: let each of them say yes.
   linux-installs:
     needs: linux
@@ -484,7 +532,7 @@ jobs:
     # which creates the tag. That tag push re-runs this job, which leaves the
     # files as they are.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [windows, linux, linux-installs, android, android-installs, android-updates]
+    needs: [windows, linux, linux-installs, mac, android, android-installs, android-updates]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -503,7 +551,7 @@ jobs:
           [ -n "$ver" ] || { echo "could not read __version__"; exit 1; }
           echo "tag=v$ver" >> "$GITHUB_OUTPUT"
           files=$(gh release view "v$ver" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length' 2>/dev/null || echo 0)
-          if [ "${GITHUB_REF}" = "refs/tags/v$ver" ] && [ "$files" -ge 7 ]; then
+          if [ "${GITHUB_REF}" = "refs/tags/v$ver" ] && [ "$files" -ge 9 ]; then
             # Published from the draft. Other files now would not match the checksums that
             # somebody is just downloading.
             echo "publish=false" >> "$GITHUB_OUTPUT"
@@ -521,7 +569,7 @@ jobs:
             # Only for the draft. A published release keeps the text its editor wrote.
             {
               echo "notes<<END_OF_NOTES"
-              echo "**Windows:** run **JARVIS-Setup.exe**. **Linux:** open **JARVIS-Linux.deb** (Ubuntu, Mint, Debian) or **JARVIS-Linux.AppImage** (others). **Phone:** install **JARVIS-Android.apk**, or just scan the QR code to use the browser."
+              echo "**Windows:** run **JARVIS-Setup.exe**. **Linux:** open **JARVIS-Linux.deb** (Ubuntu, Mint, Debian) or **JARVIS-Linux.AppImage** (others). **Mac:** open **JARVIS-Mac-AppleSilicon.dmg** (M1 and newer) or **JARVIS-Mac-Intel.dmg**. **Phone:** install **JARVIS-Android.apk**, or just scan the QR code to use the browser."
               echo "Step by step: [INSTALL.md](https://github.com/$GITHUB_REPOSITORY/blob/main/docs/INSTALL.md)."
               echo
               echo "Check a download: \`gh attestation verify <file> --repo $GITHUB_REPOSITORY\`, or compare it with SHA256SUMS.txt."
@@ -536,7 +584,7 @@ jobs:
       - name: Checksums
         if: steps.v.outputs.publish == 'true'
         working-directory: out
-        run: sha256sum JARVIS-Setup.exe JARVIS-Windows-Portable.zip JARVIS-Linux.deb JARVIS-Linux.AppImage JARVIS-Android.apk JARVIS-Android-arm64.apk | tee SHA256SUMS.txt
+        run: sha256sum JARVIS-Setup.exe JARVIS-Windows-Portable.zip JARVIS-Linux.deb JARVIS-Linux.AppImage JARVIS-Mac-AppleSilicon.dmg JARVIS-Mac-Intel.dmg JARVIS-Android.apk JARVIS-Android-arm64.apk | tee SHA256SUMS.txt
       - name: Proof that these files were built here, from this commit
         if: steps.v.outputs.publish == 'true'
         uses: actions/attest-build-provenance@v2
@@ -546,6 +594,8 @@ jobs:
             out/JARVIS-Windows-Portable.zip
             out/JARVIS-Linux.deb
             out/JARVIS-Linux.AppImage
+            out/JARVIS-Mac-AppleSilicon.dmg
+            out/JARVIS-Mac-Intel.dmg
             out/JARVIS-Android.apk
             out/JARVIS-Android-arm64.apk
       - uses: softprops/action-gh-release@v2
@@ -560,6 +610,8 @@ jobs:
             out/JARVIS-Windows-Portable.zip
             out/JARVIS-Linux.deb
             out/JARVIS-Linux.AppImage
+            out/JARVIS-Mac-AppleSilicon.dmg
+            out/JARVIS-Mac-Intel.dmg
             out/JARVIS-Android.apk
             out/JARVIS-Android-arm64.apk
             out/SHA256SUMS.txt

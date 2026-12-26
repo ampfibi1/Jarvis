@@ -29,6 +29,10 @@ def _moves() -> bool:
         from jarvis_desktop import overlay_x11
 
         return overlay_x11.animations_on()
+    if sys.platform == "darwin":
+        from jarvis_desktop import overlay_mac
+
+        return overlay_mac.animations_on()
     if sys.platform != "win32":
         return False
     from jarvis_desktop.island_window import animations_on

@@ -381,10 +381,12 @@ class Controller:
     def talk(self) -> Talk:
         """A conversation through the microphone of this PC. Off until it is started."""
         from jarvis_desktop.voice import speaker
+        from jarvis_desktop.voice.mac_microphone import MacMicrophone
         from jarvis_desktop.voice.microphone import Microphone
         from jarvis_desktop.voice.pulse import PulseMicrophone
 
-        microphone = Microphone if sys.platform == "win32" else PulseMicrophone
+        here = {"win32": Microphone, "darwin": MacMicrophone}
+        microphone: Any = here.get(sys.platform, PulseMicrophone)
         return Talk(_TalkAgent(self), microphone, speaker.say, lambda: self.settings.speak)
 
     def set_pc_voice(self, on: bool) -> None:

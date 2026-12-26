@@ -12,6 +12,8 @@ from typing import Any
 
 if sys.platform == "linux":
     from jarvis_desktop.water_gl import LinuxPainter as Painter
+elif sys.platform == "darwin":
+    from jarvis_desktop.water_gl import MacPainter as Painter
 else:
     from jarvis_desktop.water_gl import Painter
 

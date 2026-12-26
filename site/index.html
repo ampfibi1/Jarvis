@@ -106,7 +106,7 @@
 <section id="install">
   <div class="head">
     <h2>Install it, scan the code, talk</h2>
-    <p>No account and no second app. You need a PC with Windows 10, 11 or Linux, and a phone. To talk to JARVIS you add a free AI key later; it shows you how.</p>
+    <p>No account and no second app. You need a PC with Windows 10, 11 or Linux, or a Mac, and a phone. To talk to JARVIS you add a free AI key later; it shows you how.</p>
   </div>
   <ol class="steps">
     <li>
@@ -115,6 +115,7 @@
       <div class="code"><code id="line">irm https://raw.githubusercontent.com/ampfibi1/Jarvis/main/scripts/windows/install.ps1 | iex</code><button type="button" id="copy">Copy</button></div>
       <p class="small">It checks the download before it runs it. <a href="https://github.com/ampfibi1/Jarvis/blob/main/scripts/windows/install.ps1">Read the script</a>, or <a href="https://github.com/ampfibi1/Jarvis/releases/latest">download the installer</a> yourself.</p>
       <p class="small">On Linux with X11, take <a href="https://github.com/ampfibi1/Jarvis/blob/main/docs/INSTALL.md#on-a-linux-pc">the .deb or the AppImage</a>.</p>
+      <p class="small">On a Mac with macOS 12 or newer, take <a href="https://github.com/ampfibi1/Jarvis/blob/main/docs/INSTALL.md#on-a-mac">the .dmg for its chip</a>.</p>
     </li>
     <li>
       <h3>On the phone</h3>
@@ -186,7 +187,7 @@
     <details><summary>Does it work with an iPhone?</summary><p>Yes, in the browser. Scan the QR code with the camera. For an icon, tap Share and “Add to Home Screen”, open JARVIS there and scan the code once more.</p></details>
     <details><summary>Can it do something I do not want?</summary><p>JARVIS needs your OK once for each app or website it works in, and that ends with the task. Before it sends, deletes, pays or opens an unknown website it asks again, with the name of the button and a picture of the place. If you prefer, it asks before every click. STOP is on the phone, in the JARVIS window on the PC, and on Ctrl+Alt+Shift+S. An AI can still make mistakes, so read what you approve.</p></details>
     <details><summary>Do I have to open a port or install a VPN?</summary><p>No. Both sides connect out, like a browser does. If you would rather not use our relay, you can run your own; it is in the same repository. The browser version comes from the relay's address, so there you trust that address like any website; the Android app brings its own code.</p></details>
-    <details><summary>Does it control a Mac or Linux?</summary><p>Linux yes, on desktops that run on X11, such as Linux Mint, Xfce or Ubuntu with Xorg. On Wayland no program may operate the others, so JARVIS does not work there. A Mac not yet. Any device with a browser can be the remote.</p></details>
+    <details><summary>Does it control a Mac or Linux?</summary><p>Yes. A Mac needs macOS 12 or newer, and you allow JARVIS once to see the screen and use the mouse. Linux works on desktops that run on X11, such as Linux Mint, Xfce or Ubuntu with Xorg. On Wayland no program may operate the others, so JARVIS does not work there. Any device with a browser can be the remote.</p></details>
   </div>
 </section>
 </main>

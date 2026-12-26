@@ -39,6 +39,38 @@ def ws_address(relay: str) -> str:
     return "ws" + relay.removeprefix("http")
 
 
+class _ByName:
+    """The addresses that belong to the name of this PC. Asking for them can take half a
+    minute, on a Mac above all, and phones and the window wait for ``own_addresses``: so it
+    is done on the side, and the answer counts from the next time on."""
+
+    AGAIN_S, WAIT_S = 30.0, 0.3
+
+    def __init__(self) -> None:
+        self._found: list[str] = []
+        self._next = 0.0
+        self._asking: threading.Thread | None = None
+
+    def __call__(self) -> list[str]:
+        busy = self._asking is not None and self._asking.is_alive()
+        if not busy and time.monotonic() >= self._next:
+            self._next = time.monotonic() + self.AGAIN_S
+            self._asking = threading.Thread(target=self._ask, name="jarvis-name", daemon=True)
+            self._asking.start()
+            self._asking.join(self.WAIT_S)
+        return self._found
+
+    def _ask(self) -> None:
+        try:
+            there = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+        except (OSError, UnicodeError):  # a name that is not one for the network
+            there = []
+        self._found = [str(a[4][0]) for a in there]
+
+
+_by_name = _ByName()
+
+
 def own_addresses() -> list[str]:
     """This PC's addresses in the home network, the one used for the internet first."""
     found: list[str] = []
@@ -48,10 +80,7 @@ def own_addresses() -> list[str]:
     ):
         s.connect(("192.0.2.1", 9))  # sends nothing: only asks which way it would go
         found.append(s.getsockname()[0])
-    with contextlib.suppress(OSError):
-        found += [
-            str(a[4][0]) for a in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
-        ]
+    found += _by_name()
     usable = [a for a in dict.fromkeys(found) if _is_home_address(a)]
     return usable[:3]
 

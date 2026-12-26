@@ -64,6 +64,17 @@ BLOCKED_EXECUTABLES = frozenset(
         "mmc.exe",
         "forfiles.exe",
         "runas.exe",
+        # Mac
+        "terminal",
+        "iterm",
+        "iterm2",
+        "script-editor",
+        "automator",
+        "automator-application-stub",
+        "applet",  # a script that was saved as an app
+        "platypus",
+        "installer",
+        "open",
         # Linux: command lines and what runs scripts, without their version numbers
         "sh",
         "bash",
@@ -155,7 +166,7 @@ _VERSION_RE = re.compile(r"[-.\d]+$")
 
 def is_blocked(program: str) -> bool:
     """Whether a program opens a command line or runs scripts, by its file name."""
-    name = program.lower()
+    name = program.lower().removesuffix(".app").replace(" ", "-")
     return name in BLOCKED_EXECUTABLES or _VERSION_RE.sub("", name) in BLOCKED_EXECUTABLES
 
 
@@ -180,6 +191,19 @@ BROWSER_PROCESSES = frozenset(
         "helium.exe",
         "duckduckgo.exe",
         "iexplore.exe",
+        # Mac
+        "safari",
+        "safari-technology-preview",
+        "google-chrome",
+        "google-chrome-beta",
+        "google-chrome-canary",
+        "microsoft-edge",
+        "brave-browser",
+        "arc",
+        "dia",
+        "comet",
+        "orion",
+        "duckduckgo",
         # Linux
         "chrome",
         "msedge",
@@ -266,9 +290,25 @@ LINUX_APPS: dict[str, AppEntry] = {
         AppEntry("brave", ("/usr/bin/brave-browser", "/usr/bin/brave"), "brave", True),
     )
 }
-DEFAULT_APPS = WINDOWS_APPS if sys.platform == "win32" else LINUX_APPS
+MAC_APPS: dict[str, AppEntry] = {
+    e.app_id: e
+    for e in (
+        AppEntry(
+            "safari",
+            ("/Applications/Safari.app", "/System/Cryptexes/App/System/Applications/Safari.app"),
+            "safari",
+            True,
+        ),
+        AppEntry("chrome", ("/Applications/Google Chrome.app",), "google-chrome", True),
+        AppEntry("firefox", ("/Applications/Firefox.app",), "firefox", True),
+        AppEntry("edge", ("/Applications/Microsoft Edge.app",), "microsoft-edge", True),
+        AppEntry("brave", ("/Applications/Brave Browser.app",), "brave-browser", True),
+    )
+}
+DEFAULT_APPS = {"win32": WINDOWS_APPS, "darwin": MAC_APPS}.get(sys.platform, LINUX_APPS)
 # Only an administrator can put programs there.
 _LINUX_ROOTS = ("/usr", "/opt", "/snap")
+_MAC_ROOTS = ("/Applications", "/System")
 
 
 class AppNotAllowedError(LookupError):
@@ -386,7 +426,8 @@ class AppResolver:
             if v:
                 roots.append(Path(v).resolve())
         if os.name != "nt":
-            roots += [Path(root) for root in _LINUX_ROOTS]
+            own = _MAC_ROOTS if sys.platform == "darwin" else _LINUX_ROOTS
+            roots += [Path(root) for root in own]
         return roots
 
     def _blocked_dirs(self) -> list[Path]:
@@ -426,7 +467,8 @@ class AppResolver:
             # Templates use Windows separators; translate on POSIX dev/test hosts.
             path = Path(expanded.replace("\\", os.sep))
             linux = _is_linux(template)
-            if not path.is_file() or not (linux or path.suffix.lower() == ".exe"):
+            there = path.is_dir() if path.suffix == ".app" else path.is_file()
+            if not there or not (linux or path.suffix.lower() == ".exe"):
                 continue
             real = path.resolve()
             # Junction/symlink escape check: the real file must remain under

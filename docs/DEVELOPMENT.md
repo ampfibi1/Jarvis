@@ -74,9 +74,29 @@ Setup files, on Ubuntu 22.04 or a container of it (programs made there also run 
 bash ../../packaging/linux/make.sh   # dist/JARVIS-Linux.deb and .AppImage
 ```
 
+## Mac
+
+The real adapter is `tools/mac.py` (windows, mouse, keyboard) with `tools/ax.py` (names and texts) and `tools/mac_apps.py`; the ball and the note are `overlay_mac.py` and `island_mac.py`. Allow your terminal *Accessibility* and *Screen Recording* in System Settings.
+
+```bash
+cd apps/desktop
+uv venv -p 3.13 .venv && uv pip install -p .venv -e ".[dev,mac]"
+.venv/bin/jarvis-desktop doctor
+```
+
+CI runs `tests/test_real_mac*.py` on real Macs for every change. **Do not run them on your own:** they use the real mouse and keyboard.
+
+Setup file, for the chip of the Mac it is made on:
+
+```bash
+.venv/bin/pip install ".[mac,packaging]"
+.venv/bin/pyinstaller ../../packaging/jarvis-desktop.spec --noconfirm
+bash ../../packaging/mac/make.sh   # dist/JARVIS-Mac-….dmg
+```
+
 ## Elsewhere (development only)
 
-Without Windows or X11 use the fake desktop:
+Without Windows, X11 or a Mac use the fake desktop:
 
 ```bash
 cd apps/desktop
@@ -89,7 +109,7 @@ uv venv -p 3.13 .venv && uv pip install -p .venv -e ".[dev,windows]"
 ```bash
 cd apps/desktop
 .venv/bin/ruff check src tests ../../scripts ../../packaging && .venv/bin/ruff format --check src tests ../../scripts ../../packaging
-.venv/bin/mypy && .venv/bin/mypy --platform linux --exclude 'tools/win32\.py'
+.venv/bin/mypy && .venv/bin/mypy --platform linux --exclude 'tools/win32\.py' && .venv/bin/mypy --platform darwin --exclude 'tools/win32\.py'
 .venv/bin/python -m pytest -q -rs
 .venv/bin/python ../../scripts/gen_protocol_schemas.py   # after changing protocol/tool models
 ```

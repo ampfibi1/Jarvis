@@ -107,7 +107,12 @@ _FULL_ACCESS_WIN = frozenset({"m", "d", "e", "tab", "up", "down", "left", "right
 _NEVER_FOR_AI = frozenset({("ctrl", "esc"), ("ctrl", "shift", "esc"), ("alt", "ctrl", "delete")})
 # Linux desktops open a command line, a box for commands or their menu with these, end the
 # session, or switch to a text screen that neither JARVIS nor the phone can leave.
-_LINUX = sys.platform != "win32"
+_LINUX = sys.platform == "linux"
+_MAC = sys.platform == "darwin"
+# With "ctrl" for Command: lock the screen, and end the session with or without a question.
+_LEAVES_MAC = {("ctrl", "win", "q"), ("ctrl", "shift", "q"), ("alt", "ctrl", "shift", "q")}
+# Spotlight and the search of the Finder open anything, and "Force Quit" ends anything.
+_MAC_NEVER_FOR_AI = frozenset({("ctrl", "space"), ("alt", "ctrl", "space"), ("alt", "ctrl", "esc")})
 _LINUX_NEVER_FOR_AI = frozenset({("alt", "f1"), ("alt", "f2"), ("alt", "f3")})
 _SOUND_KEYS = frozenset({"volumemute", "volumedown", "volumeup", "playpause"})
 
@@ -138,6 +143,8 @@ def _arranges(keys: list[str]) -> bool:
     combo = tuple(keys)
     if _LINUX and ({"alt", "ctrl"} <= set(mods) or combo in _LINUX_NEVER_FOR_AI):
         return False
+    if _MAC and (combo in _MAC_NEVER_FOR_AI or combo in _LEAVES_MAC):
+        return False
     return combo not in _NEVER_FOR_AI and combo not in _APPROVAL_HOTKEYS
 
 
@@ -149,7 +156,8 @@ def _decide(tool: str, args: BaseModel, by_hand: bool) -> Decision:
 
     if by_hand and isinstance(args, KeyboardHotkeyArgs):
         *mods, main = args.keys
-        leaves = _LINUX and {"alt", "ctrl"} <= set(mods) and _LEAVES_RE.fullmatch(main)
+        leaves: object = _LINUX and {"alt", "ctrl"} <= set(mods) and _LEAVES_RE.fullmatch(main)
+        leaves = leaves or (_MAC and tuple(args.keys) in _LEAVES_MAC)
         if tuple(args.keys) == _LOCKS_OUT or leaves:
             return Decision(
                 Verdict.DENY, Risk.HIGH, "hotkey.locks_out", "the phone could not unlock the PC"

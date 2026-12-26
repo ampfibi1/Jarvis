@@ -26,6 +26,8 @@ class ConfigError(ValueError):
 def default_data_dir(env: Mapping[str, str]) -> Path:
     if sys.platform == "win32" and env.get("LOCALAPPDATA"):
         return Path(env["LOCALAPPDATA"]) / "Jarvis"
+    if sys.platform == "darwin":
+        return Path.home() / "Library" / "Application Support" / "Jarvis"
     base = env.get("XDG_STATE_HOME") or str(Path.home() / ".local" / "state")
     return Path(base) / "jarvis"
 

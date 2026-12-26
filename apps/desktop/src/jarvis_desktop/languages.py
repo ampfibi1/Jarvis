@@ -60,12 +60,19 @@ def table() -> dict[str, list[str]]:
     return {**words("shown"), **words("said")}
 
 
+def _names_here(text: str) -> str:
+    if sys.platform != "darwin":
+        return text.replace("Windows", "Linux")
+    text = text.replace("Windows", "macOS").replace("Ctrl+Alt", "Control+Option")
+    return re.sub(r"\bPC\b", "Mac", text)
+
+
 def tr(text: str, **values: object) -> str:
     """This text in the chosen language, with ``{name}`` filled in."""
     row = table().get(text) if _chosen in _COLUMNS else None
     own = row[_COLUMNS.index(_chosen)] if row else text
-    if sys.platform != "win32":  # the same sentences are true there, only the name differs
-        own = own.replace("Windows", "Linux")
+    if sys.platform != "win32":  # the same sentences are true there, only the names differ
+        own = _names_here(own)
     return re.sub(r"\{(\w+)\}", lambda m: str(values.get(m[1], m[0])), own)
 
 

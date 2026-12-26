@@ -196,6 +196,11 @@ class AxReader:  # pragma: no cover - needs a real Mac
 
         return not ax.AXUIElementSetAttributeValue(element, what, value)
 
+    def do(self, element: Any, action: str) -> bool:
+        import ApplicationServices as ax
+
+        return not ax.AXUIElementPerformAction(element, action)
+
     def _plain(self, value: Any) -> Any:
         """Points and sizes as pairs, and None for "it has none"."""
         import ApplicationServices as ax

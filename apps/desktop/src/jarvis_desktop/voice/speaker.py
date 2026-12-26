@@ -1,5 +1,5 @@
 """Reads answers aloud with the voices that are installed in Windows; for Linux see
-`speech_dispatcher`.
+`speech_dispatcher`, for a Mac `mac_say`.
 
 Windows has no voice for some languages, Bangla for one. Then nothing is read, because
 another voice would only make noise of it, and the words on the screen have to do.
@@ -69,6 +69,10 @@ def has_voice(tag: str) -> bool:
         from jarvis_desktop.voice import speech_dispatcher
 
         return speech_dispatcher.has_voice(phrases.voice_for("", tag))
+    if sys.platform == "darwin":
+        from jarvis_desktop.voice import mac_say
+
+        return mac_say.has_voice(phrases.voice_for("", tag))
     number = _number(phrases.voice_for("", tag))
     if not number or sys.platform != "win32":
         return False
@@ -95,6 +99,11 @@ def say(text: str, language: str | None, ended: threading.Event) -> None:
         from jarvis_desktop.voice import speech_dispatcher
 
         speech_dispatcher.say(text, phrases.voice_for(text, language), ended)
+        return
+    if sys.platform == "darwin":
+        from jarvis_desktop.voice import mac_say
+
+        mac_say.say(text, phrases.voice_for(text, language), ended)
         return
     number = _number(phrases.voice_for(text, language))
     if not number or sys.platform != "win32":

@@ -4,11 +4,11 @@ JARVIS is a free, open-source program. It has no accounts, no advertising, no tr
 
 ## What stays on your PC
 
-- Your AI key, in the password store of the PC: the Windows Credential Manager, or GNOME Keyring or KWallet on Linux.
+- Your AI key, in the password store of the PC: the Windows Credential Manager, GNOME Keyring or KWallet on Linux, or the Keychain of a Mac.
 - The devices you paired, your recent tasks, what you asked JARVIS to remember, your routines, your settings, and a log of what JARVIS did. The log holds no pictures, and typed text only as its length.
 - On the phone or in its browser: the key of the pairing, an AI key if you added one there, your language and similar settings.
 
-**Remove** in the JARVIS window ends a pairing at once. Settings and history are in `%LOCALAPPDATA%\Jarvis`, on Linux in `~/.local/state/jarvis`; the version from the Microsoft Store keeps them in the app's own folder, which Windows deletes together with the app.
+**Remove** in the JARVIS window ends a pairing at once. Settings and history are in `%LOCALAPPDATA%\Jarvis`, on Linux in `~/.local/state/jarvis`, on a Mac in `~/Library/Application Support/Jarvis`; the version from the Microsoft Store keeps them in the app's own folder, which Windows deletes together with the app.
 
 ## What leaves your PC, and to whom
 
@@ -25,9 +25,13 @@ JARVIS is a free, open-source program. It has no accounts, no advertising, no tr
 
 To read the names of buttons, JARVIS switches on the accessibility interface of your desktop, as a screen reader does. Other programs of your account can then read it too. The ball and the note of JARVIS are part of the pictures of the screen that the AI gets.
 
+## On a Mac
+
+macOS asks you before JARVIS may see the screen, use the mouse and the keyboard, or listen. You can take each of these back in System Settings → Privacy & Security.
+
 ## Microphone and camera
 
-The microphone is on only after you press the talk button or Ctrl+Alt+J, and off when the conversation ends. The camera is used only to scan the pairing code; its picture is not kept or sent.
+The microphone is on only after you press the talk button or Ctrl+Alt+J (Control+Option+J on a Mac), and off when the conversation ends. The camera is used only to scan the pairing code; its picture is not kept or sent.
 
 ## Children
 

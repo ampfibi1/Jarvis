@@ -1,6 +1,6 @@
 # Install JARVIS
 
-You need a PC with Windows 10/11 or Linux, a phone (or any device with a browser), and a free AI key. It takes about 5 minutes, and there is nothing else to install and no JARVIS account. After that, the phone controls the PC from anywhere. Only devices you pair can control it.
+You need a PC with Windows 10/11 or Linux, or a Mac, a phone (or any device with a browser), and a free AI key. It takes about 5 minutes, and there is nothing else to install and no JARVIS account. After that, the phone controls the PC from anywhere. Only devices you pair can control it.
 
 ## Which one for which device
 
@@ -10,16 +10,18 @@ You need a PC with Windows 10/11 or Linux, a phone (or any device with a browser
 | The same, without installing | **JARVIS-Windows-Portable.zip**: unpack it and start `JARVIS.exe` |
 | **Linux PC** that is to be controlled: Ubuntu, Linux Mint, Debian | **JARVIS-Linux.deb**, see [On a Linux PC](#on-a-linux-pc) |
 | Other Linux: Fedora, Arch, openSUSE | **JARVIS-Linux.AppImage** |
+| **Mac** that is to be controlled, with an M1 or newer chip | **JARVIS-Mac-AppleSilicon.dmg**, see [On a Mac](#on-a-mac) |
+| The same, with an Intel chip | **JARVIS-Mac-Intel.dmg** |
 | **Android phone** from about 2017 on | **JARVIS-Android-arm64.apk** (small), or the browser |
 | Older or unknown Android | **JARVIS-Android.apk** (for every processor) |
 | **iPhone, iPad** | The browser, then **Add to Home Screen** |
-| **Mac, Chromebook**, or another PC as the remote | The browser (Chrome or Edge), then **Install** |
+| **Chromebook**, Mac or another PC as the remote | The browser (Chrome or Edge), then **Install** |
 
-All files are on the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest). JARVIS can control PCs with Windows or Linux; every other device is the remote for them.
+All files are on the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest). JARVIS can control Windows, Linux and Mac computers; every other device is the remote for them.
 
 ## On the PC
 
-On Linux read [On a Linux PC](#on-a-linux-pc) for step 1, then go on with step 2.
+For step 1 on Linux read [On a Linux PC](#on-a-linux-pc), on a Mac [On a Mac](#on-a-mac). Then go on with step 2.
 
 1. Install JARVIS, one of two ways:
    - **With one line.** Open **PowerShell** from the Start menu, paste this and press Enter:
@@ -121,6 +123,31 @@ Good to know:
 - **What works?** `jarvis-desktop doctor` (or `./JARVIS-Linux.AppImage doctor`) shows it.
 - **Uninstall:** `sudo apt remove jarvis-desktop`, or delete the AppImage. Settings and history are in `~/.local/state/jarvis`.
 
+## On a Mac
+
+You need macOS 12 or newer. The Apple menu → **About This Mac** says which chip it has.
+
+1. Download **JARVIS-Mac-AppleSilicon.dmg** (Apple M1 or newer) or **JARVIS-Mac-Intel.dmg** (Intel) from the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest), open it, and drag **JARVIS** onto **Applications**.
+2. Open JARVIS from **Applications**. The first time macOS says that it could not verify JARVIS, because JARVIS has no paid Apple certificate. Press **Done**, then open **System Settings → Privacy & Security**, scroll down to the line about JARVIS and press **Open Anyway**. That is needed once for each version. If you would rather check the file first: [About the warnings](#about-the-warnings).
+3. Pair your phone, or choose **Use this PC**. The page **Home** then shows what macOS wants you to allow. Press **Allow** in both lines:
+   - **Accessibility**, to use the mouse and the keyboard, and to find buttons by name.
+   - **Screen Recording**, to see the screen. Afterwards quit JARVIS and open it again.
+
+   Without these two, JARVIS runs but can neither see nor click.
+
+Good to know:
+
+- **Stop** everything with **Control+Option+Shift+S**. **Control+Option+J** starts talking. Both work in any program after you allowed *Accessibility*.
+- The first time you press **Talk**, macOS asks for the microphone.
+- **JARVIS keeps your AI key** in the Keychain of the Mac.
+- **It reads answers aloud** with the voices of macOS. More of them are in System Settings → Accessibility → Spoken Content.
+- JARVIS never answers the questions of macOS itself, such as those for your password or for a permission. You do that.
+- **Updates:** the **Update** button opens the releases page. Put the new JARVIS into **Applications** in place of the old one. macOS then takes it for another program, so allow both things once more. If it asks for your password so that JARVIS may read its key in the Keychain, enter it and press **Always Allow**.
+- *Allow "JARVIS" to find devices on local networks?* **Allow** lets a phone on the same Wi-Fi reach the Mac directly. JARVIS also works without it.
+- **Start with this PC** is a switch under **Settings**. It is off at first.
+- **What works?** `/Applications/JARVIS.app/Contents/MacOS/jarvis-desktop doctor` in the Terminal shows it.
+- **Uninstall:** quit JARVIS and drag it from **Applications** to the Bin. Settings and history are in `~/Library/Application Support/Jarvis`.
+
 ## About the warnings
 
 Windows and Android warn about programs whose maker has not paid for a certificate or is not in their store. JARVIS is free and open source and does not have one yet. The one-line install on the PC and the browser version on the phone avoid these warnings:
@@ -200,6 +227,7 @@ To change only the model later, press **Change** and leave the key field empty. 
 | *Your own AI* does not answer or forgets things | Is Ollama or LM Studio running? Is its context length at least 16384? A small model may be too weak: try a bigger one, or use Gemini. |
 | Lost or old phone | In the JARVIS window open **Devices** and press **Remove** next to it. |
 | *This desktop runs on Wayland* (Linux) | Sign out, choose the X11 or Xorg session on the sign-in screen and sign in again. See [On a Linux PC](#on-a-linux-pc). |
-| Uninstall | Windows Settings → Apps → JARVIS → Uninstall. On Linux: `sudo apt remove jarvis-desktop`. |
+| JARVIS sees nothing or does not click (Mac) | Look at **Home** in the JARVIS window: it shows what macOS still wants you to allow. See [On a Mac](#on-a-mac). |
+| Uninstall | Windows Settings → Apps → JARVIS → Uninstall. On Linux: `sudo apt remove jarvis-desktop`. On a Mac: drag JARVIS from Applications to the Bin. |
 
 Privacy: while an AI task runs, screenshots and the text of the window in front are sent to the AI services you added a key for: Google Gemini, OpenRouter and the company that runs the chosen model, or the paid service. Free OpenRouter models may be run by companies that store and train on what they receive. On the free tier Google may use them to improve its products. Close anything private before giving JARVIS a task. With an AI on your own PC, the screen goes only to that AI.

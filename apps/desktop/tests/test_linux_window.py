@@ -71,6 +71,7 @@ def test_it_waits_until_it_is_said_and_stops_at_once() -> None:
     speech.close()
 
 
+@pytest.mark.skipif(sys.platform == "darwin", reason="test_mac.py has the one of the Mac")
 def test_start_with_the_pc(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
     monkeypatch.setattr(sign_in, "program", lambda: '/home/a b/$x/JARVIS "1" 100%')
