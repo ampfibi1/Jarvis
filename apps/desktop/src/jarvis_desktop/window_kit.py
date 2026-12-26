@@ -124,7 +124,8 @@ def _load_fonts(root: tk.Misc) -> None:
             for file in files:
                 fonts.FcConfigAppFontAddFile(None, str(file).encode())
     known = set(root.tk.splitlist(root.tk.call("font", "families")))
-    if {"Geist", "Geist Medium"} <= known:
+    # On Linux Tk lists a font by one of its names only, and takes it by all of them.
+    if "Geist" in known and (sys.platform != "win32" or "Geist Medium" in known):
         _Look.own = ("Geist", "Geist Medium")
     if "Geist Mono" in known:
         _Look.mono = "Geist Mono"

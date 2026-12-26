@@ -161,7 +161,7 @@ class Overlay:  # pragma: no cover - needs a real X server
             self._display.flush()
 
     def put(self, picture: Image.Image) -> None:
-        """An RGBA picture of the size of the window."""
+        """A picture with transparency, of the size of the window."""
         from Xlib import X
         from Xlib.ext import shape
 
@@ -173,7 +173,7 @@ class Overlay:  # pragma: no cover - needs a real X server
                 high = min(each, height - top)
                 part = data[top * width * 4 : (top + high) * width * 4]
                 self._sheet.put_image(self._pen, 0, top, width, high, X.ZPixmap, 32, 0, part)
-            alpha = picture.getchannel("A")
+            alpha = picture.split()[3]  # its name is "a" when the colours are premultiplied
             wanted = None
             if not self._blends():
                 wanted = rows_of(alpha.point(lambda a: 255 if a >= _SEEN else 0), 1)

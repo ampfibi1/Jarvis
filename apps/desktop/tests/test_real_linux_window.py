@@ -53,6 +53,8 @@ def root() -> Iterator[Any]:
     window.geometry(f"{window.winfo_screenwidth()}x500+0+0")
     kit.setup(window)
     window.update()
+    families = {kit.font()[0], kit.font(medium=True)[0], kit.mono()[0]}
+    assert families == {"Geist", "Geist Medium", "Geist Mono"}
     yield window
     kit._pictures.clear()
     window.destroy()
@@ -73,7 +75,7 @@ def test_the_ball_and_the_note(root: Any, blends: bool) -> None:
     from jarvis_desktop.island_x11 import X11Island, X11Note
     from jarvis_desktop.note import Note
 
-    compositor = subprocess.Popen(["picom", "--backend", "xrender"]) if blends else None
+    compositor = subprocess.Popen(["/usr/bin/picom", "--backend", "xrender"]) if blends else None
     time.sleep(1.5 if blends else 0)
     opened: list[int] = []
     below: list[Any] = []
@@ -146,7 +148,7 @@ def test_the_graphics_driver_draws_the_water() -> None:
     finally:
         painter.close()
     if folder := os.environ.get("JARVIS_PICTURES"):
-        picture.save(Path(folder) / "water.png")
+        picture.convert("RGBA").save(Path(folder) / "water.png")
     middle = picture.getpixel((picture.width // 2, picture.height // 2))
     assert middle[3] > 100 and max(middle[:3]) > 40
     assert picture.getpixel((0, 0))[3] == 0
