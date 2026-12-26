@@ -54,7 +54,9 @@ Name: "{autodesktop}\JARVIS"; Filename: "{app}\JARVIS.exe"
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "JARVIS"; ValueData: """{app}\JARVIS.exe"" --minimized"; Flags: uninsdeletevalue
 
 [Run]
-Filename: "{app}\JARVIS.exe"; Description: "Open JARVIS now"; Flags: nowait postinstall
+Filename: "{app}\JARVIS.exe"; Description: "Open JARVIS now"; Flags: nowait postinstall; Check: not Unseen
+; An update that JARVIS installed by itself: it comes back the way it starts at sign-in.
+Filename: "{app}\JARVIS.exe"; Parameters: "--minimized"; Flags: nowait; Check: Unseen
 
 [UninstallRun]
 Filename: "{sys}\taskkill.exe"; Parameters: "/IM JARVIS.exe /F"; Flags: runhidden; RunOnceId: "StopJarvis"
@@ -71,6 +73,11 @@ begin
       'not run that way.' + #13#10#13#10 + 'Close this and open JARVIS-Setup.exe with a normal ' +
       'double-click. If this message comes again, this Windows account runs everything as ' +
       'administrator: use a normal account.', mbInformation, MB_OK, IDOK);
+end;
+
+function Unseen(): Boolean;
+begin
+  Result := ExpandConstant('{param:UNSEEN|no}') = 'yes'; // see update.py
 end;
 
 // Updating while JARVIS runs (it starts at sign-in) would leave files locked.

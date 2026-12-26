@@ -14,6 +14,7 @@ import { deleteOldRecordings } from '../src/services/upload';
 import { store } from '../src/state/store';
 import { IconButton } from '../src/ui/components';
 import { loadPhoneKey } from '../src/features/ai/phoneAi';
+import { useAppUpdates } from '../src/features/updates/appUpdate';
 import { loadTalkSettings } from '../src/features/voice/talkSettings';
 import { DialogHost } from '../src/ui/DialogHost';
 import { fitAboveKeyboard } from '../src/ui/fitAboveKeyboard';
@@ -84,6 +85,7 @@ export default function RootLayout() {
   const phone = useLayout() === 'phone';
   const segments = useSegments();
   useLanguage();
+  useAppUpdates();
   const [chosen, setChosen] = useState(false);
   const [ready, fontError] = useFonts({ Geist_400Regular, Geist_500Medium, GeistMono_400Regular });
 

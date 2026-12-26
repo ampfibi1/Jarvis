@@ -41,3 +41,6 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# The key that signs updates of the Android app (relay/app.mjs)
+private-key.pem

@@ -26,6 +26,7 @@ from jarvis_desktop import window_kit as kit
 from jarvis_desktop.config import Settings
 from jarvis_desktop.controller import Controller, Pairing
 from jarvis_desktop.key_help import KEY_HELP
+from jarvis_desktop.update import Update, UpdateError
 from jarvis_desktop.water_ball import WaterBall
 
 
@@ -850,3 +851,56 @@ def test_a_window_over_the_whole_screen_and_windows_10_stay_square(
     assert kit.corner(window.root) == 0
     state[0], build.build = "normal", 19045
     assert kit.corner(window.root) == 0
+
+
+def test_a_new_version_shows_an_update_button(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    window.update_dynamic()
+    assert not window.update_btn.winfo_manager()
+    monkeypatch.setattr(window.updates, "how", "installed")
+    monkeypatch.setattr(window.updates, "found", Update("9.0.0", small=False))
+    installed: list[bool] = []
+    monkeypatch.setattr(window.updates, "install", lambda: installed.append(True))
+    monkeypatch.setattr(window, "in_background", lambda work, done: done(work()))
+    window.update_dynamic()
+    assert window.update_btn.winfo_manager() == "pack"
+    assert window.update_btn.cget("text") == "Update to 9.0.0"
+    answers = [False, True]
+    monkeypatch.setattr(window, "sure", lambda *_a: answers.pop(0))
+    window.update_jarvis()
+    assert not installed  # asked first
+    window.update_jarvis()
+    assert installed == [True] and window.update_btn.instate(["disabled"])
+
+    def fails() -> None:
+        raise UpdateError("The update was not installed.")
+
+    opened: list[str] = []
+    monkeypatch.setattr(window.updates, "install", fails)
+    monkeypatch.setattr(gui.package, "open_page", opened.append)
+    monkeypatch.setattr(window, "sure", lambda *_a: True)
+    window.update_jarvis()
+    assert opened == [gui.RELEASES_URL]
+    monkeypatch.setattr(window.updates, "how", "portable")
+    monkeypatch.setattr(window.updates, "install", lambda: installed.append(False))
+    window.update_jarvis()
+    assert len(opened) == 2 and installed == [True]
+    monkeypatch.setattr(window.updates, "found", None)
+    window.update_dynamic()
+    assert not window.update_btn.winfo_manager()
+
+
+def test_small_updates_can_be_switched_off(
+    window: gui.JarvisWindow, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(window.updates, "how", "installed")
+    monkeypatch.setattr(window, "devices", [{"device_id": "a", "name": "My phone"}])
+    window.go("settings")
+    assert window.auto_update_on.get()
+    window.toggle_auto_update()
+    assert not window.c.settings.auto_update
+    assert "JARVIS_AUTO_UPDATE=false" in (window.c.settings.data_dir / "settings.env").read_text(
+        encoding="utf-8"
+    )
+    window.toggle_auto_update()

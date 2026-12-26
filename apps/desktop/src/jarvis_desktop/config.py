@@ -64,6 +64,7 @@ FILE_KEYS = frozenset(
         "JARVIS_LANGUAGE",
         "JARVIS_FULL_ACCESS",
         "JARVIS_HANDED_TO",
+        "JARVIS_AUTO_UPDATE",
         "JARVIS_ISLAND_PLACE",  # up to 0.8 the bar could be moved: still in some files, unused
         "JARVIS_RELAY_URL",
         "JARVIS_DIRECT",
@@ -401,6 +402,7 @@ class Settings:
     island: bool = True  # the water ball at the top of the screen
     pc_voice: bool = True  # talking with the microphone of the PC: the button and the keys
     speak: bool = True  # say the answers to that aloud
+    auto_update: bool = True  # small new versions install themselves (update.py)
     language: str = ""  # en, es, ar or hi; empty: any language, and the window is English
 
     @property
@@ -480,6 +482,7 @@ class Settings:
             island=_bool(env, "JARVIS_ISLAND", True),
             pc_voice=_bool(env, "JARVIS_PC_VOICE", True),
             speak=_bool(env, "JARVIS_SPEAK", True),
+            auto_update=_bool(env, "JARVIS_AUTO_UPDATE", True),
             language=_language(env),
             bind_host=validate_bind_host(env.get("JARVIS_BIND_HOST", "127.0.0.1")),
             port=_int(env, "JARVIS_PORT", 8765, 1024, 65535),

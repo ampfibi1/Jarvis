@@ -40,6 +40,7 @@ from jarvis_desktop.logging_setup import configure_logging
 from jarvis_desktop.note import Action, from_here, note_for, pending
 from jarvis_desktop.security.secrets import GEMINI, OTHER
 from jarvis_desktop.tools import package
+from jarvis_desktop.update import RELEASES, UpdateError, Updates, kind
 from jarvis_desktop.water_ball import WaterBall
 from jarvis_desktop.window_kit import (
     ACCENT,
@@ -62,7 +63,7 @@ log = logging.getLogger("jarvis_desktop")
 
 LOCAL = "local"  # the page for the user's own AI, next to the key services
 OWN_AI = "An AI on this PC"
-RELEASES_URL = "https://github.com/ampfibi1/Jarvis/releases/latest"
+RELEASES_URL = f"{RELEASES}/latest"
 REPORT_URL = "https://github.com/ampfibi1/Jarvis/issues/new?template=bug.yml"
 TALK_KEYS = ("Ctrl", "Alt", "J")
 MICROPHONE_SETTINGS = "ms-settings:privacy-microphone"
@@ -367,6 +368,10 @@ class JarvisWindow:
         self.talk_keys: Any = None
         self.note: Any = None  # the words under the ball
 
+        self.updates = Updates(
+            controller.settings.data_dir, lambda: self.c.settings.auto_update, kind()
+        )
+
         self.island: Any = None
         self.door: Any = None  # the water between the ball and this window
         self._hidden = False  # only the water ball is on the screen
@@ -434,6 +439,8 @@ class JarvisWindow:
         self.state_dot.pack(side="left", padx=(0, px(8)))
         self.state_lbl = ttk.Label(state, text=tr("Starting"), style="Side.Text.TLabel")
         self.state_lbl.pack(side="left")
+        self.update_btn = button(side, "", self.update_jarvis, "Primary")
+        self._above_state = state
         return side
 
     # --- helpers -----------------------------------------------------------------
@@ -1467,6 +1474,14 @@ class JarvisWindow:
                 self.toggle_island,
             )
         rows.row(tr("Version"), __version__)
+        if self.updates.how == "installed":
+            self.auto_update_on = self._switch(
+                rows,
+                tr("Install small updates by itself"),
+                tr("While nobody uses JARVIS. For bigger ones an Update button appears"),
+                self.c.settings.auto_update,
+                self.toggle_auto_update,
+            )
         side = rows.row(
             tr("Report a bad answer"),
             tr("Harmful, offensive or wrong. Everyone can read reports: leave out private things"),
@@ -1496,10 +1511,75 @@ class JarvisWindow:
         label, colour, _sentence = self._state()
         self.state_lbl.config(text=label)
         self.state_dot.config(image=kit.photo(self.root, kit.dot, colour))
+        self._show_update()
         for refresh in self.live:
             refresh()
         if self.qr is not None:
             self.qr.tick()
+
+    # --- new versions --------------------------------------------------------------
+    def watch_updates(self) -> None:
+        """Not from the source and not from the Store, which updates by itself."""
+        if self.updates.how not in ("source", "store"):
+            threading.Thread(target=self.updates.watch, name="updates", daemon=True).start()
+
+    def _show_update(self) -> None:
+        found = self.updates.found
+        if found is None:
+            self.update_btn.pack_forget()
+            return
+        if self.updates.busy:
+            self.update_btn.config(text=tr("Downloading…"), state="disabled")
+        else:
+            text = tr("Update to {version}", version=found.version)
+            self.update_btn.config(text=text, state="normal")
+        if not self.update_btn.winfo_manager():
+            self.update_btn.pack(
+                side="bottom", fill="x", padx=px(12), pady=(0, px(16)), after=self._above_state
+            )
+
+    def update_jarvis(self) -> None:
+        found = self.updates.found
+        if found is None or self.updates.busy:
+            return
+        if self.updates.how != "installed":  # a folder that somebody unpacked themselves
+            package.open_page(RELEASES_URL)
+            return
+        if not self.sure(
+            tr("Update JARVIS to {version}?", version=found.version),
+            tr(
+                "JARVIS closes, installs the new version and opens again. That takes about a "
+                "minute. Your phones, keys and settings stay."
+            ),
+            tr("Update"),
+            "Primary",
+        ):
+            return
+
+        def work() -> str | None:
+            try:
+                self.updates.install()
+            except UpdateError as e:
+                return str(e)
+            return None
+
+        def done(problem: Any) -> None:
+            self._show_update()
+            if isinstance(problem, Exception):
+                problem = "The update was not installed."
+            if problem and self.sure(
+                tr("JARVIS was not updated"),
+                said(str(problem)),
+                tr("Open the download page"),
+                "Primary",
+            ):
+                package.open_page(RELEASES_URL)
+
+        self.in_background(work, done)
+        self.update_btn.config(text=tr("Downloading…"), state="disabled")
+
+    def toggle_auto_update(self) -> None:
+        self.c.set_auto_update(not self.c.settings.auto_update)
 
     # --- actions -----------------------------------------------------------------
     def save_key(self) -> None:
@@ -1641,9 +1721,9 @@ class JarvisWindow:
 
         self.in_background(lambda: self.c.set_direct(True), done)
 
-    def sure(self, title: str, text: str, action: str) -> bool:
-        """Asks before something is removed or ended."""
-        return kit.ask(self.root, title, text, ((tr("Cancel"), ""), (action, "Danger"))) == 1
+    def sure(self, title: str, text: str, action: str, style: str = "Danger") -> bool:
+        """Asks before something is removed, ended or installed."""
+        return kit.ask(self.root, title, text, ((tr("Cancel"), ""), (action, style))) == 1
 
     def stop(self) -> None:
         def done(ok: Any) -> None:
@@ -1702,6 +1782,8 @@ class JarvisWindow:
             self.render()
 
         def done(result: Any) -> None:
+            if self.is_open or self.talk.on or self.c.in_use():
+                self.updates.used()
             self.safely(lambda: show(result))
             if then is not None:
                 then()
@@ -1958,6 +2040,7 @@ def main(argv: list[str] | None = None) -> int:
     window.server_failed = lambda: bool(failures) or not server.is_alive()
     runtime.state.open_ai_setup = window.ai_wanted.set
     window.watch_ai_requests()
+    window.watch_updates()
     if sys.platform == "win32":
         window.watch_show_requests(ShowRequest(settings.port).asked)
         window.start_talking()

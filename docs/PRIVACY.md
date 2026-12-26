@@ -18,6 +18,7 @@ JARVIS is a free, open-source program. It has no accounts, no advertising, no tr
 - **The speech recognition of your phone or browser.** To show your words while you speak, the phone's own recognition writes them down. Depending on the phone, Apple or Google gets the sound for that. Settings → Talking turns it off.
 - **The AI key on your phone,** if you add one: your questions go from the phone straight to that service (Google Gemini or OpenRouter).
 - **The voice of your phone or browser.** Answers are read aloud by the device; some browsers send the text to their maker for that.
+- **The look for a new version.** The PC program asks GitHub a few times a day which version is the newest, and downloads it there. The Android app asks the server of the relay, and gets small updates from it. Neither says who you are. The update part of the Android app sends a random number with its question; the server neither reads nor keeps it. Both companies, GitHub and Cloudflare, see the internet address, as with any visit.
 - **Reports you write.** "Report a bad answer" only opens a page on GitHub in your browser. JARVIS adds nothing to it, and what you send there is public.
 
 ## Microphone and camera

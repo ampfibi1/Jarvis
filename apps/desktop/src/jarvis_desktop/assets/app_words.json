@@ -316,7 +316,12 @@
     "Only that phone uses JARVIS now. STOP works from here too.": ["Ahora solo ese teléfono usa JARVIS. STOP también funciona desde aquí.", "ذلك الهاتف وحده يستخدم JARVIS الآن. زر STOP يعمل من هنا أيضًا.", "अब सिर्फ़ वही फ़ोन JARVIS इस्तेमाल करता है। STOP यहाँ से भी काम करता है।"],
     "Only this phone": ["Solo este teléfono", "هذا الهاتف فقط", "सिर्फ़ यह फ़ोन"],
     "Full access": ["Acceso total", "وصول كامل", "पूरी अनुमति"],
-    "Handover": ["Entregar", "تسليم", "सौंपें"]
+    "Handover": ["Entregar", "تسليم", "सौंपें"],
+    "JARVIS {version} is here": ["JARVIS {version} ya está aquí", "وصل JARVIS {version}", "JARVIS {version} आ गया है"],
+    "Your browser downloads it. Then open the file and press Update. Your pairing stays.": ["Tu navegador lo descarga. Después abre el archivo y pulsa Actualizar. El emparejamiento se conserva.", "ينزّله متصفحك. بعد ذلك افتح الملف واضغط «تحديث». يبقى الاقتران كما هو.", "आपका ब्राउज़र इसे डाउनलोड करता है। फिर फ़ाइल खोलें और अपडेट दबाएँ। आपकी पेयरिंग बनी रहती है।"],
+    "Update": ["Actualizar", "تحديث", "अपडेट करें"],
+    "A small update is ready. It starts the next time you open JARVIS.": ["Hay una pequeña actualización lista. Empieza la próxima vez que abras JARVIS.", "هناك تحديث صغير جاهز. يبدأ عند فتح JARVIS في المرة القادمة.", "एक छोटा अपडेट तैयार है। यह अगली बार JARVIS खोलने पर शुरू होगा।"],
+    "Use it now": ["Usarla ahora", "استخدمه الآن", "अभी इस्तेमाल करें"]
   },
   "said": {
     "The agent restarted while this task was running; it was not resumed.": ["JARVIS se reinició durante esta tarea y no la continuó.", "أُعيد تشغيل JARVIS أثناء هذه المهمة ولم تُستأنف.", "इस काम के बीच JARVIS फिर से शुरू हुआ; काम आगे नहीं बढ़ाया गया।"],

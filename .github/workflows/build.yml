@@ -103,6 +103,17 @@ jobs:
             & "$home_\jarvis-desktop.exe" doctor
             if ($LASTEXITCODE -ne 0) { throw "$time install: the program does not work" }
           }
+          # A small update installs itself: Setup then opens JARVIS once, without its window.
+          # As administrator JARVIS closes at once, so ask Setup's log and not the running programs.
+          $code = Run dist\JARVIS-Setup.exe ($quiet + "/ASADMIN=yes" + "/UNSEEN=yes" + "/LOG=$env:RUNNER_TEMP\unseen.log")
+          if ($code -ne 0) { throw "update by itself: code $code" }
+          $log = Get-Content "$env:RUNNER_TEMP\unseen.log" -Raw
+          $opened = [regex]::Matches($log, "-- Run entry --[\s\S]*?Filename: (\S.*)\r?\n[\s\S]*?Parameters: (.*)")
+          $opened | ForEach-Object { "opened: $($_.Groups[1].Value.Trim()) $($_.Groups[2].Value.Trim())" }
+          if ($opened.Count -ne 1 -or $opened[0].Groups[2].Value.Trim() -ne "--minimized") {
+            Get-Content "$env:RUNNER_TEMP\unseen.log" -Tail 40
+            throw "Setup did not open JARVIS again as it should"
+          }
           $start = [Environment]::GetFolderPath("Programs")
           if (-not (Test-Path "$start\JARVIS.lnk")) { throw "not in the Start menu" }
           $code = Run "$home_\unins000.exe" $quiet
@@ -291,6 +302,83 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  # The app fetches small updates itself. This builds it with a key made for this run, puts a
+  # changed app on the real server program, and looks whether the installed one becomes it.
+  android-updates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      JARVIS_UPDATE_CERT: ./certs-test/certificate.pem
+      JARVIS_UPDATE_URL: http://10.0.2.2:8790/app/update # the emulator's name for this computer
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            apps/mobile/package-lock.json
+            relay/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - name: Install
+        run: |
+          (cd relay && npm ci)
+          cd apps/mobile && npm ci
+          sed -i '/foojay-resolver-convention/d' node_modules/@react-native/gradle-plugin/settings.gradle.kts # see above
+          npx expo-updates codesigning:generate --key-output-directory "$RUNNER_TEMP/key" \
+            --certificate-output-directory certs-test --certificate-validity-duration-years 1 \
+            --certificate-common-name "JARVIS test"
+          npx expo prebuild --platform android --no-install --clean
+      - uses: gradle/actions/setup-gradle@v4
+      - name: The app that people have
+        working-directory: apps/mobile/android
+        run: |
+          build() { ./gradlew assembleRelease --no-daemon -PreactNativeArchitectures=x86_64; }
+          build || { echo "retrying once in 60 s"; sleep 60; build; }
+          cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/app.apk"
+      - name: The update
+        env:
+          JARVIS_UPDATE_KEY: ${{ runner.temp }}/key/private-key.pem
+        run: |
+          grep -q "t('Connect to your PC')" apps/mobile/src/features/pairing/PairForm.tsx
+          sed -i "s/t('Connect to your PC')/t('This is the update')/" apps/mobile/src/features/pairing/PairForm.tsx
+          mkdir -p relay/site && echo "<title>JARVIS</title>" > relay/site/index.html
+          cd relay
+          npm run app
+          mv site/app "$RUNNER_TEMP/update"
+          npm run dev > "$RUNNER_TEMP/relay.log" 2>&1 &
+          for i in $(seq 1 60); do
+            [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8790/v1/x)" = 404 ] && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/relay.log"; exit 1
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install the app, put the update online, and open the app again
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: python3 scripts/android/try_update.py "$RUNNER_TEMP/app.apk" "$RUNNER_TEMP/update" "Connect to your PC" "This is the update" "$RUNNER_TEMP/phone"
+      - if: always()
+        run: grep "/app/" "$RUNNER_TEMP/relay.log" | tail -60
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: phone-updates
+          path: ${{ runner.temp }}/phone
+          if-no-files-found: ignore
+          retention-days: 14
+
   release:
     # Main carrying a new version (apps/desktop/src/jarvis_desktop/__init__.py)
     # creates a DRAFT release with both files. GitHub refuses to let the
@@ -299,7 +387,7 @@ jobs:
     # which creates the tag. That tag push re-runs this job, which leaves the
     # files as they are.
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [windows, android, android-installs]
+    needs: [windows, android, android-installs, android-updates]
     runs-on: ubuntu-latest
     permissions:
       contents: write

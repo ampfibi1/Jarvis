@@ -22,6 +22,7 @@ import { useLiveScreen } from '../src/features/screen/useLiveScreen';
 import { canResume } from '../src/features/tasks/format';
 import { TaskRow } from '../src/features/tasks/TaskRow';
 import { decideSubmission } from '../src/features/tasks/submit';
+import { UpdateCard } from '../src/features/updates/UpdateCard';
 import { INTERRUPTIBLE, useConversation, type TalkPhase } from '../src/features/voice/useConversation';
 import { MAX_ANSWER_LEN, MAX_INSTRUCTION_LEN, type Task } from '../src/protocol/types';
 import { answerTask, describeError, emergencyStop, submitTask, taskCommand } from '../src/services/session';
@@ -358,6 +359,7 @@ export default function HomeScreen() {
         <View style={{ flex: 1, flexDirection: 'row', minHeight: 0 }}>
           <ScrollView style={{ flex: 1 }} contentContainerStyle={st.stage}>
             <StatusHero />
+            <UpdateCard />
             <InstallCard />
             {picture}
             <Recent />
@@ -392,6 +394,7 @@ export default function HomeScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <StatusHero />
+        <UpdateCard />
         <InstallCard />
         {picture}
         {conversation}
