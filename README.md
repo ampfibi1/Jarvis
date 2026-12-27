@@ -7,7 +7,7 @@
 Speak or type in your own language. JARVIS looks at your PC, presses the right buttons,
 checks that it worked, and asks you before anything risky.
 
-[**Download for Windows, Linux and Android**](https://github.com/ampfibi1/Jarvis/releases/latest) ·
+[**Download for Windows, Mac, Linux and Android**](https://github.com/ampfibi1/Jarvis/releases/latest) ·
 [Install guide](docs/INSTALL.md) ·
 [How it stays safe](#you-stay-in-control)
 
@@ -102,7 +102,7 @@ so close private things first. With an AI on your own PC, only your voice goes t
 
 ## Get started
 
-You need a PC with Windows 10/11 or [Linux](docs/INSTALL.md#on-a-linux-pc), a phone or any device with a browser, and one AI key. Free ones are enough:
+You need a PC with Windows 10/11 or [Linux](docs/INSTALL.md#on-a-linux-pc), or a [Mac](docs/INSTALL.md#on-a-mac), a phone or any device with a browser, and one AI key. Free ones are enough:
 
 | | Good for | Free limit |
 |---|---|---|
@@ -123,6 +123,9 @@ You need a PC with Windows 10/11 or [Linux](docs/INSTALL.md#on-a-linux-pc), a ph
    On a Linux PC, open **JARVIS-Linux.deb** (Ubuntu, Linux Mint, Debian) or **JARVIS-Linux.AppImage** (others) from
    the [releases page](https://github.com/ampfibi1/Jarvis/releases/latest). The desktop has to run on X11, not on
    Wayland: [how to see that](docs/INSTALL.md#on-a-linux-pc).
+
+   On a Mac, open **JARVIS-Mac-AppleSilicon.dmg** (M1 or newer) or **JARVIS-Mac-Intel.dmg** and drag JARVIS onto
+   Applications. macOS then asks you to allow a few things: [step by step](docs/INSTALL.md#on-a-mac).
 
 2. Scan the QR code with your phone's camera. JARVIS opens in the browser, on any phone, tablet or computer.
    Press **Install** there to keep it as an app, without a download or a warning ([iPhone: Home
@@ -158,11 +161,12 @@ step is one structured request that the agent validates, checks against its rule
 ## Project status
 
 Young and moving fast. Every change runs the unit tests, plus a test on a real Windows desktop that opens
-Notepad, types in English and Bangla, reads the text back and clicks by name, and one on a real Linux desktop
-with GTK, Qt and Chrome windows. The Linux version is new. Voice and the phone app have
+Notepad, types in English and Bangla, reads the text back and clicks by name, one on a real Linux desktop
+with GTK, Qt and Chrome windows, and one on a real Mac with TextEdit, Safari, Chrome and Firefox. The versions for
+Linux and Mac are new. Voice and the phone app have
 automated tests but still need more use on real phones: [reports are very welcome](https://github.com/ampfibi1/Jarvis/issues).
 
-Ideas for what comes next: a wake word, scheduled tasks, reading files, macOS, and Linux with Wayland.
+Ideas for what comes next: a wake word, scheduled tasks, reading files, and Linux with Wayland.
 
 ## Contributing
 

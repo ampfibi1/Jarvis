@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import threading
+import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -197,6 +198,18 @@ def test_start_menu_app_needs_approval_once(ai, provider, adapter, ctx) -> None:
     provider.decisions = [act("open_application", '{"app": "spotify"}'), done()]
     submit(ai)
     wait_until(ai, task_state("completed"))
+
+
+def test_an_app_that_is_in_front_already_is_not_waited_for(invoke, adapter, ctx) -> None:
+    """On a Mac opening it again brings no second window."""
+    ctx.catalog = build_catalog([("Notes", "/Applications/Notes.app", "")])
+    ctx.launch_wait_s = 20
+    inside = "/Applications/Notes.app/Contents/MacOS/Notes"
+    adapter.foreground = adapter.add_window("notes", "Shopping", image_path=inside).hwnd
+    before = time.monotonic()
+    payload = invoke("open_application", {"app": "notes"}).json()["payload"]
+    assert payload["result"]["focused"]["title"] == "Shopping"
+    assert time.monotonic() - before < 10
 
 
 def test_switch_window_refuses_to_guess(invoke, adapter) -> None:

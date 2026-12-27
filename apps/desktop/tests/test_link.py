@@ -270,6 +270,25 @@ def test_waits_for_a_port_that_another_program_has(monkeypatch: pytest.MonkeyPat
     assert not link.direct_online
 
 
+def test_a_slow_lookup_of_the_own_name_holds_nothing_up(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Mac can take half a minute for it, in some networks."""
+    answer = threading.Event()
+
+    def slowly(*_args: Any) -> list[Any]:
+        answer.wait(20)
+        return [(0, 0, 0, "", ("192.168.77.5", 0)), (0, 0, 0, "", ("127.0.1.1", 0))]
+
+    monkeypatch.setattr(service, "_by_name", service._ByName())
+    monkeypatch.setattr(service.socket, "getaddrinfo", slowly)
+    before = time.monotonic()
+    for _ in range(5):
+        assert "192.168.77.5" not in service.own_addresses()
+    assert time.monotonic() - before < 2
+    answer.set()
+    _until(lambda: "192.168.77.5" in service.own_addresses())
+    assert "127.0.1.1" not in service.own_addresses()
+
+
 class _Phone:
     """The app's side: apps/mobile/src/services/link."""
 

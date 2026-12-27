@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 import tkinter as tk
 from collections.abc import Iterator
@@ -253,10 +254,11 @@ def test_the_agents_own_words_for_a_problem(agent: Any) -> None:  # noqa: F811
 @pytest.fixture(scope="module")
 def shared() -> Iterator[Any]:
     """One for all tests: Tk does not start twice reliably in one program."""
-    try:
-        from jarvis_desktop.note_window import NoteWindow
-    except OSError:
-        pytest.skip("Windows only")
+    Window: Any
+    if sys.platform == "darwin":
+        from jarvis_desktop.island_mac import MacNote as Window
+    else:
+        from jarvis_desktop.note_window import NoteWindow as Window
     try:
         root = tk.Tk()
     except tk.TclError:
@@ -264,7 +266,7 @@ def shared() -> Iterator[Any]:
     root.withdraw()
     kit.setup(root)
     pressed: list[Any] = []
-    w = NoteWindow(root, lambda action, approval: pressed.append((action, approval)))
+    w = Window(root, lambda action, approval: pressed.append((action, approval)))
     w.top.deiconify = lambda: None  # type: ignore[method-assign]  # never on the user's screen
     w.pressed = pressed  # type: ignore[attr-defined]
     yield w
@@ -300,6 +302,7 @@ def test_an_ok_cannot_be_given_by_a_click_that_was_already_on_its_way(window: An
     assert window.pressed == [("approve", "a1")]
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="messages of Windows")
 def test_a_click_leaves_the_program_in_front_where_it_is(window: Any) -> None:
     """An approved step does not run when the window in front has changed."""
     import ctypes
@@ -310,6 +313,7 @@ def test_a_click_leaves_the_program_in_front_where_it_is(window: Any) -> None:
     assert user32.SendMessageW(*asked) == 3  # MA_NOACTIVATE
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="messages of Windows")
 def test_jarvis_cannot_press_its_own_ok(window: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Whatever moves the mouse for JARVIS makes the note step aside first."""
     from jarvis_desktop import note_window

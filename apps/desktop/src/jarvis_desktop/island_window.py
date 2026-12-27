@@ -493,7 +493,7 @@ class IslandWindow:
         if not self._stir.calm:
             return STIRRED_MS
         calm = mode == "idle" and self._across.settled
-        return IDLE_MS if calm else ACTIVE_MS
+        return studio().at_rest(IDLE_MS) if calm else ACTIVE_MS
 
     def _put(self, picture: Image.Image) -> None:
         self._canvas.write(picture)

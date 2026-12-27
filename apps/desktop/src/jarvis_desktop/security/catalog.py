@@ -24,6 +24,7 @@ _BLOCKED_NAME_RE = re.compile(
     r"local security|event viewer|disk clean|defragment|odbc|iscsi|recovery drive|"
     r"system configuration|system information|control panel|administrative|windows tools|"
     r"uninstall|setup|installer|read ?me|release notes|documentation|\bdocs\b|manual|"
+    r"keychain|disk utility|migration assistant|script editor|automator|\biterm|\bwarp\b|"
     r"website|web site|on the web|\bhelp\b|\bfaq\b|license|\bsdk\b|debug",
     re.IGNORECASE,
 )
@@ -91,7 +92,7 @@ def build_catalog(found: Iterable[tuple[str, str, str]]) -> dict[str, InstalledA
         if any(map(is_blocked, programs)) or any(map(_UNINSTALLER_RE.search, programs)):
             continue
         suffix = PureWindowsPath(target).suffix.lower()
-        if suffix and suffix != ".exe" and not launch_id.endswith(".desktop"):
+        if suffix and suffix != ".exe" and not launch_id.endswith((".desktop", ".app")):
             continue  # a document, web page or script, not a program
         out[slug] = InstalledApp(slug, whole(name)[:80], launch_id)
     return out

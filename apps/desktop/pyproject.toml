@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "jarvis-desktop"
-version = "0.15.0"
+version = "0.16.0"
 description = "JARVIS desktop agent for Windows and Linux: voice-controlled, approval-gated PC automation"
 license = "MIT"
 requires-python = ">=3.13"
@@ -16,7 +16,11 @@ dependencies = [
     "anthropic==2.25.0",  # Claude
     "httpx==0.29.0",  # OpenRouter, OpenAI, Grok and services like them
     "websockets==17.4",
-    "cryptography==51.0.1",  # the encrypted connection to the phone
+    # The encrypted connection to the phone: only X25519 and ChaCha20-Poly1305 (link/noise.py).
+    # 48.0.1 is the last one ready-made for Intel Macs. Built there instead, it brings an
+    # OpenSSL that needs the newest macOS. What was fixed since (certificates, PKCS7) is not used.
+    "cryptography==51.0.1; sys_platform != 'darwin' or platform_machine != 'x86_64'",
+    "cryptography==48.0.1; sys_platform == 'darwin' and platform_machine == 'x86_64'",
     "segno==1.6.6",  # QR code for phone pairing (pure Python)
 ]
 
@@ -35,6 +39,15 @@ linux = [
     "keyring==25.7.0",
     "python-xlib==0.33",  # windows, mouse and keyboard
     "jeepney==0.9.0",  # D-Bus: read buttons and text by name
+]
+# The same for a Mac.
+mac = [
+    "mss==10.2.0",
+    "pillow==13.0.0",
+    "keyring==25.7.0",
+    "pyobjc-framework-Quartz==13.1; sys_platform == 'darwin'",  # windows, mouse, keyboard
+    "pyobjc-framework-ApplicationServices==13.1; sys_platform == 'darwin'",  # buttons by name
+    "pyobjc-framework-Cocoa==13.1; sys_platform == 'darwin'",
 ]
 packaging = [
     "pyinstaller==6.22.3",
@@ -74,6 +87,10 @@ ignore = ["S101"]
 "**/orchestration/words.py" = ["RUF001"]
 "**/orchestration/instant.py" = ["RUF001"]
 "tests/test_real_linux.py" = ["S104", "S105", "S106", "S603", "S607", "RUF001"]
+"src/jarvis_desktop/voice/mac_say.py" = ["S603"]
+"src/jarvis_desktop/tools/mac.py" = ["S603"]
+"tests/test_real_mac_window.py" = ["S104", "S105", "S106", "S603", "S607"]
+"tests/test_real_mac.py" = ["S104", "S105", "S106", "S603", "S607", "RUF001"]
 "tests/test_linux.py" = ["S104", "S105", "S106", "S603", "S108"]
 "tests/test_languages.py" = ["S104", "S105", "S106", "S603", "RUF001"]
 
@@ -87,7 +104,7 @@ packages = ["jarvis_desktop"]
 platform = "win32"
 
 [[tool.mypy.overrides]]
-module = ["mss", "mss.*", "keyring", "keyring.*", "comtypes", "comtypes.*", "Xlib", "Xlib.*", "jeepney", "jeepney.*", "secretstorage"]
+module = ["mss", "mss.*", "keyring", "keyring.*", "comtypes", "comtypes.*", "Xlib", "Xlib.*", "jeepney", "jeepney.*", "secretstorage", "objc", "Quartz", "AppKit", "ApplicationServices", "Foundation", "CoreText"]
 ignore_missing_imports = true
 
 [tool.ruff.lint.isort]

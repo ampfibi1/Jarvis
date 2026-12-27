@@ -6,6 +6,7 @@ import re
 from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -318,3 +319,16 @@ def test_a_ball_in_one_colour_is_not_taken_for_water(colour: str) -> None:
     assert one_colour(white.convert("RGBa"))
     for mode in LOOKS:
         assert not one_colour(draw(None, Scene(1.5, (44, 44), 30, LOOKS[mode], 3.0, 5.0)))
+
+
+def test_at_rest_a_slow_computer_keeps_most_of_its_time(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Without a graphics chip one picture can take a third of a second of the processor."""
+    studio, clock = water.Studio(), iter([0.0, 0.01, 1.0, 1.3, 2.0, 9.0])
+    monkeypatch.setattr(water, "time", SimpleNamespace(perf_counter=lambda: next(clock)))
+    monkeypatch.setattr(studio, "_open", lambda: None)
+    assert studio.at_rest(60) == 60
+    waits = []
+    for _ in range(3):
+        studio.ask(lambda _painter: None).result(10)
+        waits.append(studio.at_rest(60))
+    assert waits == [60, 1200, 2000]

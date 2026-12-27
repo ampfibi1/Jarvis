@@ -127,6 +127,7 @@ def test_alt_tab_swaps_the_two_windows(desktop: Any) -> None:
             time.sleep(0.1)
         adapter.focus_window(found[0])
         assert in_front(found[0])
+        time.sleep(1)  # Windows notes the order for Alt+Tab a little later
         adapter.press_keys(["alt", "tab"])
         assert in_front(notepad)
         adapter.press_keys(["alt", "tab"])
