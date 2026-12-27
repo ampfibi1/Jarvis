@@ -613,6 +613,13 @@ class JarvisWindow:
             self.door.close(lambda: None)
         elif self.door is None or not self.door.holds_ball:
             self.root.withdraw()
+            self._give_way()
+
+    def _give_way(self) -> None:
+        if _MAC and self.root.winfo_exists():
+            from jarvis_desktop import overlay_mac
+
+            self.root.after(100, partial(self.safely, overlay_mac.give_way))
 
     def show(self) -> None:
         """The water ball becomes the window."""
@@ -738,6 +745,7 @@ class JarvisWindow:
                 self.hide()
             else:
                 self.root.iconify()
+                self._give_way()
 
     def answer_note(self, action: Action, approval: str | None) -> None:
         """A button on the note was pressed."""

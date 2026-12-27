@@ -84,7 +84,11 @@ class MacIsland(IslandWindow):  # pragma: no cover - needs a real Mac
 
 
 class MacNote(NoteWindow):  # pragma: no cover - needs a real Mac
-    """Tk draws it, and a see-through window over it takes the clicks (``stay_behind``)."""
+    """Tk draws it, and a see-through window over it takes the clicks (``stay_behind``).
+
+    Tk brings the whole program to the front with every window that it shows: the person
+    would lose the keys in the middle of a word. So the note is shown once, when JARVIS
+    starts, and from then on it is only visible or invisible."""
 
     _native: Any = None
     _cover: overlay_mac.Overlay | None = None
@@ -98,6 +102,8 @@ class MacNote(NoteWindow):  # pragma: no cover - needs a real Mac
             self.top.tk.call(
                 "::tk::unsupported::MacWindowStyle", "style", self.top, "help", "noActivates"
             )
+            self.top.attributes("-alpha", 0.0)
+            self.top.deiconify()
             self.top.update_idletasks()
             self._native = overlay_mac.native(self.top)
         if self._native is not None:
@@ -117,8 +123,8 @@ class MacNote(NoteWindow):  # pragma: no cover - needs a real Mac
             self._cover.takes_clicks(on)
 
     def _appear(self) -> None:
-        self.top.deiconify()
         self._style()
+        self.top.attributes("-alpha", 1.0)
         self._takes_clicks(True)  # also where it is see-through
         self.top.after_idle(self._events)
 
@@ -126,13 +132,15 @@ class MacNote(NoteWindow):  # pragma: no cover - needs a real Mac
         self._high = self.top.winfo_reqheight()
         if self._native is None or self._cover is None:
             return
-        self.top.lift()
         self._cover.resize(px(WIDTH), self._high)
         self._cover.move(*self._place())
         self._cover.show()
 
     def _hide(self) -> None:
-        super()._hide()
+        if not self._shown:
+            return
+        self._shown = False
+        self.top.attributes("-alpha", 0.0)
         if self._cover is not None:
             self._cover.hide()
             self._cover.events.clear()

@@ -124,8 +124,11 @@ def test_the_ball_and_the_note(root: Any) -> None:
 
         for window in (ball._overlay._window, note._native):  # only for this picture
             window.setSharingType_(1)
-        turn(root, 0.5)
-        picture = screen("ball")
+        for _ in range(20):  # macOS does it a little later
+            turn(root, 0.5)
+            picture = screen("ball")
+            if not close(picture.getpixel((x, y)), GROUND):
+                break
         assert not close(picture.getpixel((x, y)), GROUND), "no ball"
         for corner in ((ball.x + 1, ball.y + 1), (ball.x + ball.size[0] - 2, ball.y + 1)):
             assert close(picture.getpixel(corner), GROUND), "a box around the ball"
@@ -140,12 +143,19 @@ def test_the_ball_and_the_note(root: Any) -> None:
                 turn(root, 0.08)
             turn(root, 0.4)
 
-        for _ in range(200):  # the very first start of a program takes long
+        note.show(None)
+        for n in range(300):  # the very first start of a program takes long
             editor = front()
             if editor != os.getpid():
                 break
+            if n % 100 == 99:
+                subprocess.run(["/usr/bin/open", "-a", "TextEdit"], check=True)
             turn(root, 0.1)
         assert editor != os.getpid()
+        for shown in (words, words, None, words, None):
+            note.show(shown)
+            turn(root, 0.7)
+            assert front() == editor, "the note takes the keys from the program in use"
         click(x, y)
         assert opened, "a click on the ball does nothing"
         assert front() == editor, "a click on the ball brings JARVIS to the front"

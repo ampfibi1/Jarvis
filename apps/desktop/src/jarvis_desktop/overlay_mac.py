@@ -13,6 +13,7 @@ changes. So only ``later`` does such things, when no Python is running.
 from __future__ import annotations
 
 import contextlib
+import os
 import threading
 from collections import deque
 from collections.abc import Callable
@@ -52,6 +53,27 @@ def come_forward() -> None:  # pragma: no cover - Mac only
     import AppKit
 
     AppKit.NSApp.activateIgnoringOtherApps_(True)
+
+
+def give_way() -> None:  # pragma: no cover - Mac only
+    """Without a window JARVIS stays the program in front, and what the person types goes
+    nowhere. The one whose window lies on top now gets the keys, like on Windows."""
+    import AppKit
+    import Quartz
+
+    if not AppKit.NSApp.isActive():
+        return
+    what = Quartz.kCGWindowListOptionOnScreenOnly | Quartz.kCGWindowListExcludeDesktopElements
+    for window in Quartz.CGWindowListCopyWindowInfo(what, 0) or ():
+        pid = window["kCGWindowOwnerPID"]
+        if window.get("kCGWindowLayer") != 0 or not window.get("kCGWindowAlpha", 1):
+            continue
+        if pid == os.getpid():
+            return  # a window of JARVIS is still open
+        other = AppKit.NSRunningApplication.runningApplicationWithProcessIdentifier_(pid)
+        if other is not None:
+            other.activateWithOptions_(AppKit.NSApplicationActivateIgnoringOtherApps)
+            return
 
 
 def dark(window: Any, colour: str) -> None:  # pragma: no cover - Mac only
