@@ -74,7 +74,7 @@ def root() -> Iterator[Any]:
     window.geometry(f"{window.winfo_screenwidth()}x600+0+0")
     window.attributes("-topmost", True)
     kit.setup(window)
-    window.update()
+    turn(window, 0.3)
     # A second window of the same program finds them in the list of families.
     assert kit.font()[0] == "Geist" and kit.mono()[0] == "Geist Mono", (kit.font(), kit.mono())
     yield window
@@ -85,10 +85,10 @@ def root() -> Iterator[Any]:
 
 
 def turn(root: Any, seconds: float) -> None:
-    end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        root.update()
-        time.sleep(0.01)
+    """The window at work, the way JARVIS runs it. ``root.update()`` in a loop is not that:
+    on a Mac it may go round for ever, looking for a moment without anything to do."""
+    root.after(round(seconds * 1000), root.quit)
+    root.mainloop()
 
 
 def front() -> int:
