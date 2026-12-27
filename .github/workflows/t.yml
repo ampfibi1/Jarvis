@@ -1,0 +1,56 @@
+name: cold
+on: {push: {branches: ["claude/mac-try8"]}}
+permissions: {contents: read}
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel]
+        first: [new1, new2, old1, old2]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 28
+    defaults: {run: {working-directory: apps/desktop}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.13"}
+      - run: python -m pip install -q -e ".[dev,mac]"
+      - run: |
+          brew install --quiet blackhole-2ch switchaudio-osx
+          sudo killall coreaudiod
+          sleep 5
+          for what in input output; do SwitchAudioSource -t "$what" -s "BlackHole 2ch"; done
+      - env: {JARVIS_REAL_DESKTOP_TESTS: "1", JARVIS_PICTURES: "${{ runner.temp }}/mac"}
+        run: |
+          mkdir -p "$JARVIS_PICTURES"
+          defaults write -g NSQuitAlwaysKeepsWindows -bool false
+          case "${{ matrix.first }}" in old*) cp ../../exp_old_test.py tests/test_real_mac_window.py;; esac
+          cat > look.py <<'P'
+          import Quartz, subprocess
+          print("DISPLAY asleep", Quartz.CGDisplayIsAsleep(Quartz.CGMainDisplayID()), "locked", (Quartz.CGSessionCopyCurrentDictionary() or {}).get("CGSSessionScreenIsLocked"))
+          for w in Quartz.CGWindowListCopyWindowInfo(1, 0): print("WIN", w["kCGWindowLayer"], w["kCGWindowOwnerName"], w.get("kCGWindowAlpha"), dict(w["kCGWindowBounds"]))
+          P
+          stop=$((SECONDS+1080))
+          for n in $(seq 1 60); do
+            [ $SECONDS -lt $stop ] || break
+            rm -f "$JARVIS_PICTURES"/*.png
+            python -m pytest -q --tb=short -o faulthandler_timeout=100 -o faulthandler_exit_on_timeout=true tests/test_real_mac_window.py::test_the_ball_and_the_note > out.txt 2>&1 & p=$!
+            for s in $(seq 1 120); do kill -0 $p 2>/dev/null || break; python look.py > now.txt 2>/dev/null; [ -f before.txt ] && [ $((s % 3)) != 0 ] || cp now.txt before.txt; cat now.txt > last-$((s % 6)).txt; sleep 0.5; done
+            echo "START $n: $(tail -1 out.txt)"
+            if ! grep -q "1 passed" out.txt; then
+              grep "^E  \|^Timeout" out.txt | head -4
+              for i in 0 1 2 3 4 5; do echo "-- seen $i"; cat last-$i.txt; done
+              python - <<'P'
+          import glob
+          from PIL import Image
+          for f in sorted(glob.glob("/Users/runner/work/_temp/mac/*.png")):
+              im = Image.open(f).convert("RGB"); c = im.resize((64, 36)).getcolors(9999); print("PIC", f.split("/")[-1], im.size, sorted(c, reverse=True)[:5])
+          P
+              mkdir -p "$RUNNER_TEMP/bad/$n"; cp "$JARVIS_PICTURES"/*.png "$RUNNER_TEMP/bad/$n/" || true
+            fi
+            pkill -9 TextEdit; sleep 1
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: "bad-${{ matrix.first }}", path: "${{ runner.temp }}/bad", if-no-files-found: ignore, retention-days: 1}
