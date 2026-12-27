@@ -225,10 +225,11 @@ def test_the_program(tmp_path: Path) -> None:
         assert subprocess.run(start, env=env, timeout=60).returncode == 0
         assert windows().count("JARVIS") == 1, "a second start opened a second window"
     finally:
-        running.terminate()
-        running.wait(15)
+        running.terminate()  # like signing out
+        ended = running.wait(30)
         for log in tmp_path.glob("logs/*.log"):
             print(log.name, log.read_text(encoding="utf-8")[-4000:])
+    assert ended == 0, "it did not close by itself"
 
 
 def test_what_it_says_is_heard() -> None:

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import signal
 import sys
 from datetime import datetime
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -116,3 +119,19 @@ def test_countdown_text() -> None:
     assert gui.countdown_text(119.7) == "1:59"
     assert gui.countdown_text(5) == "0:05"
     assert gui.countdown_text(-3) == "0:00"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows ends programs in another way")
+def test_signing_out_closes_it_like_a_person_does() -> None:
+    before = {kind: signal.getsignal(kind) for kind in (signal.SIGTERM, signal.SIGHUP)}
+    asked: list[str] = []
+    root = SimpleNamespace(after=lambda _ms, do: do())
+    window: Any = SimpleNamespace(root=root, shut_down=lambda: asked.append("closed"))
+    try:
+        gui.end_when_told(window)
+        signal.raise_signal(signal.SIGTERM)
+        assert asked == ["closed"]
+        assert signal.getsignal(signal.SIGTERM) == signal.SIG_DFL  # the next one ends it at once
+    finally:
+        for kind, what in before.items():
+            signal.signal(kind, what)

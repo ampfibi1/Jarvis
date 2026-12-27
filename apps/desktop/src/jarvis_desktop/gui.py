@@ -17,6 +17,7 @@ import http.client
 import json
 import logging
 import os
+import signal
 import sys
 import threading
 import time
@@ -1941,6 +1942,22 @@ class JarvisWindow:
         self.shut_down()
 
 
+def end_when_told(window: JarvisWindow) -> None:
+    """Signing out ends programs with a signal. On a Mac, Tk answers it by closing its windows
+    at once, in the middle of whatever is being drawn, and can then hang for ever. JARVIS
+    closes the way it does for a person. A second signal ends it on the spot."""
+    if sys.platform == "win32":
+        return
+
+    def end(_kind: int, _frame: object) -> None:
+        signal.signal(signal.SIGTERM, signal.SIG_DFL)
+        signal.signal(signal.SIGHUP, signal.SIG_DFL)
+        window.root.after(0, window.shut_down)
+
+    signal.signal(signal.SIGTERM, end)
+    signal.signal(signal.SIGHUP, end)
+
+
 Owner = Literal["ours", "other", "silent", "nobody"]
 
 
@@ -2206,6 +2223,7 @@ def main(argv: list[str] | None = None) -> int:
     root = tk.Tk(className="Jarvis")  # Linux finds the icon of the taskbar with it
     controller = Controller(settings, runtime)
     window = JarvisWindow(root, controller, runtime)
+    end_when_told(window)  # after Tk, which has its own answer
     window.server_failed = lambda: bool(failures) or not server.is_alive()
     runtime.state.open_ai_setup = window.ai_wanted.set
     window.watch_ai_requests()

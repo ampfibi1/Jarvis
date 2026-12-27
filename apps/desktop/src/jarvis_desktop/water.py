@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import logging
 import sys
+import time
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import cache
@@ -26,6 +27,7 @@ class Studio:
         self._hand = ThreadPoolExecutor(1, thread_name_prefix="water")
         self._painter: Painter | None = None
         self._tried = False
+        self._took = 0.0  # seconds, for the last picture
         self._plain = False  # it went wrong once: draw in the simplest way
 
     def _open(self) -> Painter | None:
@@ -45,7 +47,19 @@ class Studio:
 
     def ask(self, draw: Callable[..., Any], *how: Any) -> Future[Any]:
         """``draw(painter, *how)`` as soon as possible."""
-        return self._hand.submit(self._draw, draw, how)
+        return self._hand.submit(self._timed, draw, how)
+
+    def at_rest(self, ms: int) -> int:
+        """How long to wait before the next picture while nothing happens. Without a graphics
+        chip the processor draws, and then the water gets a quarter of one core at most."""
+        return ms if self._took < 0.04 else max(ms, min(2000, round(self._took * 4000)))
+
+    def _timed(self, draw: Callable[..., Any], how: tuple[Any, ...]) -> Any:
+        began = time.perf_counter()
+        try:
+            return self._draw(draw, how)
+        finally:
+            self._took = time.perf_counter() - began
 
     def _draw(self, draw: Callable[..., Any], how: tuple[Any, ...]) -> Any:
         """The graphics driver may go away (an update, a crash), or give wrong pictures:

@@ -133,13 +133,19 @@ jobs:
           done
           defaults write -g NSQuitAlwaysKeepsWindows -bool false
           for tests in tests/test_real_mac_window.py tests/test_real_mac.py; do
-            python -m pytest -q -rsP -o faulthandler_timeout=200 \
+            python -m pytest -q -rsP -o faulthandler_timeout=400 \
               -o faulthandler_exit_on_timeout=true "$tests" || failed=1
           done
           exit ${failed:-0}
       - name: Tests
         if: always()
-        run: python -m pytest -q
+        timeout-minutes: 15
+        run: | # the note by itself: Tk on a Mac hangs when one program starts it many times
+          for tests in tests/test_note.py "tests --ignore=tests/test_note.py"; do
+            python -m pytest -q -o faulthandler_timeout=120 \
+              -o faulthandler_exit_on_timeout=true $tests || failed=1
+          done
+          exit ${failed:-0}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
