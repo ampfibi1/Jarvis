@@ -215,25 +215,34 @@ def _entry(ctx: ToolContext, app_id: str) -> Any:
         raise ToolError(ErrorCode.APP_NOT_ALLOWED, "app is not in the allowlist") from None
 
 
+NEW_WINDOW_WAIT_S = 1.5
+
+
+def _is_of(window: WindowInfo, app: InstalledApp) -> bool:
+    """Told by the path, on a Mac: an app is a folder there, with its program inside."""
+    return app.launch_id.endswith(".app") and (window.image_path or "").startswith(
+        app.launch_id + "/"
+    )
+
+
 def _open_from_catalog(ctx: ToolContext, app: InstalledApp) -> dict[str, Any]:
     before = {w.hwnd for w in ctx.adapter.list_windows()}
     fg = ctx.adapter.active_window()
     ctx.adapter.launch_app(app.launch_id)
     deadline = time.monotonic() + ctx.launch_wait_s
+    reuse = min(deadline, time.monotonic() + NEW_WINDOW_WAIT_S)
     while time.monotonic() < deadline:
         _check_abort(ctx)
         new = [w for w in ctx.adapter.list_windows() if w.hwnd not in before]
         if new:
             return {"app": app.app_id, "new_window": True, **_focus(ctx, new[0])}
         active = ctx.adapter.active_window()
-        if active is not None and (fg is None or active.hwnd != fg.hwnd):
-            # Already running: Windows brought its window to the front.
+        there = active is not None and time.monotonic() >= reuse and _is_of(active, app)
+        if active is not None and (there or fg is None or active.hwnd != fg.hwnd):
+            # Already running: its window came to the front, or was there all the time.
             return {"app": app.app_id, "new_window": False, "focused": window_dict(active)}
         time.sleep(ctx.poll_interval_s)
     return {"app": app.app_id, "new_window": False, "note": "started, but no new window appeared"}
-
-
-NEW_WINDOW_WAIT_S = 1.5
 
 
 def open_application(ctx: ToolContext, args: AppArgs) -> dict[str, Any]:

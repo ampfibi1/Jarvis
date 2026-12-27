@@ -140,7 +140,11 @@ def test_the_ball_and_the_note(root: Any) -> None:
                 turn(root, 0.08)
             turn(root, 0.4)
 
-        editor = front()
+        for _ in range(200):  # the very first start of a program takes long
+            editor = front()
+            if editor != os.getpid():
+                break
+            turn(root, 0.1)
         assert editor != os.getpid()
         click(x, y)
         assert opened, "a click on the ball does nothing"

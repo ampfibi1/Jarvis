@@ -191,12 +191,26 @@ class MacDesktopAdapter(ScreenPictures):  # pragma: no cover - needs a real Mac
                 self._ax.set(window, "AXMain", True)
             self._ax.set(self._ax.app(win.pid), "AXFrontmost", True)
         deadline = time.monotonic() + timeout_s
+        in_front = False
         while time.monotonic() < deadline:
             active = self.active_window()
-            if active is not None and active.hwnd == hwnd:
+            in_front = active is not None and active.hwnd == hwnd
+            # It has the keys a moment before it lies over the others. Until then a click
+            # would still land in the window that covers it.
+            if in_front and win.pid == self._top_pid():
                 return True
             time.sleep(0.05)
-        return False
+        return in_front
+
+    def _top_pid(self) -> int:
+        """The program whose ordinary window lies over all others."""
+        import objc
+
+        with objc.autorelease_pool():
+            for window in self._windows():
+                if window.get("kCGWindowLayer") == _NORMAL_LAYER:
+                    return int(window["kCGWindowOwnerPID"])
+        return 0
 
     # -- programs ----------------------------------------------------------
     def launch(self, exe: Path, url: str | None = None) -> int:

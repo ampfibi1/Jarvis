@@ -13,6 +13,7 @@ import threading
 import time
 from collections.abc import Callable, Iterator
 from functools import partial
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
@@ -158,7 +159,29 @@ def test_a_browser_tells_its_page(desktop: Any, browsers: set[str], app: str) ->
     scope = scope_of(adapter, active)
     assert scope is not None and scope.kind == "website" and scope.name == "example.com"
     assert "Example Domain" in run(desktop, "read_window")["text"]
-    assert any(e.role == "link" for e in look(desktop)), told(look(desktop))
+    # A page of our own: others change.
+    page = b"<title>Rooms</title><h1>Rooms</h1><a href='/kitchen'>To the kitchen</a>"
+    seen: list[str] = []
+
+    class Site(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html")
+            self.end_headers()
+            self.wfile.write(page)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Site) as site:
+        threading.Thread(target=site.serve_forever, daemon=True).start()
+        names = {"safari": "Safari", "chrome": "Google Chrome", "firefox": "Firefox"}
+        address = f"http://127.0.0.1:{site.server_port}/"
+        subprocess.run(["open", "-a", names[app], address], check=True, timeout=60)
+        kitchen = partial(filter, lambda e: e.name == "To the kitchen")
+        link = wait_for(lambda: adapter.active_window() and list(kitchen(look(desktop))), 30)
+        assert link and link[0].role == "link", told(look(desktop))
+        run(desktop, "click_element", element=link[0].ref)
+        assert wait_for(lambda: "/kitchen" in seen, 10), seen
+        site.shutdown()
 
 
 def test_a_terminal_is_never_opened_nor_allowed_for_a_whole_task(desktop: Any) -> None:
