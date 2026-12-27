@@ -106,7 +106,8 @@ common = dict(
     pathex=["../apps/desktop/src"],
     hiddenimports=hidden,
     datas=datas,
-    excludes=["pytest", "mypy", "ruff"],
+    # On a Mac, the part of mss for Linux brings whatever X11 the building Mac happens to have.
+    excludes=["pytest", "mypy", "ruff"] + (["mss.linux"] if sys.platform == "darwin" else []),
 )
 
 cli = Analysis(["../apps/desktop/src/jarvis_desktop/main.py"], **common)

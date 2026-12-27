@@ -5,6 +5,7 @@ The window is never shown: it stays withdrawn, and nothing outside it is touched
 
 from __future__ import annotations
 
+import contextlib
 import sys
 import threading
 import time
@@ -77,7 +78,8 @@ def _window(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[gui.Jar
     w.saved = saved  # type: ignore[attr-defined]
     yield w
     kit._pictures.clear()
-    root.destroy()
+    with contextlib.suppress(tk.TclError):  # a Mac may have cleared a command away already
+        root.destroy()
 
 
 @pytest.fixture(autouse=True)
