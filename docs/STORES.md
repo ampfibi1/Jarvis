@@ -33,7 +33,7 @@ For each version:
 
 1. Take `JARVIS.msix` from the build of `main` and upload it. The reserved name is lost when nothing is submitted within three months.
 2. Privacy policy: `https://github.com/ampfibi1/Jarvis/blob/main/docs/PRIVACY.md`
-3. When asked why it needs **runFullTrust**: *"JARVIS is a desktop assistant. It reads the buttons of other windows through UI Automation and clicks and types for the user, who approves it in the app or on a paired phone. This needs a full-trust desktop app."*
+3. When asked why it needs **runFullTrust**: *"JARVIS is a desktop assistant. It reads the buttons of other windows through UI Automation and clicks and types to do what the user said or sent from a paired phone. The user can stop it at any time, or let it ask before every click. This needs a full-trust desktop app."*
 4. Notes for the testers (**Additional Testing Information**): *"No account is needed. Without an AI key: scan the QR code with a phone; it opens a web page that shows the PC. Type 'open notepad' there. With a free Google Gemini key: press 'Use this PC', open 'Talking and AI' and follow the steps, then press 'Talk'. Emergency stop: Ctrl+Alt+Shift+S. Do not run JARVIS as administrator."*
 5. Say that the app uses **live generative AI** where the form asks for it. The [Store's rules](https://learn.microsoft.com/en-us/windows/apps/publish/store-policies) (11.16) also want this in the description, and a way to report bad answers: **Settings → Report a bad answer** in JARVIS. Read these reports and act on them.
 6. Pictures: PNG, [at least 1366 x 768](https://learn.microsoft.com/en-us/windows/apps/publish/publish-your-app/msix/screenshots-and-images), with invented data only.
@@ -44,7 +44,7 @@ Description (the first paragraph has to say what the app depends on, rule 10.2.4
 >
 > Say or type what you want, and JARVIS does it on your PC: it opens apps, presses the right buttons, fills in forms and checks that it worked. Use the microphone of the PC, or your phone as a remote from anywhere. The phone needs no app: it scans a code and opens a web page.
 >
-> You stay in control. JARVIS asks before risky steps, the microphone is on only after you press Talk, and Ctrl+Alt+Shift+S stops everything.
+> You stay in control. The microphone is on only after you press Talk, and Ctrl+Alt+Shift+S stops everything. JARVIS does what you say at once, also when it sends, pays or deletes something. If you want to allow each step first, switch on "Ask before every click".
 >
 > JARVIS uses live generative AI. Its answers can be wrong, so check important results. While a task runs, pictures of your screen are sent to the AI service you chose. Report a bad answer under Settings.
 >
