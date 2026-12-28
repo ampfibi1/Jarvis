@@ -46,7 +46,9 @@ def test_pages_open_outside_the_package(monkeypatch) -> None:
     monkeypatch.setattr(package.webbrowser, "open", opened.append)
     package.open_page("https://example.com/a?b=1")
     monkeypatch.setattr(package, "family_name", lambda: "JARVIS_x")
-    package.open_page("https://example.com/a?b=1")
+    package.open_page('https://example.com/a?b=1,2"c')
     assert opened[0] == "https://example.com/a?b=1"
-    assert opened[1][0].lower().endswith(r"\explorer.exe")  # type: ignore[index]
-    assert opened[1][1:] == ["https://example.com/a?b=1"]  # type: ignore[index]
+    # Without the quotes Explorer takes "=" and "," for its own options and opens no page.
+    program, address = str(opened[1]).split('" "')
+    assert program.lower().endswith(r"\explorer.exe") and program.startswith('"')
+    assert address == 'https://example.com/a?b=1,2%22c"'

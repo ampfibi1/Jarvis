@@ -37,15 +37,16 @@ def is_packaged() -> bool:
     return family_name() is not None
 
 
-def start(argv: Sequence[str], cwd: Path | None = None, flags: int = 0) -> int:
-    """Start a program without a shell and return its process id."""
+def start(argv: Sequence[str] | str, cwd: Path | None = None, flags: int = 0) -> int:
+    """Start a program without a shell and return its process id. Text is a whole command line
+    of Windows, for a program that wants its quotes in a certain way."""
     env = None
     if sys.platform != "win32":
         from jarvis_desktop.tools.linux_apps import clean_env
 
         env = clean_env()
     return subprocess.Popen(  # noqa: S603
-        list(argv),
+        argv if isinstance(argv, str) else list(argv),
         shell=False,
         cwd=cwd,
         close_fds=True,
@@ -62,7 +63,10 @@ def start(argv: Sequence[str], cwd: Path | None = None, flags: int = 0) -> int:
 def open_page(url: str) -> None:
     """In the person's own browser, also from the Store version."""
     if is_packaged():
-        start([str(Path(os.environ["SYSTEMROOT"]) / "explorer.exe"), url])
+        explorer = Path(os.environ["SYSTEMROOT"]) / "explorer.exe"
+        # Without quotes Explorer takes "=" and "," for its own options and opens no page.
+        address = url.replace('"', "%22")
+        start(f'"{explorer}" "{address}"')
     elif sys.platform == "darwin":
         start(["/usr/bin/open", url])
     elif sys.platform == "linux" and (opener := shutil.which("xdg-open")):
