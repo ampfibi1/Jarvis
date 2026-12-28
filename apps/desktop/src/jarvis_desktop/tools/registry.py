@@ -74,6 +74,7 @@ class ToolContext:
     screenshot_max_width: int = 1600
     launch_wait_s: float = 10.0
     site_wait_s: float = 3.0
+    typed_wait_s: float = 1.0  # until typed text is in its box, on a slow PC
     poll_interval_s: float = 0.25
     click_gap_s: float = 0.1
     # Start-menu apps beyond the allowlist, by id (see security/catalog.py).
@@ -437,7 +438,16 @@ def type_into(ctx: ToolContext, args: TypeIntoArgs) -> dict[str, Any]:
     ctx.adapter.type_text(args.text)
     time.sleep(ctx.click_gap_s)
     hwnd = ctx.seen[0] if ctx.seen else 0
-    after = [e for e in ctx.adapter.ui_elements(hwnd) if e.same_control(box) and e.rect == box.rect]
+    wanted = " ".join(args.text.split())
+    deadline = time.monotonic() + ctx.typed_wait_s
+    while True:
+        found = ctx.adapter.ui_elements(hwnd)
+        after = [e for e in found if e.same_control(box) and e.rect == box.rect]
+        # Some boxes never show it as it was typed, like the one for a password.
+        there = any(wanted in " ".join(e.value.split()) for e in after)
+        if there or time.monotonic() >= deadline:
+            break
+        time.sleep(ctx.poll_interval_s)
     return {
         "typed_into": box.label(),
         "box_now_contains": after[0].value if len(after) == 1 else "unknown; look at the screen",
