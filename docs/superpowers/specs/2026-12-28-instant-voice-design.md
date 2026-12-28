@@ -1,6 +1,6 @@
 # Simple spoken commands run at once
 
-Date: 2026-12-28. Status: waiting for the owner's approval.
+Date: 2026-12-28. Status: approved by the owner on 2026-12-28.
 
 **(D)** = decided by the owner. **(C)** = a call made while writing this, open to correction.
 
@@ -76,10 +76,13 @@ an accent costs time, not function. The owner tries it with their own voice befo
 - Sites come from a fixed list of well-known names with fixed https addresses. They open without an
   OK: the address is not made by the AI, so nothing can leak through it. The AI's own choice of an
   address is still checked as before. (C)
-- "Open WhatsApp" or "open Spotify" opens the program if it is installed, else the website. Facebook,
+- "Open WhatsApp", "open Spotify" and a few more that people mostly use as a program (Discord,
+  Telegram, Slack, Zoom) open the program if it is installed, else the website. Facebook,
   YouTube, Google and Gmail are always the website. (C)
 - Opening an installed app by its exact name needs no OK any more when the person said or typed
-  exactly that. Blocked programs stay blocked. (C)
+  exactly that. Other AI programs can also give JARVIS tasks (MCP), and look like text typed at
+  the PC. So this holds for what is said, and for what comes from a phone. Blocked programs stay
+  blocked. (C)
 - The page opens first; "Done" is said afterwards.
 
 **The default browser**
