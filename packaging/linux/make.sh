@@ -43,7 +43,7 @@ Section: utils
 Priority: optional
 Homepage: https://github.com/ampfibi1/Jarvis
 Description: Tell your PC what to do, by voice or from your phone
- JARVIS sees the screen, clicks and types for you, and asks before risky steps.
+ JARVIS sees the screen, clicks and types for you. STOP works at any time.
  It needs a desktop with X11 (Xorg); on Wayland it cannot control other programs.
 END
 dpkg-deb --root-owner-group -Zxz --build "$deb" "$dist/JARVIS-Linux.deb"
