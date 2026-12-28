@@ -452,8 +452,7 @@ def test_connection_lost_pauses_task(ai_state, ai, provider, adapter) -> None:
     wait_until(ai, task_state("connection_lost"))
     assert not [c for c in adapter.calls if c[0] == "type_text"]
     cmd(ai, "task.resume", {"task_id": tid})
-    allow(ai)
-    wait_until(ai, task_state("completed"))
+    wait_until(ai, task_state("completed"))  # a phone's own task asks nothing
 
 
 def test_restart_marks_running_tasks_failed(executor, ai_state) -> None:

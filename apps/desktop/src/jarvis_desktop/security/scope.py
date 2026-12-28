@@ -125,6 +125,17 @@ _EVERY_STEP = {
     "electron",
     "webkitwebprocess",
 }
+# Of these, the ones a person may let JARVIS use with their voice alone: settings, files, the
+# desktop, and frames around other apps. The others protect the PC, or start any program.
+_ORDINARY = {
+    *(FRAME_HOST, "systemsettings.exe", "electron", "webkitwebprocess"),
+    *("system-settings", "system-preferences", "finder", "dock", "shortcuts", "app-store"),
+    *("gnome-control-center", "systemsettings", "systemsettings5", "cinnamon-settings"),
+    *("xfce4-settings-manager", "mate-control-center", "lxqt-config", "gnome-tweaks"),
+    *("gnome-shell", "cinnamon", "plasmashell", "kwin_x11", "xfdesktop"),
+    *("xfce4-panel", "mate-panel", "lxqt-panel", "lxpanel"),
+    *("nautilus", "nemo", "nemo-desktop", "caja", "thunar", "dolphin", "pcmanfm", "pcmanfm-qt"),
+}
 _INSTALLER = re.compile(r"setup|install|unins|update(r|service)?\.exe$|\.tmp$|^systemproperties")
 _DEFAULT_PORTS = {"https": 443, "http": 80}
 
@@ -154,6 +165,23 @@ def scope_of(adapter: DesktopAdapter, win: WindowInfo | None) -> Scope | None:
     if len(pages) != 1 or (page := pages.pop()) is None:
         return None
     return Scope("website", (*who, page[0]), page[1])
+
+
+def guards_the_pc(adapter: DesktopAdapter, win: WindowInfo) -> bool:
+    """Security, passwords, installers, command lines and menus that start any program."""
+    program = adapter.program(win)
+    process = (program.process if program else "") or win.process_name.lower()
+    if process in _ORDINARY:
+        return False
+    return process in _EVERY_STEP or is_blocked(process) or _INSTALLER.search(process) is not None
+
+
+def place_of(adapter: DesktopAdapter, win: WindowInfo) -> str:
+    """The program in front, or the address of the page a browser shows."""
+    if win.process_name.lower() not in BROWSER_PROCESSES:
+        program = adapter.program(win)
+        return (program.process if program else "") or win.process_name.lower()
+    return " ".join(adapter.page_addresses(win.hwnd))
 
 
 def own_pages(

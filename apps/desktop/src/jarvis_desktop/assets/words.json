@@ -44,7 +44,7 @@
     "A phone, a tablet or another computer can see and control this PC.": ["Un teléfono, una tableta u otro ordenador pueden ver y controlar este PC.", "يمكن لهاتف أو جهاز لوحي أو كمبيوتر آخر رؤية هذا الكمبيوتر والتحكم فيه.", "फ़ोन, टैबलेट या दूसरा कंप्यूटर इस PC को देख और चला सकता है।"],
     "Safety": ["Seguridad", "الأمان", "सुरक्षा"],
     "Ask before every click": ["Preguntar antes de cada clic", "السؤال قبل كل نقرة", "हर क्लिक से पहले पूछें"],
-    "Off: JARVIS asks once for each app in a task, and before every risky step": ["Desactivado: JARVIS pregunta una vez por cada app en una tarea y antes de cada paso delicado", "عند الإيقاف: يسأل JARVIS مرة واحدة لكل تطبيق في المهمة وقبل كل خطوة خطرة", "बंद: JARVIS एक काम में हर ऐप के लिए एक बार और हर जोखिम वाले कदम से पहले पूछता है"],
+    "Off: what you say is done at once. JARVIS asks only before it sends, pays or deletes": ["Desactivado: lo que dices se hace al momento. JARVIS solo pregunta antes de enviar, pagar o borrar", "عند الإيقاف: يُنفَّذ ما تقوله فورًا. يسأل JARVIS فقط قبل أن يرسل أو يدفع أو يحذف", "बंद: आप जो कहते हैं वह तुरंत होता है। JARVIS सिर्फ़ भेजने, भुगतान करने या मिटाने से पहले पूछता है"],
     "From your phone": ["Desde tu teléfono", "من هاتفك", "आपके फ़ोन से"],
     "JARVIS on this PC": ["JARVIS en este PC", "JARVIS على هذا الكمبيوتر", "इस PC पर JARVIS"],
     "Version": ["Versión", "الإصدار", "वर्ज़न"],

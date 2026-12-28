@@ -46,7 +46,8 @@ from jarvis_desktop.orchestration.words import REMEMBER_RE, RISKY_CLICK_RE, SAVE
 from jarvis_desktop.protocol.envelopes import ErrorCode
 from jarvis_desktop.security.apps import BROWSER_PROCESSES
 from jarvis_desktop.security.policy import Verdict, decide
-from jarvis_desktop.security.scope import Scope, scope_of
+from jarvis_desktop.security.scope import Scope, guards_the_pc, place_of, scope_of
+from jarvis_desktop.security.spoken import cannot_undo
 from jarvis_desktop.storage.audit import redact_args, truncate_title
 from jarvis_desktop.storage.database import Database
 from jarvis_desktop.storage.routines import MAX_NAME, RoutineError, RoutineStore
@@ -137,6 +138,9 @@ class Task:
     routine: dict[str, Any] | None = None  # the saved steps this task repeats
     # Apps and websites the user allowed for this task -> the phone the OK came from.
     allowed: dict[Scope, str | None] = field(default_factory=dict)
+    # The text box or button used last, as the program names it, and its window. Forgotten
+    # when the cursor may have moved on.
+    box: tuple[int, str] | None = None
     # control flags
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     cancel_requested: bool = False
@@ -157,6 +161,12 @@ class Task:
             "origin_device": self.origin_name,
             "can_save": self.can_save,
         }
+
+    @property
+    def by_person(self) -> bool:
+        """Spoken, or from a connected phone. Other AI programs send text from this PC
+        (mcp.py)."""
+        return self.source == "voice" or self.origin_device is not None
 
     @property
     def can_save(self) -> bool:
@@ -816,12 +826,16 @@ class TaskManager:
             return self._fail_step(task, step, "POLICY_DENIED", decision.reason)
         needs_approval = decision.verdict is Verdict.REQUIRE_APPROVAL
         reason = decision.reason
-        extra = self._ai_extra_approval(tool, clean, f"{english} {step.description}")
-        # Other AI programs send text from this PC (mcp.py). A voice or a phone is a person,
-        # who named this app: asking them again would only be slow.
-        by_person = task.source == "voice" or task.origin_device is not None
-        if actor == "instant" and tool == "open_application" and by_person:
-            extra = None
+        words = f"{english} {step.description}"
+        by_person = task.by_person and self.click_approval != "always"
+        extra = None if by_person else self._ai_extra_approval(tool, clean, words)
+        approved_by: str | None = None
+        if by_person:
+            if needs_approval:
+                needs_approval, approved_by = False, "own_words"
+            extra = await asyncio.to_thread(self._person_asked, task, tool, clean, words, actor)
+            if extra is not None:
+                approved_by = None
         if extra is not None:
             needs_approval, reason = True, extra
         scope: Scope | None = None
@@ -831,7 +845,7 @@ class TaskManager:
             if opened is not None:
                 offer = {"kind": "app", "name": opened.name, "opens": True}
         # A fixed phrase is the user's own words for exactly this action.
-        elif not needs_approval and tool in WORKS_IN_APP and actor != "instant":
+        elif not (needs_approval or by_person) and tool in WORKS_IN_APP and actor != "instant":
             if self.click_approval != "risky":
                 scope = await asyncio.to_thread(self._scope_in_front)
                 needs_approval = scope is None or scope not in task.allowed
@@ -842,7 +856,6 @@ class TaskManager:
                 where = "on" if scope.kind == "website" else "in"
                 reason = f"JARVIS has not worked {where} {scope.name} in this task yet"
 
-        approved_by: str | None = None
         if needs_approval and self.executor.full_access:
             # JARVIS's own window and page hold its switches: there it still asks.
             own = spec.is_input and await asyncio.to_thread(self._own_in_front)
@@ -898,6 +911,9 @@ class TaskManager:
         step.started_at = _now()
         self._step_event(task, step)
         self._update(task, "executing")
+        seen = self.executor.ctx.seen
+        target = seen_element(self.executor.ctx, int(clean.get("element", 0)))
+        used = (seen[0], target.name) if seen is not None and target is not None else None
         try:
             result = await self.executor.invoke(
                 tool,
@@ -917,6 +933,10 @@ class TaskManager:
                 self._step_event(task, step)
                 return True, None
             return self._fail_step(task, step, e.code.value, e.message)
+        if tool in ("click_element", "type_into"):
+            task.box = used
+        elif tool != "keyboard_type" and spec.is_input:
+            task.box = None
         if opens and offer is not None:
             await self._allow_opened(task, str(offer["name"]), result, opener)
         step.state = "succeeded"
@@ -943,7 +963,8 @@ class TaskManager:
         )
         return True, None
 
-    def _own_in_front(self) -> bool:
+    def _own_in_front(self, certain: bool = False) -> bool:
+        """``certain``: not only because the browser does not say which page it shows."""
         adapter = self.executor.ctx.adapter
         win = adapter.active_window()
         if win is None or win.pid == os.getpid():
@@ -951,6 +972,8 @@ class TaskManager:
         if win.process_name.lower() not in BROWSER_PROCESSES:
             return False
         scope = scope_of(adapter, win)  # None: the browser does not say which page it is
+        if scope is None and certain:
+            return "jarvis" in win.title.lower()
         return scope is None or scope.key[-1] in self.own_pages
 
     def _scope_in_front(self) -> Scope | None:
@@ -1052,6 +1075,29 @@ class TaskManager:
             if host not in self.url_allowlist:
                 return f"opening {host or 'this site'} (not on the trusted list) can share data"
         return None
+
+    def _person_asked(
+        self, task: Task, tool: str, args: dict[str, Any], words: str, actor: str
+    ) -> str | None:
+        """Why a person's own task still needs an OK for this step (security/spoken.py)."""
+        ctx = self.executor.ctx
+        place = box = ""
+        if TOOLS[tool].is_input and actor != "instant":
+            window = ctx.adapter.active_window()
+            if self._own_in_front(certain=True):
+                return "JARVIS asks before every step in its own window"
+            if window is not None and guards_the_pc(ctx.adapter, window):
+                return "JARVIS asks before every step in a window that protects this PC"
+            if window is not None and args.get("key") == "enter":
+                place = place_of(ctx.adapter, window)
+            if window is not None and task.box is not None and task.box[0] == window.hwnd:
+                box = task.box[1]
+        refs = args["elements"] if tool == "click_sequence" else [args.get("element")]
+        targets = [e for r in refs if r is not None and (e := seen_element(ctx, int(r)))]
+        said = " | ".join([task.instruction, *task.said, *task.answers])
+        return cannot_undo(
+            tool, args, words, said, targets, box, place, frozenset(self.url_allowlist)
+        )
 
     def _approval_context(self, tool: str, args: dict[str, Any]) -> dict[str, Any]:
         """Facts captured by the agent (not written by the model) shown with an

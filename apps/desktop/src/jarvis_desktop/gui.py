@@ -1521,7 +1521,9 @@ class JarvisWindow:
             tr("Ask before every click"),
             tr("Not used with full access")
             if self.full_access
-            else tr("Off: JARVIS asks once for each app in a task, and before every risky step"),
+            else tr(
+                "Off: what you say is done at once. JARVIS asks only before it sends, pays or deletes"
+            ),
             self.c.settings.ai_click_approval == "always",
             self.toggle_ask_each,
         )

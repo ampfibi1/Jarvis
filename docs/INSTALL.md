@@ -163,7 +163,7 @@ You do not have to take our word for it. Every file is built in public by GitHub
 
 - **Language:** under **Settings → Language**, on the phone and in the JARVIS window, choose English, Español, العربية or हिन्दी. JARVIS then listens for that language, answers in it, and the app itself is in it. **Automatic** understands any language and answers in the same one; the app stays in English. Each device keeps its own choice. The PC reads answers aloud only if Windows has a voice for the language; the settings offer to add one.
 - **Tap the round button and just talk** in your own language, e.g. *"open Edge and search weather in Dhaka"*, *"notepad khulo ar likho ami bhalo achi"*. When you stop speaking, JARVIS does it on the PC while you watch the screen on your phone, then says what it did and listens again. Tap the button again to end; it also stops listening after 15 seconds of silence.
-- JARVIS says *"I need your OK"* and shows an **Approve** card before it sends, submits, deletes or opens a website. Nothing like that happens without your tap.
+- JARVIS says *"I need your OK"* and shows an **Approve** card before it sends, submits, pays or deletes something. Everything else you say is done at once.
 - The **keyboard button** lets you type an instruction instead.
 - **Tap the PC screen** (or **Remote control**), then **Take control** to drive the PC yourself, like AnyDesk. The AI pauses while you have control.
   - **Touchpad** under the screen, like a laptop's: drag one finger to move the mouse (an orange dot shows where it is), tap to click, tap with two fingers to right-click, drag two fingers up or down to scroll. The picture refreshes right after each click or scroll.

@@ -81,7 +81,7 @@ In backend terms: `api/app.py` is the controller, `Executor` is the service, `po
 | `open_website` | `site` (id from the built-in list) | allow |
 | `open_url` | `app` (browser with `accepts_url`), `url` (https only) | allow for manual use |
 
-When the **AI** proposes a step, extra rules apply on top of this table: working in an app or on a website needs one OK per task (`security/scope.py`); risky or unnamed buttons, clicks by position, Space, Delete and single characters need approval each time; and `open_url` needs approval unless the host is on `JARVIS_AI_URL_ALLOWLIST`. Approval comes from the phone or the CLI and is bound to a hash of the exact step. There are no shell, file, drag or close-window tools.
+A task that a person spoke, or sent from a paired phone, runs without questions, except before what cannot be undone and in windows that protect the PC (`security/spoken.py`). When the **AI** proposes a step in any other task, extra rules apply on top of this table: working in an app or on a website needs one OK per task (`security/scope.py`); risky or unnamed buttons, clicks by position, Space, Delete and single characters need approval each time; and `open_url` needs approval unless the host is on `JARVIS_AI_URL_ALLOWLIST`. Approval comes from the phone or the CLI and is bound to a hash of the exact step. There are no shell, file, drag or close-window tools.
 
 ### Task loop (Phase 2)
 
@@ -112,7 +112,7 @@ The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an inst
 | Plan up front vs step by step | Full `TaskPlan` vs one action per call | **One action per call.** The screen changes after each action; a fixed plan goes stale and is harder to approve safely. Costs more requests on the free tier. |
 | OpenCode free models | Support them like OpenRouter vs leave out | **Left out.** Its docs say free chat models require OpenCode itself (checked 2026-12-24). |
 | Live API voice | Gemini Live streaming vs record-then-transcribe | **Record then transcribe.** Fits free-tier limits, keeps the key on the PC, and lets the user correct the transcript before anything runs. |
-| Click approval | Only "risky" clicks (by model description) vs all clicks | **Once per app or website and task, plus every risky step** (`app`, since 0.9). Asking before every click (`always`, the default until 0.8) meant one question per click, too many for a longer task. It stays as a switch in the PC window. `risky` is an opt-in in the settings file. |
+| Click approval | Only "risky" clicks (by model description) vs all clicks | **For a person's own task only before what cannot be undone** (since 0.17); for tasks from other AI programs once per app or website and task, plus every risky step (`app`, since 0.9). Asking before every click (`always`, the default until 0.8) meant one question per click, too many for a longer task. It stays as a switch in the PC window. `risky` is an opt-in in the settings file. |
 | Screen view | Video stream vs on-demand JPEG | **On-demand JPEG every 2 s** while the screen view is open. No extra transport, works over the same socket, cheap. |
 
 ## 5. Deliberately deferred
