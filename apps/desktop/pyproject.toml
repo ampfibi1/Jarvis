@@ -31,6 +31,7 @@ windows = [
     "pillow==13.0.0",
     "keyring==25.7.0",
     "comtypes==1.5.1; sys_platform == 'win32'",  # UI Automation: read buttons and text by name
+    "vosk==0.3.44",  # hears short commands without the internet
 ]
 # The same for Linux with X11.
 linux = [
@@ -39,6 +40,7 @@ linux = [
     "keyring==25.7.0",
     "python-xlib==0.33",  # windows, mouse and keyboard
     "jeepney==0.9.0",  # D-Bus: read buttons and text by name
+    "vosk==0.3.44",  # hears short commands without the internet
 ]
 # The same for a Mac.
 mac = [
@@ -48,6 +50,7 @@ mac = [
     "pyobjc-framework-Quartz==13.1; sys_platform == 'darwin'",  # windows, mouse, keyboard
     "pyobjc-framework-ApplicationServices==13.1; sys_platform == 'darwin'",  # buttons by name
     "pyobjc-framework-Cocoa==13.1; sys_platform == 'darwin'",
+    "vosk==0.3.44",  # hears short commands without the internet
 ]
 packaging = [
     "pyinstaller==6.22.3",
@@ -104,7 +107,7 @@ packages = ["jarvis_desktop"]
 platform = "win32"
 
 [[tool.mypy.overrides]]
-module = ["mss", "mss.*", "keyring", "keyring.*", "comtypes", "comtypes.*", "Xlib", "Xlib.*", "jeepney", "jeepney.*", "secretstorage", "objc", "Quartz", "AppKit", "ApplicationServices", "Foundation", "CoreText"]
+module = ["mss", "mss.*", "keyring", "keyring.*", "comtypes", "comtypes.*", "Xlib", "Xlib.*", "jeepney", "jeepney.*", "secretstorage", "objc", "Quartz", "AppKit", "ApplicationServices", "Foundation", "CoreText", "vosk"]
 ignore_missing_imports = true
 
 [tool.ruff.lint.isort]
