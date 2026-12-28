@@ -33,6 +33,7 @@ import { isEcho } from './echo';
 import { listenLive, type Live } from './live';
 import { phoneLanguage } from './platform';
 import { approvalPrompt, spokenReply } from './reply';
+import { isSimple } from './simple';
 import { createSpeaker, quiet, sentences, type Speaker } from './speaker';
 import { isStopCommand, normalizeUtterance } from './stopWords';
 import { talkSettings } from './talkSettings';
@@ -83,6 +84,7 @@ const ECHO_MS = 2_500;
 const TURNS_KEPT = 6;
 
 const isOver = (task: Task) => (TERMINAL_TASK_STATES as readonly string[]).includes(task.state);
+const isWhole = (text: string) => isSimple(text, store.getState().simple);
 const refusedWith = (e: unknown, code: string) => e instanceof AgentRequestError && e.code === code;
 
 /** For the recogniser of the phone, which knows one language at a time. */
@@ -281,7 +283,7 @@ export function useConversation() {
         if (why !== 'quiet' || shortRef.current >= TOO_OFTEN) notOver.current = true;
         else again();
       },
-    });
+    }, isWhole);
     const again = () => {
       timerRef.current = setTimeout(() => {
         if (gen === genRef.current && INTERRUPTIBLE.has(phaseRef.current)) listenOver();
@@ -333,7 +335,8 @@ export function useConversation() {
 
   /** The AI key of this phone answers at once. Null when it did; otherwise what the PC is to do. */
   const answerHere = async (text: string, live: () => boolean): Promise<string | null> => {
-    const { routines } = store.getState();
+    const { routines, simple } = store.getState();
+    if (isSimple(text, simple)) return text;
     const plain = normalizeUtterance(text);
     const saved = routines.some((r) => plain.includes(normalizeUtterance(r.name)));
     if (!phoneService() || saved || (!quickRef.current && isWork(text))) return text;
@@ -552,7 +555,7 @@ export function useConversation() {
             void listenRef.current();
           }
         },
-      });
+      }, isWhole);
     };
     open();
   }, [nobodySpoke, showLevel]);

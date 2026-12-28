@@ -9,6 +9,7 @@ import type {
   Task,
 } from '../protocol/types';
 import { follow, type Shot } from '../features/screen/picture';
+import type { Simple } from '../features/voice/simple';
 import type { ConnectionState } from '../services/agentClient';
 
 export type ApprovalOutcome = 'approved' | 'rejected' | 'expired';
@@ -26,6 +27,8 @@ export interface AppState {
   currentTaskId: string | null;
   /** Saved on the PC, by name. */
   routines: Routine[];
+  /** What the PC does at once, without its AI. */
+  simple: Simple | null;
   /** Pending approvals by approval_id. */
   approvals: Record<string, Approval>;
   /** Final outcome of approvals we saw resolved. */
@@ -45,6 +48,7 @@ export const initialState: AppState = {
   taskOrder: [],
   currentTaskId: null,
   routines: [],
+  simple: null,
   approvals: {},
   approvalOutcomes: {},
   screenshot: null,
@@ -57,6 +61,7 @@ export type Action =
   | { kind: 'event'; event: AgentEvent }
   | { kind: 'tasks_loaded'; tasks: Task[] }
   | { kind: 'routines_loaded'; routines: Routine[] }
+  | { kind: 'simple_loaded'; simple: Simple | null }
   | { kind: 'clear_error' }
   | { kind: 'reset' };
 
@@ -74,6 +79,8 @@ export function reducer(state: AppState, action: Action): AppState {
     }
     case 'routines_loaded':
       return { ...state, routines: action.routines };
+    case 'simple_loaded':
+      return { ...state, simple: action.simple };
     case 'clear_error':
       return state.lastError ? { ...state, lastError: null } : state;
     case 'reset':

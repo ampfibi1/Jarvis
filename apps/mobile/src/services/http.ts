@@ -8,6 +8,7 @@ import {
   type TranscribeResponse,
 } from '../protocol/types';
 import { MAX_AUDIO_BYTES } from '../protocol/types';
+import type { Simple } from '../features/voice/simple';
 
 export class HttpError extends Error {
   readonly status: number;
@@ -137,6 +138,20 @@ export async function listRoutines(opts: HttpClientOptions): Promise<Routine[]> 
   if (!res.ok) throw await toHttpError(res);
   const body = (await res.json()) as { routines?: unknown };
   return Array.isArray(body.routines) ? (body.routines as Routine[]) : [];
+}
+
+/** GET /v1/simple: what the PC does without its AI. Null for a PC older than 0.17. */
+export async function getSimple(opts: HttpClientOptions): Promise<Simple | null> {
+  const f = opts.fetchImpl ?? fetch;
+  const res = await fetchWithTimeout(f, `${opts.baseUrl}/v1/simple`, {
+    method: 'GET',
+    headers: { Accept: 'application/json', Authorization: opts.authorization ?? '' },
+  });
+  if (res.status === 404) return null;
+  if (!res.ok) throw await toHttpError(res);
+  const { names, before, after, phrases } = (await res.json()) as Record<string, unknown>;
+  const words = (x: unknown): x is string[] => Array.isArray(x) && x.every((w) => typeof w === 'string');
+  return words(names) && words(before) && words(after) && words(phrases) ? { names, before, after, phrases } : null;
 }
 
 export function extractTasks(body: unknown): Task[] {
