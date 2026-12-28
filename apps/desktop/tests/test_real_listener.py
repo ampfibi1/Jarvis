@@ -145,6 +145,20 @@ def test_everything_else_is_left_to_the_online_service(voices: Voices, listener:
 asked: list[float] = []  # when the online service was needed
 
 
+def test_the_end_of_a_sentence_with_a_pause_is_no_command(
+    voices: Voices, listener: Listener
+) -> None:
+    did = []
+    for voice in voices.all:
+        for first in ("I told Sam to", "yesterday I wanted to"):
+            for pause in (4, 8):  # shorter than what ends a sentence
+                sound = voices.say(first, voice) + voices.quiet() * pause
+                got = heard(listener, sound + voices.say("open facebook", voice))
+                if got:
+                    did.append((first, pause, got))
+    assert not did
+
+
 @pytest.fixture
 def jarvis(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Any]:
     """The real program with a pretend desktop, and an AI that understands nothing."""

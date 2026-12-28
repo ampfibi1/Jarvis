@@ -18,6 +18,7 @@ from jarvis_desktop.config import Settings
 from jarvis_desktop.controller import Controller
 from jarvis_desktop.languages import use
 from jarvis_desktop.note import note_for
+from jarvis_desktop.security.catalog import build_catalog
 from jarvis_desktop.voice.listener_file import ListenerFileError
 from jarvis_desktop.voice.pc_listener import GETTING, PcListener
 from jarvis_desktop.voice.talk import View
@@ -211,11 +212,24 @@ def test_the_log_has_no_words(agent) -> None:  # noqa: F811
 
 
 def test_the_controller_gives_it_the_names_of_this_pc(agent) -> None:  # noqa: F811
-    c, _runtime = agent
-    assert "open facebook" in c.listener()._book()
-    assert set(c.listener()._book()) >= {f"open {n}" for n in ("notepad", "youtube")}
+    c, runtime = agent
+    runtime.ctx.catalog = build_catalog([("Blender", "blender-id", "")])  # on any system
+    assert set(c.listener()._book()) >= {f"open {n}" for n in ("facebook", "youtube", "blender")}
     assert c.listener() is c.listener()
 
 
 def test_without_an_agent_here_there_is_no_listener(tmp_path) -> None:
     assert Controller(Settings(data_dir=tmp_path)).listener() is None
+
+
+def test_a_download_that_ends_after_the_conversation_loads_nothing(tmp_path) -> None:
+    house = House(tmp_path, there=False)
+    house.go.clear()
+    house.listener.begin()
+    house.listener.end()
+    house.go.set()
+    end = time.monotonic() + 3
+    while house.listener._fetching and time.monotonic() < end:
+        time.sleep(0.01)
+    time.sleep(0.05)
+    assert (house.fetched, house.loaded) == (1, 0)

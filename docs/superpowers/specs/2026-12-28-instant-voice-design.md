@@ -130,8 +130,8 @@ an accent costs time, not function. The owner tries it with their own voice befo
 - Whatever language is spoken, the task is done in English: the online service that writes the
   words down also gives them in English, in the same answer, so nothing waits for a translation. (D)
 - What a person says needs no OK, also to send, pay or delete: "he just gives the instruction, and
-  JARVIS will do that". (D) The AI may not use JARVIS's own window, and keeps facts and routines
-  only when asked to; both are refused without a question. (C)
+  JARVIS will do that". (D) The AI may not use JARVIS's own window or a terminal. It asks only before it
+  keeps a fact or a routine that nobody asked it to keep. (C)
 - "Search cats on YouTube" and the like open the results without the AI. (C)
 - When the AI only has to open something, it is asked once and not three times; and a task whose
   proof is new on the screen is not looked at again. (C)

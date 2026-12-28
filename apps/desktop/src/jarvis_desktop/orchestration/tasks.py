@@ -44,7 +44,7 @@ from jarvis_desktop.orchestration.routines import (
 )
 from jarvis_desktop.orchestration.words import REMEMBER_RE, RISKY_CLICK_RE, SAVE_AS_RE
 from jarvis_desktop.protocol.envelopes import ErrorCode
-from jarvis_desktop.security.apps import BROWSER_PROCESSES
+from jarvis_desktop.security.apps import BROWSER_PROCESSES, is_blocked
 from jarvis_desktop.security.policy import Verdict, decide
 from jarvis_desktop.security.scope import Scope, scope_of
 from jarvis_desktop.security.spoken import not_said
@@ -141,6 +141,7 @@ class Task:
     routine: dict[str, Any] | None = None  # the saved steps this task repeats
     # Apps and websites the user allowed for this task -> the phone the OK came from.
     allowed: dict[Scope, str | None] = field(default_factory=dict)
+    steered: bool = False  # another program answered a question: its steps need an OK again
     english: str = ""  # the instruction, if it was spoken in another language
     # control flags
     wake: asyncio.Event = field(default_factory=asyncio.Event)
@@ -167,7 +168,7 @@ class Task:
     def by_person(self) -> bool:
         """Spoken, or from a connected phone. Other AI programs send text from this PC
         (mcp.py)."""
-        return self.source == "voice" or self.origin_device is not None
+        return not self.steered and (self.source == "voice" or self.origin_device is not None)
 
     @property
     def can_save(self) -> bool:
@@ -402,11 +403,14 @@ class TaskManager:
         task.wake.set()
         return task
 
-    def answer(self, task_id: str, answer: str, device_id: str | None = None) -> Task:
+    def answer(
+        self, task_id: str, answer: str, device_id: str | None = None, by_person: bool = True
+    ) -> Task:
         task = self.get(task_id)
         if task.state != "needs_user_input":
             raise ToolError(ErrorCode.INVALID_ARGS, "the task is not waiting for an answer")
         task.answers.append(answer.strip())
+        task.steered = task.steered or not by_person
         task.question = None
         if task.pause_requested == "connection_lost" and device_id == task.origin_device:
             # The phone dropped off while the question was open and is back now:
@@ -862,16 +866,16 @@ class TaskManager:
         extra = None if by_person else self._ai_extra_approval(tool, clean, words)
         approved_by: str | None = None
         if by_person:
-            # The instruction is the permission. What it cannot cover is refused, not asked.
+            # The instruction is the permission.
             if needs_approval:
                 needs_approval, approved_by = False, "own_words"
             said_here = [task.instruction, task.english, *task.said, *task.answers]
-            refusal = not_said(tool, said_here)
-            by_ai = spec.is_input and actor != "instant"
-            if refusal is None and by_ai and await asyncio.to_thread(self._own_in_front, True):
-                refusal = "JARVIS does not use its own window; only the user does"
-            if refusal is not None:
-                return self._fail_step(task, step, "NOT_ASKED_FOR", refusal)
+            if not_said(tool, said_here):
+                extra = self._ai_extra_approval(tool, clean, words)
+            if spec.is_input and actor != "instant":
+                refusal = await asyncio.to_thread(self._off_limits)
+                if refusal is not None:
+                    return self._fail_step(task, step, "NOT_ASKED_FOR", refusal)
         if extra is not None:
             needs_approval, reason = True, extra
         scope: Scope | None = None
@@ -991,6 +995,19 @@ class TaskManager:
             {"step": step.description, "result": f"not run: {why}; re-check and propose it again"}
         )
         return True, None
+
+    def _off_limits(self) -> str | None:
+        """Windows the AI never uses in the task of a person. That is refused, not asked."""
+        if self._own_in_front(certain=True):
+            return "JARVIS does not use its own window; only the user does"
+        adapter = self.executor.ctx.adapter
+        win = adapter.active_window()
+        if win is None or self.executor.full_access:
+            return None
+        program = adapter.program(win)
+        if is_blocked(win.process_name) or (program is not None and is_blocked(program.process)):
+            return "a command line is in front, and JARVIS does not type or click there"
+        return None
 
     def _own_in_front(self, certain: bool = False) -> bool:
         """``certain``: not only because the browser does not say which page it shows."""

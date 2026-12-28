@@ -96,7 +96,7 @@ class Sentence:
         if self._recognizer is not None:
             try:
                 if self._recognizer.AcceptWaveform(frame):
-                    self._add(self._recognizer.Result())
+                    self._add(self._recognizer.Result(), UNKNOWN)
             except Exception as e:
                 self._give_up(e)
 
@@ -111,8 +111,9 @@ class Sentence:
             return None
         return self._book.get(" ".join(self._words))
 
-    def _add(self, result: str) -> None:
-        self._words += json.loads(result).get("text", "").split()
+    def _add(self, result: str, nothing: str = "") -> None:
+        """``nothing``: what a part of the sentence counts as that was not written down."""
+        self._words += (json.loads(result).get("text") or nothing).split()
 
     def _give_up(self, e: Exception) -> None:
         log.warning("the listener failed: %s", type(e).__name__)

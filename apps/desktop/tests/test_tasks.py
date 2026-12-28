@@ -448,7 +448,7 @@ def test_connection_lost_pauses_task(ai_state, ai, provider, adapter) -> None:
     task.origin_device = "abcdabcdabcdabcd"
     wait_until(ai, task_state("needs_user_input"))
     ai_state.tasks.on_device_disconnected("abcdabcdabcdabcd")
-    cmd(ai, "task.answer", {"task_id": tid, "answer": "a"})
+    cmd(ai, "task.answer", {"task_id": tid, "answer": "a", "source": "voice"})
     wait_until(ai, task_state("connection_lost"))
     assert not [c for c in adapter.calls if c[0] == "type_text"]
     cmd(ai, "task.resume", {"task_id": tid})

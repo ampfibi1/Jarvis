@@ -513,7 +513,12 @@ async def _run_command(
         return state.event("task_updated", {"task": task.to_dict()}, rid, task_id)
     if t == "task.answer":
         ans = TaskAnswerPayload.model_validate(cmd.payload)
-        task = tasks.answer(str(ans.task_id), ans.answer, principal.device_id)
+        task = tasks.answer(
+            str(ans.task_id),
+            ans.answer,
+            principal.device_id,
+            by_person=ans.source == "voice" or principal.device_id is not None,
+        )
         return state.event("task_updated", {"task": task.to_dict()}, rid, str(ans.task_id))
     if t == "task.say":
         said_now = TaskSayPayload.model_validate(cmd.payload)

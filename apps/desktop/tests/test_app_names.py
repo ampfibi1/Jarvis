@@ -47,7 +47,7 @@ def says(**names: list[str]) -> Any:
 
 
 def learn(store: AppNames, ai: Any, titles: dict[str, str]) -> int:
-    return asyncio.run(store.learn(ai, titles))
+    return asyncio.run(store.learn(ai, titles, pause_s=0))
 
 
 def test_the_ai_gets_a_numbered_list(tmp_path: Path) -> None:
@@ -312,3 +312,18 @@ def test_it_gives_up_until_something_changes(pc: Any) -> None:
     r.close()
     time.sleep(0.1)
     assert not any(t.name == "jarvis-apps" and t.is_alive() for t in threading.enumerate())
+
+
+def test_many_apps_leave_room_for_the_person(tmp_path, monkeypatch) -> None:
+    """Free AI services count requests per minute: the first tasks must not find none left."""
+    waits: list[float] = []
+
+    async def sleep(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr("jarvis_desktop.orchestration.app_names.asyncio.sleep", sleep)
+    titles = {f"app-{n}": f"App {n}" for n in range(BATCH * 3)}
+    reply = {"apps": [{"n": n, "say": []} for n in range(1, BATCH + 1)]}
+    store = AppNames(tmp_path / "names.json")
+    asyncio.run(store.learn(ScriptedProvider(answers=[reply] * 3), titles))
+    assert len(waits) == 2 and min(waits) >= 10

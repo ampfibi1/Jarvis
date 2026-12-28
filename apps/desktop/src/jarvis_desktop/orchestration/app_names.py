@@ -8,6 +8,7 @@ never takes a name away from another app (instant.names).
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import json
 import logging
@@ -23,6 +24,7 @@ from jarvis_desktop.text import whole
 log = logging.getLogger(__name__)
 
 BATCH = 20  # also small models answer this many well
+PAUSE_S = 15.0  # a free AI service takes few requests a minute, and the person comes first
 MAX_NAMES = 10
 MAX_LENGTH = 40
 # "open it" and "open the app" name no app.
@@ -119,10 +121,12 @@ class AppNames:
         """The apps the AI was not asked about yet."""
         return {a: t for a, t in titles.items() if self._apps.get(a, ("",))[0] != t}
 
-    async def learn(self, ai: Asked, titles: Mapping[str, str]) -> int:
+    async def learn(self, ai: Asked, titles: Mapping[str, str], pause_s: float = PAUSE_S) -> int:
         """Ask about new apps. What was answered is kept, also if a later part fails."""
         new = list(self.missing(titles).items())
         for at in range(0, len(new), BATCH):
+            if at:
+                await asyncio.sleep(pause_s)
             part = new[at : at + BATCH]
             listed = "\n".join(f"{n}. {whole(title)[:80]}" for n, (_, title) in enumerate(part, 1))
             reply = await ai.ask(SYSTEM, listed, SCHEMA)

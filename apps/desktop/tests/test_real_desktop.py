@@ -10,6 +10,7 @@ import asyncio
 import os
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -144,3 +145,38 @@ def test_screen_and_start_menu(desktop: Any) -> None:
     found = desktop.ctx.adapter.installed_apps()
     assert found
     assert not any("powershell" in a or "prompt" in a for a in build_catalog(found))
+
+
+@pytest.mark.parametrize("packaged", [False, True], ids=["program", "store"])
+def test_the_words_of_a_search_reach_the_browser(
+    packaged: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The Store version opens pages through Explorer, which has its own ideas about commands."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    from jarvis_desktop.tools import package
+
+    asked: list[str] = []
+
+    class Page(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            asked.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"ok")
+
+        def log_message(self, *_: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Page)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    monkeypatch.setattr(package, "is_packaged", lambda: packaged)
+    wanted = "/results?search_query=cute+cats%2C+c%2B%2B&page=1"
+    try:
+        package.open_page(f"http://127.0.0.1:{server.server_port}{wanted}")
+        deadline = time.monotonic() + 40
+        while wanted not in asked and time.monotonic() < deadline:
+            time.sleep(0.2)
+    finally:
+        server.shutdown()
+    assert wanted in asked, asked

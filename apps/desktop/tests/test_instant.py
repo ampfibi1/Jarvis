@@ -278,12 +278,29 @@ def test_a_browser_in_the_background_comes_to_the_front(
 ) -> None:
     ctx.site_wait_s = 0.2
     adapter.browser = None
+    ctx.apps.default_browser = "edge"
     editor = adapter.add_window("notepad.exe")
     browser = adapter.add_window("msedge.exe")
     adapter.foreground = editor.hwnd
     ask(client, "open facebook")
     assert ended(client) == "completed"
     assert adapter.foreground == browser.hwnd
+
+
+@pytest.mark.parametrize("default", [None, "chrome"])
+def test_another_browser_does_not_cover_the_page(
+    client: TestClient, adapter: FakeDesktopAdapter, ctx: ToolContext, default: str | None
+) -> None:
+    """The person's own browser is not known, or needs its time to start."""
+    ctx.site_wait_s = 0.2
+    adapter.browser = None
+    ctx.apps.default_browser = default
+    adapter.add_window("msedge.exe")
+    front = adapter.add_window("newbrowser.exe")
+    adapter.foreground = front.hwnd
+    ask(client, "open facebook")
+    assert ended(client) == "completed"
+    assert adapter.foreground == front.hwnd
 
 
 def test_an_app_said_by_a_person_needs_no_ok(

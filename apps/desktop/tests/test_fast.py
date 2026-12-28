@@ -79,6 +79,16 @@ def test_a_search_needs_no_ai(said: str, site: str, words: str) -> None:
         "google maps",
         "find my keys",
         "search " + "a" * 300,
+        "search for budget in excel",
+        "look up john in teams",
+        "search for the error in visual studio code",
+        "search report.docx",
+        "search for shoes on amazon and sort by price",
+        "search for cats on youtube and like the first one",
+        "search for the weather in dhaka and type it in word",
+        "search for a recipe and print it",
+        "open youtube and search for cats and turn on subtitles",
+        "search cats on youtube then full screen",
     ],
 )
 def test_other_wishes_go_to_the_ai(said: str) -> None:

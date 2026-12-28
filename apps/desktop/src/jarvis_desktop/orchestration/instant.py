@@ -107,8 +107,13 @@ _WORDS_ONLY = re.compile(r"(?:search for|search|look up|google) (?P<words>.+)")
 _AND_THEN = re.compile(
     r"\b(?:and|then) (?:then )?(?:open|play|click|select|choose|buy|order|send|read|tell|show|"
     r"download|write|copy|save|summari[sz]e|give|find|pick|go|watch|add|book|compare|call|email|"
-    r"message|put|make|scroll|close|share)\b"
+    r"message|put|make|scroll|close|share|print|type|sort|filter|like|subscribe|follow|pause|"
+    r"stop|start|mute|turn|check|comment|reply|post|translate|calculate|explain)\b"
+    # Two words or more after it are rather a wish than a name.
+    r"|\band \S+ \S|\bthen\b"
 )
+_A_FILE = re.compile(r"\.[a-z][a-z0-9]{1,4}\b")
+_PLACE = re.compile(r"\b(?:in|on|from|at|inside|with|using|via) ")
 # Something on this PC or on this page, not on the web.
 _NOT_THE_WEB = re.compile(
     r"^(?:my|this|these|that|it|him|her|them|for)\b|\b(?:in|on|from|inside) (?:my|this|here)\b"
@@ -210,6 +215,16 @@ def _asked_for(said: str) -> tuple[str, str] | None:
     return None
 
 
+@cache
+def _well_known_apps() -> frozenset[str]:
+    return frozenset(heard_as(n) for app, say in nicknames.common().items() for n in (app, *say))
+
+
+def _is_an_app(name: str) -> bool:
+    """Also one that this PC does not have: the person means it, and not the web."""
+    return heard_as(_APP.sub("", _OF_MINE.sub("", name))) in _well_known_apps()
+
+
 def _search(said: str, openable: Mapping[str, Instant], browsers: Sequence[str]) -> Instant | None:
     """ "Search cats on YouTube": well-known sites show their results at a known address."""
 
@@ -232,8 +247,11 @@ def _search(said: str, openable: Mapping[str, Instant], browsers: Sequence[str])
     words = words.strip()
     if site is None or not words or len(words) > MAX_SEARCH or not all_sites()[site].search:
         return None
-    if _AND_THEN.search(words) or _NOT_THE_WEB.search(words):
+    if _AND_THEN.search(words) or _NOT_THE_WEB.search(words) or _A_FILE.search(words):
         return None
+    for place in _PLACE.finditer(words):  # "budget in excel" is for the app
+        if _opens(words[place.end() :], openable) or _is_an_app(words[place.end() :]):
+            return None
     return Instant("open_website", f"Search {site}", {"site": site, "search": words})
 
 

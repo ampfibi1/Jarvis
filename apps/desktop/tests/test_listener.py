@@ -103,6 +103,14 @@ def test_the_end_of_a_longer_sentence_is_no_command() -> None:
         assert sentence.command() is None
 
 
+def test_words_it_could_not_write_down_are_no_silence() -> None:
+    """ "I told Sam to ... open facebook", if the engine has nothing for the first half."""
+    s = begin(Listener(Engine("", last="open facebook"), lambda: BOOK))
+    assert s is not None
+    s.feed(b"")
+    assert s.command() is None
+
+
 def test_words_the_engine_does_not_know_are_split() -> None:
     def knows(word: str) -> bool:
         return word in WORDS

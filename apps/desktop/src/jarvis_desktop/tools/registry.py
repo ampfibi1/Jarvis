@@ -334,10 +334,10 @@ def open_website(ctx: ToolContext, args: OpenWebsiteArgs) -> dict[str, Any]:
             if new or waited > ctx.site_wait_s / 3:
                 return {"site": args.site, "focused": window_dict(active)}
         elif waited > ctx.site_wait_s / 3:  # open already, and stayed behind other windows
+            # Only the person's own browser: another one would cover the page.
             default = ctx.apps.default_browser
-            process = ctx.apps.entry(default).process_name if default else ""
-            wins = [w for w in ctx.adapter.list_windows() if w.process_name in BROWSER_PROCESSES]
-            wins.sort(key=lambda w: w.process_name != process)
+            process = ctx.apps.entry(default).process_name if default else None
+            wins = [w for w in ctx.adapter.list_windows() if w.process_name == process]
             if wins and ctx.adapter.focus_window(wins[0].hwnd):
                 return {"site": args.site, "focused": window_dict(wins[0])}
         time.sleep(ctx.poll_interval_s)

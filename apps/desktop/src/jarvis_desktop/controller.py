@@ -114,7 +114,7 @@ class _TalkAgent:
         return str(body["payload"]["task"]["task_id"])
 
     def answer(self, task_id: str, text: str) -> None:
-        self._command("task.answer", {"task_id": task_id, "answer": text})
+        self._command("task.answer", {"task_id": task_id, "answer": text, "source": "voice"})
 
     def stop(self) -> None:
         if not self._c.stop():

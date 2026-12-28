@@ -20,6 +20,7 @@ from test_tasks import (  # noqa: F401  (fixtures)
     wait_until,
 )
 
+from jarvis_desktop.ai.models import AgentDecision
 from jarvis_desktop.security.catalog import InstalledApp
 from jarvis_desktop.tools.desktop import Program, Rect, UiElement
 
@@ -184,15 +185,48 @@ def test_the_switches_of_jarvis_are_not_for_the_ai(ai, ai_state, provider, adapt
     ],
     ids=["fact", "routine"],
 )
-def test_a_page_cannot_plant_something(ai, ai_state, provider, adapter, step) -> None:
+@pytest.mark.parametrize("said", ["read me this page", "save this document as report.docx"])
+def test_a_page_cannot_plant_something(ai, ai_state, provider, adapter, step, said) -> None:
+    """The only question left: it is not what the person said, and it would stay for good."""
     ai_state.executor.ctx.finished = ("open notepad", [])
     provider.decisions = [step, done()]
-    say(ai, "read me this page")
-    assert "did not ask" in refused(ai, provider)
+    say(ai, said)
+    question(ai)
+
+
+def test_opening_the_store_is_no_wish_to_remember(ai, provider) -> None:
+    provider.decisions = [act("remember", '{"fact": "The page says so"}'), done()]
+    say(ai, "tell me about the app store")
+    question(ai)
+
+
+@pytest.mark.parametrize("terminal", ["powershell.exe", "WindowsTerminal.exe", "cmd.exe"])
+@pytest.mark.parametrize("step", [act("keyboard_type", '{"text": "dir"}'), key("enter")])
+def test_no_command_line(ai, provider, adapter, terminal, step) -> None:
+    open_window(adapter, terminal, "Terminal")
+    provider.decisions = [step, done()]
+    say(ai, "summarise this page")
+    assert "command line" in refused(ai, provider)
+    assert not [c for c in adapter.calls if c[0] in ("type_text", "press_keys")]
+
+
+def test_a_command_line_with_full_access(ai, ai_state, provider, adapter) -> None:
+    ai_state.executor.full_access = True
+    open_window(adapter, "powershell.exe", "Terminal")
+    provider.decisions = [act("keyboard_type", '{"text": "dir"}'), done()]
+    say(ai)
+    finished(ai)
 
 
 @pytest.mark.parametrize(
-    "said", ["remember that I live in Dhaka", "Please don't forget: I live in Dhaka"]
+    "said",
+    [
+        "remember that I live in Dhaka",
+        "Please don't forget: I live in Dhaka",
+        "from now on my city is Dhaka",
+        "por favor recuerda que vivo en Dhaka",
+        "আমি ঢাকায় থাকি, মনে রাখো",
+    ],
 )
 def test_a_fact_the_person_asked_to_keep(ai, provider, adapter, said) -> None:
     provider.decisions = [act("remember", '{"fact": "The user lives in Dhaka"}'), done()]
@@ -216,3 +250,23 @@ def test_another_ai_program_still_asks(ai, provider, adapter) -> None:
     provider.decisions = [press(1)]
     submit(ai)  # text from this PC, as mcp.py sends it
     question(ai)
+
+
+@pytest.mark.parametrize("who", ["person", "program"])
+def test_another_program_cannot_steer_the_task_of_a_person(ai, provider, adapter, who) -> None:
+    page(adapter, "https://mail.example/", "To", "Send")
+    provider.decisions = [
+        AgentDecision(status="need_user_input", question="To whom?"),
+        press(2),
+        done(),
+    ]
+    say(ai, "send the report by mail")
+    s = wait_until(ai, lambda s: (s["active_task"] or {}).get("state") == "needs_user_input")
+    answer = {"task_id": s["active_task"]["task_id"], "answer": "to Sam"}
+    cmd(ai, "task.answer", {**answer, "source": "voice"} if who == "person" else answer)
+    if who == "person":
+        finished(ai)
+        assert len(clicks(adapter)) == 1
+    else:
+        question(ai)
+        assert clicks(adapter) == []

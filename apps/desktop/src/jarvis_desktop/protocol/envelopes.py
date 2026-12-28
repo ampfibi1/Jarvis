@@ -181,6 +181,8 @@ class TaskRefPayload(_Strict):
 class TaskAnswerPayload(_Strict):
     task_id: UUID
     answer: Annotated[str, Field(min_length=1, max_length=500)]
+    # As with task.submit: text from this PC may come from another AI program.
+    source: Literal["voice", "text"] = "text"
 
 
 class TaskSayPayload(_Strict):

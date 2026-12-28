@@ -93,6 +93,9 @@ class PcListener:
         except Exception as e:  # no internet, no room: the next conversation tries again
             log.warning("the listener was not fetched: %s", type(e).__name__)
         else:
-            self._listener.wake()
+            with self._lock:
+                talking = self._cancel is None
+            if talking:  # else the next conversation loads it
+                self._listener.wake()
         finally:
             self._fetching = False
