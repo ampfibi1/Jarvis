@@ -1,5 +1,9 @@
 """A conversation at the PC: press once, then just talk.
 
+A short English command that the listener on this PC knows runs after half a second of quiet.
+All other words go to the online service then too, while JARVIS goes on listening: the answer
+counts only if nobody goes on talking.
+
 listening → (speech, then a pause) → thinking → working → speaking → listening again. It
 follows the phone (apps/mobile/src/features/voice/useConversation.ts), with the same rules:
 an OK is always given with the mouse, never by voice, because the microphone also hears the
@@ -12,6 +16,7 @@ from __future__ import annotations
 import collections
 import logging
 import threading
+import time
 from collections.abc import Callable
 from contextlib import AbstractContextManager
 from dataclasses import dataclass, replace
@@ -19,13 +24,21 @@ from typing import Any, Literal, Protocol
 
 from jarvis_desktop.languages import chosen, said, tr
 from jarvis_desktop.voice import phrases
-from jarvis_desktop.voice.hearing import FRAME_MS, SILENCE, Ear, level, wav
+from jarvis_desktop.voice.hearing import (
+    COMMAND_SILENCE_MS,
+    FRAME_MS,
+    SILENCE,
+    Ear,
+    level,
+    wav,
+)
 from jarvis_desktop.voice.microphone import MicrophoneError
 
 log = logging.getLogger(__name__)
 
 Phase = Literal["off", "listening", "hearing", "thinking", "working", "approval", "speaking"]
 FINISHED = ("completed", "failed", "cancelled")
+MAX_EARLY = 2  # tries in one sentence, to spare the free limits of the service
 BEFORE_MS = 800  # kept from before the first loud moment, so no word loses its start
 MUTED_MS = 2000
 NO_SOUND = "There is no sound from the microphone. Is it muted or switched off?"
@@ -56,14 +69,54 @@ class Agent(Protocol):
     def answer(self, task_id: str, text: str) -> None: ...
     def stop(self) -> None: ...
     def voice(self, state: str) -> None: ...
+    def heard(self, where: Literal["here", "online"], ms: int) -> None: ...
 
 
 class Source(Protocol):
     def read(self) -> bytes: ...
 
 
+class Sentence(Protocol):
+    """One sentence for the listener on this PC, while it is spoken."""
+
+    def feed(self, frame: bytes) -> None: ...
+    def command(self) -> str | None: ...
+
+
 class _Ended(Exception):
     pass
+
+
+class _Early:
+    """The words so far, on their way to the online service while JARVIS goes on listening."""
+
+    def __init__(self, write_down: Callable[[bytes], tuple[str, str | None]], sound: bytes) -> None:
+        self._words: tuple[str, str | None] | None = None
+        self._error: Exception | None = None
+
+        def ask() -> None:
+            try:
+                self._words = write_down(sound)
+            except Exception as e:  # told only if these words are the ones that count
+                self._error = e
+
+        self._thread = threading.Thread(target=ask, name="jarvis-talk-early", daemon=True)
+        self._thread.start()
+
+    def words(self) -> tuple[str, str | None]:
+        self._thread.join()
+        if self._error is not None:
+            raise self._error
+        assert self._words is not None  # either words or an error
+        return self._words
+
+
+@dataclass(frozen=True)
+class _Heard:
+    ended_at: float  # when the last word was over
+    command: str | None = None  # heard by the listener on this PC
+    early: _Early | None = None  # sent already, and nobody has spoken since
+    sound: bytes = b""
 
 
 class Talk:
@@ -73,8 +126,10 @@ class Talk:
         microphone: Callable[[], AbstractContextManager[Source]],
         speak: Callable[[str, str | None, threading.Event], None],
         aloud: Callable[[], bool],
+        listen: Callable[[], Sentence | None] = lambda: None,
     ) -> None:
         self._agent, self._microphone, self._speak = agent, microphone, speak
+        self._listener = listen  # for the next sentence; None: there is no listener now
         self.aloud = aloud
         self.view = View()
         self.loudness = 0.0  # 0 to 1, moves the water
@@ -206,15 +261,17 @@ class Talk:
         if self._stopped():
             return False
         self._show(ended, phase="listening")
-        sound = self._listen(ended)
-        if sound is None:
+        heard = self._listen(ended)
+        if heard is None:
             return False
         self._show(ended, phase="thinking", problem=None, help=None)
         try:
-            text, language = self._agent.transcribe(sound)
+            text, language = self._words(heard)
             text = text.strip()
             if not text:
                 return True
+            took = max(0, round((time.monotonic() - heard.ended_at) * 1000))
+            self._agent.heard("here" if heard.command else "online", took)
             self._language = language
             self._show(ended, heard=text, reply=None)
             if phrases.is_stop(text):
@@ -231,9 +288,19 @@ class Talk:
         self._follow(ended, task_id)
         return True
 
-    def _listen(self, ended: threading.Event) -> bytes | None:
+    def _words(self, heard: _Heard) -> tuple[str, str | None]:
+        if heard.command:
+            return heard.command, "en"
+        return heard.early.words() if heard.early else self._agent.transcribe(heard.sound)
+
+    def _listen(self, ended: threading.Event) -> _Heard | None:
         """What was said, or None when nobody spoke any more."""
         ear = Ear(self._background)
+        sentence: Sentence | None = None
+        early: _Early | None = None
+        tries = 0
+        asked = False  # in this pause
+        ended_at = time.monotonic()
         frames: collections.deque[bytes] | list[bytes]
         frames = collections.deque(maxlen=BEFORE_MS // FRAME_MS)
         frames_read = 0
@@ -256,11 +323,30 @@ class Talk:
                     if now == "speaking" and before == "waiting":
                         frames = list(frames)
                         self._show(ended, phase="hearing", problem=None)
-                    elif now == "waiting" and before == "speaking":  # it was only noise
+                        if (sentence := self._listener()) is not None:
+                            for f in frames:
+                                sentence.feed(f)
+                    elif sentence is not None and now == "speaking":
+                        sentence.feed(frame)
+                    if now == "speaking" and not ear.quiet_ms:
+                        ended_at, asked, early = time.monotonic(), False, None
+                    elif (
+                        now == "speaking"
+                        and not asked
+                        and ear.quiet_ms >= COMMAND_SILENCE_MS
+                        and ear.spoke
+                    ):
+                        asked = True
+                        if sentence is not None and (command := sentence.command()):
+                            return _Heard(ended_at, command=command)
+                        if tries < MAX_EARLY:
+                            tries += 1
+                            early = _Early(self._agent.transcribe, wav(frames))
+                    if now == "waiting" and before == "speaking":  # it was only noise
                         frames = collections.deque(maxlen=BEFORE_MS // FRAME_MS)
                         self._show(ended, phase="listening")
                     elif now == "done":
-                        return wav(frames)
+                        return _Heard(ended_at, early=early, sound=b"" if early else wav(frames))
                     elif now == "nothing":
                         if not self._sound:
                             raise MicrophoneError(NO_SOUND)

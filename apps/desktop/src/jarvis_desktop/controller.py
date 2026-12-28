@@ -122,6 +122,11 @@ class _TalkAgent:
         if self._c.runtime is not None:
             self._c.runtime.state.set_voice("this PC", state)
 
+    def heard(self, where: str, ms: int) -> None:
+        """How fast it was, never what was said."""
+        if self._c.runtime is not None:
+            self._c.runtime.executor.audit.write("heard", where=where, ms=ms)
+
     def _command(self, type_: str, payload: dict[str, Any]) -> Any:
         code, body = self._c.client.command(type_, payload)
         if code != 200:
