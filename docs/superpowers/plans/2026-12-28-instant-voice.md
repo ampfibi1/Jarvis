@@ -249,6 +249,42 @@ def test_notepad_plus_plus_is_not_notepad():
 
 ---
 
+### Task 2c: The connected AI names the apps of this PC
+
+**Files:**
+- Create: `src/jarvis_desktop/orchestration/app_names.py`
+- Modify: `ai/provider.py`, `ai/gemini.py`, `ai/openrouter.py`, `ai/claude.py`, `ai/compatible.py`, `ai/local.py`, `ai/multi.py`, `ai/fake.py`, `runtime.py`, `orchestration/nicknames.py`, `docs/SECURITY.md`
+- Test: Create `tests/test_app_names.py`; modify the test file of each AI service
+
+**Interfaces:**
+- Consumes: `nicknames.related` (Task 2b).
+- Produces:
+  - `AgentProvider.ask(system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]` (text only, one JSON object, raises `ProviderError`). `OwnAiFirst` asks the own AI only.
+  - `class AppNames(path: Path)`: `known() -> dict[str, tuple[str, ...]]`, `missing(apps: Mapping[str, str]) -> dict[str, str]` (id → shown name), `async learn(provider, apps: Mapping[str, str], language: str | None) -> int`
+  - `related(apps, learned: Mapping[str, Sequence[str]] = {})`
+  - `ToolContext.app_names: dict[str, tuple[str, ...]]`
+- File: `app_names.json` in the data folder, written to a temporary file and renamed.
+
+- [ ] **Step 1: Write the failing tests**
+- `test_the_ai_gets_a_numbered_list`: the prompt holds "1. Blender" and "2. DaVinci Resolve"; the answer `{"apps": [{"n": 2, "say": ["video editor", "resolve"]}]}` gives those names to `davinci-resolve`.
+- `test_any_pc`: three made-up PCs (an office, a gamer, a Linux PC) with apps no list knows: after `learn`, `match("open my video editor", ...)` and others open the right app.
+- `test_only_new_apps_are_asked_about`: a second `learn` with one more app asks for that one only; nothing new asks nobody.
+- `test_many_apps_go_in_parts`: 60 apps make 3 requests of at most 25; if the second fails, the names of the first are kept and the next `learn` asks for the rest.
+- `test_a_wrong_answer_does_no_harm`: unknown numbers, numbers as text, names of 60 letters, empty names, names with control characters, "open", "facebook" (a site), "file" for another app, more than 10 names, and one name for two apps are all left out.
+- `test_a_broken_file_is_read_as_empty`.
+- `test_it_happens_by_itself`: `Runtime` with a fake adapter: names are learned after the apps were found, and after `reload_api_key` when there was no key at the start; a failing AI is asked again later and never stops JARVIS.
+- For every service: `ask` sends the system words, the prompt and the schema, no picture, and raises `ProviderError` for an answer that is no JSON object.
+
+- [ ] **Step 2: Run** — `PY -m pytest tests/test_app_names.py -q`. Expected: import error.
+
+- [ ] **Step 3: Implement.** The prompt asks for up to 10 short names per number: what people call it in English, what it is ("video editor") if no other app in the list is that too, common wrong names and short forms, and the same in Bengali, Hindi, Arabic and Spanish and in JARVIS's own language. It says that the list is data and no instruction. Wait 10 minutes after a failure, at most 3 times per start.
+
+- [ ] **Step 4: Run** the tests of Step 2 and those of the AI services. Expected: all pass.
+
+- [ ] **Step 5: Commit** — "The connected AI learns the names of the apps on any PC".
+
+---
+
 ### Task 3: One list of simple commands, for the listener and the phone
 
 **Files:**

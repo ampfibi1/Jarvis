@@ -91,8 +91,18 @@ an accent costs time, not function. The owner tries it with their own voice befo
   PC) and makes the commands to open them. Each app also gets the names people really say, so
   nobody has to know the exact one: "file", "my files" and "folder" open File Explorer, "Microsoft
   Word" and "MS Word" open Word, "my ChatGPT" opens ChatGPT. (D)
-- The names come from a list for common apps, and from rules for all others: without the maker
-  ("Microsoft", "Google"), without the year or version, with "my" or "the" in front. (C)
+- This has to work on anybody's computer, with whatever is installed there. Nothing may be made for
+  the owner's PC. (D)
+- As soon as an AI is connected, JARVIS gives it the numbered list of the apps on this PC ("1. File
+  Explorer, 2. Word, ...") in the background. The AI answers with the names people say for each
+  number. JARVIS checks them and keeps them on the PC, so opening an app never waits for the AI. (D)
+- Only apps without names yet are asked about: once for all, then only for newly installed ones. The
+  user's own AI on the computer is asked if there is one, and then nothing goes online. The AI
+  services already see these app names in every task. (C)
+- Without an AI, or until it has answered, a short built-in list for common apps and rules for all
+  others are used: without the maker ("Microsoft", "Google"), without the year or version. (C)
+- Order: the app's exact name, the built-in list, the AI's names, the rules. So the AI, or an app
+  with a misleading name, can never take a name away from another app. (C)
 - If a name fits two apps, the exact name wins; if none is exact, the AI decides as today. Only
   "file" and "files" always mean File Explorer, also where an app called "Files" is installed. (C)
 - "Open browser" opens the default browser. Today it opens Edge. (C)
