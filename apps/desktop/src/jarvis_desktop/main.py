@@ -347,6 +347,11 @@ def _doctor() -> int:
                 p.connect()
         return ", ".join(p.name for p in providers)
 
+    def listener() -> str:
+        import vosk  # loads its library, which each system needs its own
+
+        return f"{Path(vosk.__file__).parent.name}, short commands without the internet"
+
     checks: dict[str, Any] = {
         "Installed": lambda: (
             "from the Microsoft Store" if package.is_packaged() else "as a program"
@@ -355,6 +360,7 @@ def _doctor() -> int:
         "Buttons by name": controls,
         "Start menu apps": lambda: f"{len(build_catalog(adapter.installed_apps()))} apps",
         "Built-in apps": lambda: ", ".join(AppResolver(load_apps(None)).installed_ids()),
+        "Listener": listener,
         "AI connections": connections,
         "Own AI": lambda: (Settings.from_env().local_ai or ("", "not set"))[1],
         "AI key": lambda: ", ".join(map(service_name, get_api_keys())) or "not set",

@@ -18,6 +18,10 @@ JARVIS is MIT licensed (see [LICENSE](LICENSE)). It contains work from these pro
 | [jeepney](https://gitlab.com/takluyver/jeepney) | Reading buttons and texts of Linux programs over D-Bus; in the setup files for Linux | MIT, Copyright (c) 2017 Thomas Kluyver |
 | [PyObjC](https://github.com/ronaldoussoren/pyobjc) | Mouse, keyboard, windows and buttons on a Mac; in the setup files for Mac | MIT, Copyright 2002, 2003 Bill Bumgarner, Ronald Oussoren, Steve Majewski, Lele Gaifax and others |
 | [AppImage type2-runtime](https://github.com/AppImage/type2-runtime) | The part of `JARVIS-Linux.AppImage` that opens it | MIT, Copyright (c) 2004-23 Simon Peter and contributors; contains squashfuse, libfuse, zstd, zlib and musl |
+| [Vosk](https://github.com/alphacep/vosk-api) | Hears short English commands on the PC without the internet; in the setup files | Apache License 2.0, Copyright 2019 Alpha Cephei Inc. Its library contains [Kaldi](https://github.com/kaldi-asr/kaldi) and [OpenFst](https://www.openfst.org) (Apache License 2.0) and [OpenBLAS](https://github.com/OpenMathLib/OpenBLAS) (BSD 3-Clause); on Windows the runtime of MinGW-w64 and GCC (GPL 3 with the GCC Runtime Library Exception) goes with it. It brings [srt](https://github.com/cdown/srt) (MIT), [tqdm](https://github.com/tqdm/tqdm) (MIT and MPL 2.0) and [requests](https://github.com/psf/requests) (Apache License 2.0) |
+| [vosk-model-small-en-us-0.15](https://alphacephei.com/vosk/models) | The English words for it. Not in the setup files: JARVIS fetches it from its makers when you first talk to the PC | Apache License 2.0, Alpha Cephei Inc. |
+
+The text of the Apache License 2.0 is in [packaging/Apache-2.0.txt](packaging/Apache-2.0.txt) and in the setup files.
 
 Libraries that are installed as packages keep their own licences, listed in
 `apps/desktop/pyproject.toml` and `apps/mobile/package.json`.

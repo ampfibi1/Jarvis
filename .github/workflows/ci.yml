@@ -35,6 +35,18 @@ jobs:
           mypy --platform linux --exclude "tools/win32\.py"
       - name: Tests (unit + mocked integration; no real desktop input)
         run: python -m pytest -q -rs
+      - uses: actions/cache@v4
+        if: runner.os == 'Windows'
+        with:
+          path: ${{ runner.temp }}/listener
+          key: listener-${{ hashFiles('apps/desktop/src/jarvis_desktop/voice/listener_file.py') }}
+      - name: The real listener (voices of Windows, written to files)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/listener"
+          export JARVIS_LISTENER_MODEL="$(python ../../scripts/windows/get_listener.py "$RUNNER_TEMP/listener")"
+          python -m pytest -q -rsP tests/test_real_listener.py
       - name: Real Windows desktop (opens Notepad, types, reads it back, clicks)
         if: runner.os == 'Windows'
         env:

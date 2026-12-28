@@ -89,6 +89,8 @@ One action per model call, not a whole plan up front. Each step: capture window 
 
 ### Voice (Phase 4)
 
+**Short commands (since 0.17).** While somebody talks to the PC, Vosk hears along (`voice/listener.py`). It knows only what can be opened on this PC and a few fixed phrases (`orchestration/simple.py`); everything else is unknown to it. If all that was said is one of these, half a second of quiet ends the sentence and the command runs without the internet and without the AI. If not, the sentence goes online as before, already sent after half a second of quiet and used if nobody speaks on. A phone asks `GET /v1/simple` for the same list and also ends the sentence after half a second. The words for Vosk are fetched once (`voice/listener_file.py`), loaded when a conversation begins and let go five minutes after it.
+
 The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an instruction to transcribe in the spoken script (any language, for example Bengali script for Bangla and Latin for Banglish). The same answer holds the command in English: JARVIS matches it with its simple commands, and gives it to the AI beside the words that were spoken. It counts only for exactly these words; a corrected transcript goes without it. The user sees and can edit the transcript before sending. Stop words are recognised on the phone in about 40 languages.
 
 ## 4. Reconciled decisions (where specialist reports disagreed)

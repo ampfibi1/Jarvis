@@ -323,8 +323,10 @@ def test_a_phone_asks_for_the_ai_page_and_hears_when_ai_is_on(local, rstate) -> 
         assert (told["planner"], told["can_listen"]) == ("configured", True)
 
 
-def test_ws_task_events_stream(local, rstate, provider, adapter) -> None:
+@pytest.mark.parametrize("asks", [False, True])
+def test_ws_task_events_stream(local, rstate, provider, adapter, monkeypatch, asks) -> None:
     from jarvis_desktop.ai.models import AgentDecision, ProposedAction
+    from jarvis_desktop.orchestration.tasks import Task
 
     adapter.foreground = adapter.add_window("notepad.exe").hwnd
     provider.decisions = [
@@ -337,6 +339,8 @@ def test_ws_task_events_stream(local, rstate, provider, adapter) -> None:
         ),
         AgentDecision(status="done", summary="done"),
     ]
+    if asks:  # as a task of another AI program does
+        monkeypatch.setattr(Task, "by_person", False)
     device_id, secret = pair_device(local)
     c = TestClient(local.app, base_url=f"https://{PUBLIC}")
     with c.websocket_connect(WS_URL, headers=ws_headers(device_id, secret)) as ws:
@@ -356,7 +360,8 @@ def test_ws_task_events_stream(local, rstate, provider, adapter) -> None:
             if msg["type"] == "task_updated" and msg["payload"]["task"]["state"] == "completed":
                 break
         # The OK is remembered with the phone it came from, and ends when that is lost.
-        assert list(rstate.tasks.active.allowed.values()) == [device_id]
+        assert list(rstate.tasks.active.allowed.values()) == ([device_id] if asks else [])
+        assert ("approval_requested" in seen) == asks
         assert "task_created" in seen and "step_updated" in seen
         assert seen[-1] == "task_updated"
     # The phone disconnected after completion: nothing to pause.

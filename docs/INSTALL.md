@@ -47,7 +47,8 @@ For step 1 on Linux read [On a Linux PC](#on-a-linux-pc), on a Mac [On a Mac](#o
 3. Press **Talk** on the **Home** page, or **Ctrl+Alt+J** in any program, and say what to do in your own language. The window turns into the ball, and a note below it shows what JARVIS heard and answers.
 4. JARVIS does it, says the result and listens again. Press **End**, the same keys, or stay quiet for 15 seconds to end. A task that is running goes on.
 
-- **An OK** is given with the buttons on the note, never by voice. A connected phone shows the same question; either answer counts.
+- **Short English commands are the fastest:** *"open Facebook"*, *"open Calculator"*, *"scroll down"* run about a second after your last word, and these words never leave the PC. The first time you talk, JARVIS fetches the listener for this (41 MB, from its makers, checked before use). Until it is there, and for longer sentences and other languages, the online service writes down what you say, which takes a few seconds.
+- **An OK**, where one is needed, is given with the buttons on the note, never by voice. A connected phone shows the same question; either answer counts.
 - **"Stop"** said aloud stops everything, like the STOP button. While JARVIS works it does not listen: use **Ctrl+Alt+Shift+S** then.
 - **Answers are read aloud** if Windows has a voice for the language (*Windows Settings → Time & language → Speech*). Windows has none for Bangla and some others; the note always shows the words.
 - **Any STOP** also ends the talking: the microphone goes off at once, and JARVIS stops reading aloud.
