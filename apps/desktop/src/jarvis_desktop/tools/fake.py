@@ -47,6 +47,7 @@ class FakeDesktopAdapter:
     launch_creates: dict[str, str] = field(default_factory=dict)
     focus_succeeds: bool = True
     start_menu: list[tuple[str, str, str]] = field(default_factory=list)
+    browser: str | None = "msedge.exe"  # the default one; None: it shows no window
     elements: dict[int, list[UiElement]] = field(default_factory=dict)
     texts: dict[int, str] = field(default_factory=dict)
     # Folder used to build a plausible image path for windows added without one
@@ -176,6 +177,11 @@ class FakeDesktopAdapter:
         self.calls.append(("launch_app", launch_id))
         if launch_id in self.launch_creates:
             self.add_window(self.launch_creates[launch_id], title=launch_id)
+
+    def open_page(self, url: str) -> None:
+        self.calls.append(("open_page", url))
+        if self.browser is not None:
+            self.foreground = self.add_window(self.browser, title=url).hwnd
 
     def installed_apps(self) -> list[tuple[str, str, str]]:
         return list(self.start_menu)

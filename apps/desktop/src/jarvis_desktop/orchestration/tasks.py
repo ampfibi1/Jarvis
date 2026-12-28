@@ -460,9 +460,7 @@ class TaskManager:
     def _instant(self, instruction: str) -> Instant | None:
         """The fixed phrase this request is, if it needs no AI."""
         ctx = self.executor.ctx
-        installed = ctx.apps.installed_ids()
-        browsers = [a for a in installed if ctx.apps.entry(a).accepts_url]
-        found = match(instruction, {*installed, *ctx.catalog}, browsers)
+        found = match(instruction, {*ctx.apps.installed_ids(), *ctx.catalog}, ctx.apps.browsers())
         if found is None or found.tool == "open_application":
             return found
         window = ctx.adapter.active_window()

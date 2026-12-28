@@ -16,6 +16,12 @@ from jarvis_desktop.security.apps import (
     expand,
     load_apps,
 )
+from jarvis_desktop.security.default_browser import (
+    browser_at,
+    default_browser,
+    program_in,
+    with_default_browser,
+)
 
 
 def test_resolves_allowlisted_app(fake_windows_env: dict[str, str]) -> None:
@@ -144,3 +150,72 @@ def test_trusted_image_paths(fake_windows_env, tmp_path) -> None:
     assert not r.is_trusted_image(None)
     assert not r.is_trusted_image("")
     assert not r.is_trusted_image("relative/notepad.exe")
+
+
+VIVALDI = r'"C:\Users\x\AppData\Local\Vivaldi\Application\vivaldi.exe" --single-argument %1'
+EDGE = r'"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe" --single-argument %1'
+
+
+def test_the_default_browser_is_read_from_its_command() -> None:
+    entry = browser_at(program_in(VIVALDI))
+    assert entry is not None
+    assert (entry.app_id, entry.process_name, entry.accepts_url) == ("vivaldi", "vivaldi.exe", True)
+    assert entry.candidates == (r"C:\Users\x\AppData\Local\Vivaldi\Application\vivaldi.exe",)
+
+
+@pytest.mark.parametrize(
+    ("path", "app_id", "process"),
+    [
+        (r"C:\Program Files\Mozilla Firefox\firefox.exe", "firefox", "firefox.exe"),
+        (r"C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.exe", "brave", None),
+        ("/usr/bin/vivaldi", "vivaldi", "vivaldi"),
+        ("/usr/bin/google-chrome-stable", "chrome", "chrome"),
+        ("/usr/bin/vivaldi-stable", "vivaldi", "vivaldi-bin"),
+        ("/usr/bin/microsoft-edge-stable", "edge", "msedge"),
+        ("/Applications/Google Chrome.app", "chrome", "google-chrome"),
+        ("/Applications/Brave Browser.app", "brave", "brave-browser"),
+    ],
+)
+def test_browsers_of_every_system(path: str, app_id: str, process: str | None) -> None:
+    entry = browser_at(path)
+    assert entry is not None and entry.app_id == app_id
+    assert entry.process_name == (process or f"{app_id}.exe")
+
+
+@pytest.mark.parametrize(
+    "command", ["", "%1", r'"C:\x\powershell.exe" %1', r'"C:\x\notabrowser.exe" "%1"', "brave.exe"]
+)
+def test_only_a_known_browser_with_a_full_path_counts(command: str) -> None:
+    assert browser_at(program_in(command)) is None
+
+
+def test_the_default_browser_joins_the_list() -> None:
+    apps, default = with_default_browser(dict(WINDOWS_APPS), browser_at(program_in(VIVALDI)))
+    assert default == "vivaldi" and apps["vivaldi"].accepts_url
+
+
+def test_a_browser_that_is_on_the_list_keeps_its_name() -> None:
+    apps, default = with_default_browser(dict(WINDOWS_APPS), browser_at(program_in(EDGE)))
+    assert default == "edge" and apps == WINDOWS_APPS
+
+
+def test_a_list_of_the_persons_own_stays_as_it_is() -> None:
+    vivaldi = browser_at(program_in(VIVALDI))
+    assert with_default_browser({}, vivaldi, may_add=False) == ({}, None)
+    assert with_default_browser(dict(WINDOWS_APPS), None) == (WINDOWS_APPS, None)
+
+
+def test_the_browser_question_never_fails() -> None:
+    def broken() -> str:
+        raise OSError
+
+    assert default_browser(broken) is None
+    assert default_browser(lambda: r"C:\x\vivaldi.exe") is not None
+
+
+def test_the_default_browser_comes_first(fake_windows_env: dict[str, str]) -> None:
+    chrome = Path(fake_windows_env["ProgramFiles"]) / "Google" / "Chrome" / "Application"
+    chrome.mkdir(parents=True)
+    (chrome / "chrome.exe").write_bytes(b"MZ")
+    assert AppResolver(WINDOWS_APPS, fake_windows_env).browsers() == ["chrome", "edge"]
+    assert AppResolver(WINDOWS_APPS, fake_windows_env, "edge").browsers() == ["edge", "chrome"]

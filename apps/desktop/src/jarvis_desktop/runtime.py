@@ -211,6 +211,7 @@ class Runtime:
         from jarvis_desktop.orchestration.killswitch import KillSwitch
         from jarvis_desktop.security.apps import AppResolver, load_apps
         from jarvis_desktop.security.auth import generate_token, write_token_file
+        from jarvis_desktop.security.default_browser import default_browser, with_default_browser
         from jarvis_desktop.security.secrets import get_api_keys
         from jarvis_desktop.storage.audit import AuditLog
         from jarvis_desktop.storage.database import Database
@@ -236,7 +237,13 @@ class Runtime:
 
         self._socket = claim_port(settings.bind_host, settings.port)  # a loopback address
         kill = KillSwitch()
-        apps = AppResolver(load_apps(settings.apps_file))
+        own_list = settings.apps_file is not None and settings.apps_file.exists()
+        listed, browser = with_default_browser(
+            load_apps(settings.apps_file),
+            None if use_fake else default_browser(),
+            may_add=not own_list,
+        )
+        apps = AppResolver(listed, default_browser=browser)
         self.adapter = build_adapter(use_fake, kill.event, apps)
         self.audit = AuditLog(settings.audit_path, verbose=settings.audit_verbose)
         ctx = ToolContext(

@@ -208,6 +208,9 @@ class X11DesktopAdapter(ScreenPictures):  # pragma: no cover - needs a real X se
         # The id is one of installed_apps(), never the model's words.
         package.start(linux_apps.command_of(launch_id))
 
+    def open_page(self, url: str) -> None:
+        package.open_page(url)
+
     def installed_apps(self) -> list[tuple[str, str, str]]:
         return linux_apps.installed()
 
