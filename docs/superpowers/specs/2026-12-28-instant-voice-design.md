@@ -85,6 +85,19 @@ an accent costs time, not function. The owner tries it with their own voice befo
   blocked. (C)
 - The page opens first; "Done" is said afterwards.
 
+**Related names**
+
+- JARVIS finds the installed apps by itself at every start (149 usable ones in 1.5 s on the owner's
+  PC) and makes the commands to open them. Each app also gets the names people really say, so
+  nobody has to know the exact one: "file", "my files" and "folder" open File Explorer, "Microsoft
+  Word" and "MS Word" open Word, "my ChatGPT" opens ChatGPT. (D)
+- The names come from a list for common apps, and from rules for all others: without the maker
+  ("Microsoft", "Google"), without the year or version, with "my" or "the" in front. (C)
+- If a name fits two apps, the exact name wins; if none is exact, the AI decides as today. Only
+  "file" and "files" always mean File Explorer, also where an app called "Files" is installed. (C)
+- "Open browser" opens the default browser. Today it opens Edge. (C)
+- ChatGPT and Claude open the program if it is installed, else the website. (C)
+
 **The default browser**
 
 - JARVIS asks the system which browser is the default one and may hand it an https address, on

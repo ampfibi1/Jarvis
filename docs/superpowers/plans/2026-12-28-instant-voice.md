@@ -109,8 +109,8 @@ def test_a_list_of_the_persons_own_stays_as_it_is():
 | Kind | Sites |
 |---|---|
 | Always the website | facebook (www.facebook.com), youtube (www.youtube.com), google (www.google.com), gmail (mail.google.com) |
-| Program first | whatsapp (web.whatsapp.com), spotify (open.spotify.com), discord (discord.com/app), telegram (web.telegram.org), slack (app.slack.com), zoom (app.zoom.us) |
-| Website | notion (www.notion.so), figma, netflix, instagram, messenger (www.messenger.com), x and twitter (x.com), tiktok, linkedin, reddit, pinterest, snapchat (web.snapchat.com), quora, twitch, amazon, ebay, daraz (www.daraz.com.bd), aliexpress, wikipedia, github, gitlab, stackoverflow ("stack overflow"), chatgpt (chatgpt.com; "chat gpt", "chat g p t"), claude (claude.ai), gemini (gemini.google.com), perplexity, bing, duckduckgo, yahoo, outlook (outlook.live.com), google-drive (drive.google.com), google-docs, google-sheets, google-maps ("maps"), google-calendar, google-photos, google-translate ("translate"), google-meet (meet.google.com), canva, medium, udemy, coursera, khan-academy, duolingo, prime-video (www.primevideo.com), disney-plus (www.disneyplus.com), bbc, cnn, prothom-alo (www.prothomalo.com), cricinfo (www.espncricinfo.com), paypal, dropbox (www.dropbox.com), onedrive (onedrive.live.com), speedtest (www.speedtest.net) |
+| Program first | chatgpt (chatgpt.com; "chat gpt", "chat g p t"), claude (claude.ai), whatsapp (web.whatsapp.com), spotify (open.spotify.com), discord (discord.com/app), telegram (web.telegram.org), slack (app.slack.com), zoom (app.zoom.us) |
+| Website | notion (www.notion.so), figma, netflix, instagram, messenger (www.messenger.com), x and twitter (x.com), tiktok, linkedin, reddit, pinterest, snapchat (web.snapchat.com), quora, twitch, amazon, ebay, daraz (www.daraz.com.bd), aliexpress, wikipedia, github, gitlab, stackoverflow ("stack overflow"), gemini (gemini.google.com), perplexity, bing, duckduckgo, yahoo, outlook (outlook.live.com), google-drive (drive.google.com), google-docs, google-sheets, google-maps ("maps"), google-calendar, google-photos, google-translate ("translate"), google-meet (meet.google.com), canva, medium, udemy, coursera, khan-academy, duolingo, prime-video (www.primevideo.com), disney-plus (www.disneyplus.com), bbc, cnn, prothom-alo (www.prothomalo.com), cricinfo (www.espncricinfo.com), paypal, dropbox (www.dropbox.com), onedrive (onedrive.live.com), speedtest (www.speedtest.net) |
 
 Where no address is given it is `https://www.<name>.com/`. `say` always holds the plain name. "whatsapp" is also said "what's app". The first four and WhatsApp, Instagram and Messenger also get their names in Bangla, Hindi and Arabic script.
 
@@ -166,6 +166,86 @@ Policy: `"open_website": (Verdict.ALLOW, Risk.LOW)`. Executor: add it beside `op
 - [ ] **Step 4: Regenerate and run** — `PY ../../scripts/gen_protocol_schemas.py`, then the command of Step 2 plus `tests/test_protocol_contract.py tests/test_one_ok.py tests/test_languages.py`. Expected: all pass.
 
 - [ ] **Step 5: Commit** — "Well-known sites and installed apps open without the AI".
+
+---
+
+### Task 2b: Related names for every app
+
+**Files:**
+- Create: `src/jarvis_desktop/orchestration/nicknames.json`, `src/jarvis_desktop/orchestration/nicknames.py`
+- Modify: `orchestration/instant.py` (`names`, `match`), `orchestration/tasks.py` (`_instant`: default browser first), `security/catalog.py` (`_slug`), `packaging/jarvis-desktop.spec` (ship `nicknames.json`)
+- Test: `tests/test_tasks.py`, `tests/test_apps.py`
+
+**Interfaces:**
+- Consumes: `instant.names` (Task 2), `default_browser` (Task 1).
+- Produces: `nicknames.related(apps: Collection[str]) -> dict[str, str]` (spoken name → app id). `instant.names` includes them, so the listener and the phone know them too.
+
+The list, for the ids that are installed:
+
+| App | Also said |
+|---|---|
+| file-explorer; finder on a Mac; nautilus, dolphin, nemo and thunar on Linux | file, files, folder, folders, file manager, explorer, documents folder, my computer, this pc |
+| word | microsoft word, ms word, word document |
+| excel | microsoft excel, ms excel, spreadsheet |
+| powerpoint | microsoft powerpoint, power point, ppt, slides |
+| outlook | microsoft outlook |
+| chatgpt | chat gpt, gpt, chat g p t |
+| visual-studio-code | vs code, v s code, code editor |
+| google-chrome, chrome | chrome, google chrome |
+| microsoft-edge, edge | edge, microsoft edge |
+| settings | windows settings, pc settings, system settings |
+| calculator | calc |
+| microsoft-teams | teams |
+| microsoft-store | store, app store |
+| photos | pictures, gallery |
+| media-player, vlc-media-player | vlc (only vlc-media-player), video player, music player |
+| camera | webcam |
+| snipping-tool | screenshot tool |
+| task-manager | task manager |
+| notepad | note pad, notes |
+
+Rules for all other ids: without a leading `microsoft-`, `google-`, `adobe-`, `windows-`, `hp-`; without a trailing year, version number, `-new`, `-classic` or `-desktop`.
+
+- [ ] **Step 1: Write the failing tests**
+
+```python
+HERE = {"file-explorer", "files", "word", "chatgpt", "visual-studio-code", "microsoft-teams", "github-desktop",
+        "sticky-notes", "sticky-notes-new", "vivaldi", "edge"}
+
+@pytest.mark.parametrize(("said", "app"), [
+    ("open my file", "file-explorer"), ("open files", "file-explorer"), ("open my files", "file-explorer"),
+    ("open the folder", "file-explorer"), ("open file explorer", "file-explorer"), ("open the files app", "files"),
+    ("open microsoft word", "word"), ("open ms word", "word"), ("open my chatgpt", "chatgpt"),
+    ("open chat gpt", "chatgpt"), ("open vs code", "visual-studio-code"), ("open teams", "microsoft-teams"),
+    ("open github desktop", "github-desktop"), ("file kholo", "file-explorer"), ("open sticky notes", "sticky-notes")])
+def test_people_do_not_say_the_exact_name(said, app):
+    assert match(said, HERE).args == {"app": app}
+
+def test_a_name_for_two_apps_is_for_the_ai():
+    assert "video player" not in related({"media-player", "vlc-media-player"})
+
+def test_only_installed_apps_have_names():
+    assert related({"notepad"}).keys() == {"note pad", "notes"}
+
+@pytest.mark.parametrize("said", ["open my report", "open my file from yesterday", "open the word file about taxes"])
+def test_a_document_is_for_the_ai(said):
+    assert match(said, HERE) is None
+
+def test_browser_means_the_default_one():
+    assert match("open browser", HERE, ["vivaldi", "edge"]).args == {"app": "vivaldi"}
+
+def test_notepad_plus_plus_is_not_notepad():
+    found = [("Notepad", "a", ""), ("Notepad++", "b", "")]
+    assert set(build_catalog(found)) == {"notepad", "notepad-plus-plus"}
+```
+
+- [ ] **Step 2: Run** — `PY -m pytest tests/test_tasks.py tests/test_apps.py -q`. Expected: the new ones fail.
+
+- [ ] **Step 3: Implement.** Order of strength: "file" and "files" → the file manager; the exact name; the list; the rules. Two apps with the same name on the same level: nobody gets it. `match` takes "my" and "the" away in front of a name, and "app" or "software" behind it; "app" and "software" mean the exact name.
+
+- [ ] **Step 4: Run** the same command. Expected: all pass. Then list the names JARVIS makes on the owner's PC from the real Start menu, opening nothing, and read them for mistakes.
+
+- [ ] **Step 5: Commit** — "Apps open by the names people really say".
 
 ---
 
