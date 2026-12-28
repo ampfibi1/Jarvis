@@ -34,7 +34,7 @@ from jarvis_desktop.ai.provider import AgentProvider, ProviderError
 from jarvis_desktop.languages import english_name
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor
-from jarvis_desktop.orchestration.instant import Instant, done_word, match
+from jarvis_desktop.orchestration.instant import Instant, done_word, match, names
 from jarvis_desktop.orchestration.routines import (
     ASK_AI,
     in_window,
@@ -457,16 +457,24 @@ class TaskManager:
             if not task.cancel_requested and task.pause_requested is None:
                 self._update(task, "executing", "Resumed.")
 
-    def _instant(self, instruction: str) -> Instant | None:
-        """The fixed phrase this request is, if it needs no AI."""
+    def _openable(self) -> tuple[set[str], tuple[str, ...], dict[str, Any], dict[str, str]]:
+        """The apps of this PC, its browsers, and what people call them."""
         ctx = self.executor.ctx
-        found = match(
-            instruction,
+        return (
             {*ctx.apps.installed_ids(), *ctx.catalog},
-            ctx.apps.browsers(),
+            tuple(ctx.apps.browsers()),
             ctx.app_names,
             {app_id: app.name for app_id, app in ctx.catalog.items()},
         )
+
+    def simple_names(self) -> list[str]:
+        """Every name that can be opened without the AI."""
+        return list(names(*self._openable()))
+
+    def _instant(self, instruction: str) -> Instant | None:
+        """The fixed phrase this request is, if it needs no AI."""
+        ctx = self.executor.ctx
+        found = match(instruction, *self._openable())
         if found is None or found.tool in ("open_application", "open_website"):
             return found
         window = ctx.adapter.active_window()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from collections.abc import Iterator
 
@@ -14,6 +15,7 @@ from conftest import PORT, TOKEN
 from jarvis_desktop.api.app import AgentState, create_app
 from jarvis_desktop.orchestration.executor import Executor
 from jarvis_desktop.orchestration.instant import Instant, match, names
+from jarvis_desktop.orchestration.simple import DECOYS, spoken
 from jarvis_desktop.orchestration.sites import all_sites
 from jarvis_desktop.security.catalog import build_catalog
 from jarvis_desktop.tools.fake import FakeDesktopAdapter
@@ -335,3 +337,35 @@ def test_the_ai_may_only_name_a_site_of_the_list(executor: Executor) -> None:
     with pytest.raises(ToolError) as e:
         asyncio.run(executor.invoke("open_website", {"site": "evil"}, origin="ai"))
     assert e.value.code == "INVALID_ARGS"
+
+
+# --- the list for the listener and the phone ---------------------------------------
+
+
+def test_what_the_listener_may_hear() -> None:
+    book = spoken(
+        ["x", "facebook", "visual studio code", "7 zip", "ফেসবুক", "notepad++", "a b c d e"]
+    )
+    assert book["open facebook"] == "open facebook"
+    assert book["go to facebook"] == "go to facebook"
+    assert book["open visual studio code"] == "open visual studio code"
+    assert book["open seven zip"] == "open 7 zip"
+    assert book["scroll down"] == "scroll down"
+    assert all(re.fullmatch(r"[a-z' ]+", heard) for heard in book)
+    assert "open x" not in book and "open a b c d e" not in book  # too easy to mishear
+    assert not set(DECOYS) & set(spoken(["mail", "the mail", "book"]))
+
+
+def test_every_command_of_the_listener_is_a_command() -> None:
+    apps = {*APPS, "calculator", "edge", "7-zip-file-manager"}
+    for command in spoken(names(apps, ["edge"])).values():
+        assert match(command, apps, ["edge"]) is not None, command
+
+
+def test_the_phone_gets_the_list(client: TestClient, state: AgentState) -> None:
+    assert client.get("/v1/simple", headers={"Authorization": "Bearer wrong"}).status_code == 401
+    state.tasks.executor.ctx.app_names = {"notepad": ("jotter",)}
+    simple = client.get("/v1/simple").json()
+    assert {"facebook", "ফেসবুক", "notepad", "jotter"} <= set(simple["names"])
+    assert "open" in simple["before"] and "kholo" in simple["after"]
+    assert {"scroll down", "next tab", "নিচে স্ক্রল করো"} <= set(simple["phrases"])

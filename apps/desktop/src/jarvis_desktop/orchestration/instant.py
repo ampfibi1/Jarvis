@@ -64,6 +64,11 @@ def _phrasebook() -> dict[str, tuple[str, str]]:
     return book
 
 
+def phrases() -> list[str]:
+    """The fixed phrases, in all languages."""
+    return list(_phrasebook())
+
+
 def done_word(language: str | None) -> str:
     """ "Done" in this language, or in English."""
     book = _phrases()

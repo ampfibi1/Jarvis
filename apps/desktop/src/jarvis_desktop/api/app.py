@@ -33,6 +33,7 @@ from jarvis_desktop.api.webapp import WebApp
 from jarvis_desktop.languages import english_name
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor, Origin
+from jarvis_desktop.orchestration.simple import for_phone
 from jarvis_desktop.orchestration.tasks import TaskManager, screenshot_payload
 from jarvis_desktop.protocol.envelopes import (
     HTTP_STATUS,
@@ -846,6 +847,10 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
     @app.get("/v1/routines")
     async def routines() -> dict[str, Any]:
         return {"routines": state.tasks.routines.public()}
+
+    @app.get("/v1/simple")
+    async def simple() -> dict[str, Any]:
+        return for_phone(state.tasks.simple_names())
 
     @app.get("/v1/approvals")
     async def approvals() -> dict[str, Any]:
