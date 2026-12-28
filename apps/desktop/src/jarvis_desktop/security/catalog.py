@@ -69,8 +69,26 @@ def _latin_name(name: str, launch_id: str, target: str) -> str:
     return "" if _BLOCKED_NAME_RE.search(found) else found
 
 
+# What Windows calls these is the same in every language of Windows.
+_OF_WINDOWS = {
+    "microsoft.windows.explorer": "file-explorer",
+    "windows.immersivecontrolpanel": "settings",
+    "microsoft.windowscalculator": "calculator",
+    "microsoft.windowsnotepad": "notepad",
+    "microsoft.paint": "paint",
+    "microsoft.windowscamera": "camera",
+    "microsoft.windowsalarms": "clock",
+    "microsoft.windowsstore": "microsoft-store",
+    "microsoft.windows.photos": "photos",
+    "microsoft.onedrive.photos": "photos",
+    "microsoft.windowssoundrecorder": "sound-recorder",
+    "microsoft.screensketch": "snipping-tool",
+    "microsoft.zunemusic": "media-player",
+}
+
+
 def _slug(name: str) -> str:
-    slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
+    slug = re.sub(r"[^a-z0-9]+", "-", name.lower().replace("+", "-plus-")).strip("-")
     if slug and not slug[0].isalpha():
         slug = "app-" + slug
     return slug[:32].rstrip("-")
@@ -82,7 +100,8 @@ def build_catalog(found: Iterable[tuple[str, str, str]]) -> dict[str, InstalledA
     for name, launch_id, target in sorted(found, key=lambda a: a[0].lower()):
         if len(out) >= MAX_APPS:
             break
-        slug = _slug(_latin_name(name, launch_id, target))
+        own = _OF_WINDOWS.get(re.split(r"[_!]", launch_id.lower(), maxsplit=1)[0])
+        slug = own or _slug(_latin_name(name, launch_id, target))
         if not slug or slug in out or not _APP_USER_MODEL_ID.match(launch_id):
             continue
         if _BLOCKED_NAME_RE.search(name) or "://" in launch_id:

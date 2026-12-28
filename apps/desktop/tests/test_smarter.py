@@ -483,7 +483,7 @@ def test_apps_with_names_in_other_scripts_can_be_opened() -> None:
         ("Foo deinstallieren", "Auto.7", r"C:\Foo\unins000.exe"),
     ]
     apps = build_catalog(found)
-    assert set(apps) == {"wechat", "windowscalculator", "yandexmusic", "qq"}
+    assert set(apps) == {"wechat", "calculator", "yandexmusic", "qq"}
     assert apps["wechat"].name == "微信"
 
 
@@ -496,7 +496,7 @@ _SETTINGS = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immer
         ("微信 WeChat", "Tencent.WeChat", "wechat"),  # a Latin word in the name is enough
         ("Google Chrome 浏览器", "Chrome", "google-chrome"),
         ("Settings", _SETTINGS, "settings"),
-        ("设置", _SETTINGS, "immersivecontrolpanel"),
+        ("设置", _SETTINGS, "settings"),
         ("微信", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Tencent\WeChat.exe", "wechat"),
         ("磁盘清理", r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cleanmgr.exe", None),
         ("微信", "Tencent", None),  # nothing tells what it is

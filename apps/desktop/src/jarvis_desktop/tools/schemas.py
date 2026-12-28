@@ -104,6 +104,10 @@ class OpenUrlArgs(ToolArgs):
         return v
 
 
+class OpenWebsiteArgs(ToolArgs):
+    site: Annotated[str, Field(pattern=APP_ID_PATTERN)]  # a name of orchestration/sites.json
+
+
 class PointArgs(InputTargetArgs):
     x: Coord
     y: Coord

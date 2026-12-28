@@ -60,7 +60,8 @@ if sys.platform == "linux":  # LGPL: its licence goes with it
 # The window icon (PNG) used by the JARVIS window at runtime.
 datas += [("../apps/desktop/src/jarvis_desktop/assets", "jarvis_desktop/assets")]
 datas += [
-    ("../apps/desktop/src/jarvis_desktop/orchestration/phrases.json", "jarvis_desktop/orchestration")
+    (f"../apps/desktop/src/jarvis_desktop/orchestration/{name}.json", "jarvis_desktop/orchestration")
+    for name in ("phrases", "sites", "nicknames")
 ]
 datas += [("../LICENSE", "."), ("../THIRD_PARTY_NOTICES.md", ".")]
 # The app for browsers. A release without it would leave iPhones and Macs out.

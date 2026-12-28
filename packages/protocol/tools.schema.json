@@ -434,6 +434,21 @@
       "title": "OpenUrlArgs",
       "type": "object"
     },
+    "open_website": {
+      "additionalProperties": false,
+      "properties": {
+        "site": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "Site",
+          "type": "string"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "title": "OpenWebsiteArgs",
+      "type": "object"
+    },
     "read_window": {
       "additionalProperties": false,
       "properties": {

@@ -460,8 +460,14 @@ class TaskManager:
     def _instant(self, instruction: str) -> Instant | None:
         """The fixed phrase this request is, if it needs no AI."""
         ctx = self.executor.ctx
-        found = match(instruction, {*ctx.apps.installed_ids(), *ctx.catalog}, ctx.apps.browsers())
-        if found is None or found.tool == "open_application":
+        found = match(
+            instruction,
+            {*ctx.apps.installed_ids(), *ctx.catalog},
+            ctx.apps.browsers(),
+            ctx.app_names,
+            {app_id: app.name for app_id, app in ctx.catalog.items()},
+        )
+        if found is None or found.tool in ("open_application", "open_website"):
             return found
         window = ctx.adapter.active_window()
         if window is None or (found.browser_only and window.process_name not in BROWSER_PROCESSES):
@@ -803,6 +809,11 @@ class TaskManager:
         needs_approval = decision.verdict is Verdict.REQUIRE_APPROVAL
         reason = decision.reason
         extra = self._ai_extra_approval(tool, clean, f"{english} {step.description}")
+        # Other AI programs send text from this PC (mcp.py). A voice or a phone is a person,
+        # who named this app: asking them again would only be slow.
+        by_person = task.source == "voice" or task.origin_device is not None
+        if actor == "instant" and tool == "open_application" and by_person:
+            extra = None
         if extra is not None:
             needs_approval, reason = True, extra
         scope: Scope | None = None
