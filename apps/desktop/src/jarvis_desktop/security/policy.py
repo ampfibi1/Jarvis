@@ -56,6 +56,7 @@ _BASE_RULES: dict[str, tuple[Verdict, Risk]] = {
     "read_window": (Verdict.ALLOW, Risk.LOW),
     "look_closer": (Verdict.ALLOW, Risk.LOW),
     "open_url": (Verdict.ALLOW, Risk.MEDIUM),  # https only, allowlisted browsers only
+    "open_website": (Verdict.ALLOW, Risk.LOW),  # fixed addresses only (sites.json)
     "mouse_move": (Verdict.ALLOW, Risk.LOW),
     "mouse_scroll": (Verdict.ALLOW, Risk.LOW),
     "mouse_click": (Verdict.ALLOW, Risk.MEDIUM),

@@ -143,7 +143,8 @@ def test_a_browser_tells_its_page(desktop: Any, app: str) -> None:
     scope = scope_of(adapter, active)
     assert scope is not None and scope.kind == "website" and scope.name == "example.com"
     assert "Example Domain" in run(desktop, "read_window")["text"]
-    assert any(e.role == "link" for e in look(desktop)), told(look(desktop))
+    # The browser tells its own buttons first and the page a moment later.
+    assert wait_for(lambda: any(e.role == "link" for e in look(desktop))), told(look(desktop))
 
 
 def test_windows_of_root_are_refused(desktop: Any) -> None:

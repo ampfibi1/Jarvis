@@ -310,3 +310,44 @@ describe('with an AI key on the phone', () => {
     expect(mockSubmit).toHaveBeenCalledWith('why is the sky blue', 'en');
   });
 });
+
+const SIMPLE = { names: ['facebook'], before: ['open'], after: ['kholo'], phrases: [] };
+const knowsSimple = () => act(async () => store.dispatch({ kind: 'simple_loaded', simple: SIMPLE }));
+
+it('runs a simple command half a second after the last word', async () => {
+  await knowsSimple();
+  await hearWords('open', 'open facebook');
+  await wait(450);
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await wait(100);
+  expect(mockSubmit).toHaveBeenCalledWith('open facebook', 'en');
+});
+
+it('waits for the rest when you go on talking', async () => {
+  await knowsSimple();
+  await hearWords('open facebook');
+  await wait(400);
+  await hearWords('open facebook and write to sam');
+  await wait(1_000);
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await wait(150);
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+  expect(mockSubmit).toHaveBeenCalledWith('open facebook and write to sam', 'en');
+});
+
+it('waits as before with an older PC', async () => {
+  await hearWords('open facebook');
+  await wait(1_000);
+  expect(mockSubmit).not.toHaveBeenCalled();
+  await wait(150);
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+});
+
+it('does not ask the AI of the phone about a simple command', async () => {
+  mockKey = true;
+  await knowsSimple();
+  await hearWords('facebook kholo');
+  await wait(600);
+  expect(mockAsk).not.toHaveBeenCalled();
+  expect(mockSubmit).toHaveBeenCalledTimes(1);
+});

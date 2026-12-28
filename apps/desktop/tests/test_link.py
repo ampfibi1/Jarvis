@@ -145,6 +145,7 @@ def test_only_the_phones_part_of_the_api() -> None:
         return _request({"method": method, "path": path, "headers": headers or {}})
 
     assert ask("POST", "/v1/pair") and ask("GET", "/v1/tasks?limit=20") and ask("WS", "/v1/ws")
+    assert ask("GET", "/v1/simple") and not ask("GET", "/v1/simple/x")
     for method, path in (
         ("GET", "/v1/devices"),
         ("POST", "/v1/pairing/start"),

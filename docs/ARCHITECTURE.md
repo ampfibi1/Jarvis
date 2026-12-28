@@ -78,9 +78,10 @@ In backend terms: `api/app.py` is the controller, `Executor` is the service, `po
 | `keyboard_type` | `text` ≤500 chars, no control/line-break chars, `expected_process?` | allow, same guards |
 | `keyboard_press` | `key` | allow; **Enter needs approval** |
 | `keyboard_hotkey` | `keys` (mods + 1 key) | allowlisted combos only; Alt+F4, Ctrl+W, Ctrl+Shift+W, Ctrl+S, Ctrl+Enter need approval; the Windows key never. A person who has control may use every key and combination except those Windows keeps to itself; with full access the AI gets a few more (`security/policy.py`) |
+| `open_website` | `site` (id from the built-in list), `search?` (words, for sites whose search address is known) | allow |
 | `open_url` | `app` (browser with `accepts_url`), `url` (https only) | allow for manual use |
 
-When the **AI** proposes a step, extra rules apply on top of this table: working in an app or on a website needs one OK per task (`security/scope.py`); risky or unnamed buttons, clicks by position, Space, Delete and single characters need approval each time; and `open_url` needs approval unless the host is on `JARVIS_AI_URL_ALLOWLIST`. Approval comes from the phone or the CLI and is bound to a hash of the exact step. There are no shell, file, drag or close-window tools.
+A task that a person spoke, or sent from a paired phone, runs without questions (`security/spoken.py`). When the **AI** proposes a step in any other task, extra rules apply on top of this table: working in an app or on a website needs one OK per task (`security/scope.py`); risky or unnamed buttons, clicks by position, Space, Delete and single characters need approval each time; and `open_url` needs approval unless the host is on `JARVIS_AI_URL_ALLOWLIST`. Approval comes from the phone or the CLI and is bound to a hash of the exact step. There are no shell, file, drag or close-window tools.
 
 ### Task loop (Phase 2)
 
@@ -88,7 +89,9 @@ One action per model call, not a whole plan up front. Each step: capture window 
 
 ### Voice (Phase 4)
 
-The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an instruction to transcribe in the spoken script (any language, for example Bengali script for Bangla and Latin for Banglish). The user sees and can edit the transcript before sending. Stop words are recognised on the phone in about 40 languages.
+**Short commands (since 0.17).** While somebody talks to the PC, Vosk hears along (`voice/listener.py`). It knows only what can be opened on this PC and a few fixed phrases (`orchestration/simple.py`); everything else is unknown to it. If all that was said is one of these, half a second of quiet ends the sentence and the command runs without the internet and without the AI. If not, the sentence goes online as before, already sent after half a second of quiet and used if nobody speaks on. A phone asks `GET /v1/simple` for the same list and also ends the sentence after half a second. The words for Vosk are fetched once (`voice/listener_file.py`), loaded when a conversation begins and let go five minutes after it.
+
+The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an instruction to transcribe in the spoken script (any language, for example Bengali script for Bangla and Latin for Banglish). The same answer holds the command in English: JARVIS matches it with its simple commands, and gives it to the AI beside the words that were spoken. It counts only for exactly these words; a corrected transcript goes without it. The user sees and can edit the transcript before sending. Stop words are recognised on the phone in about 40 languages.
 
 ## 4. Reconciled decisions (where specialist reports disagreed)
 
@@ -111,7 +114,7 @@ The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an inst
 | Plan up front vs step by step | Full `TaskPlan` vs one action per call | **One action per call.** The screen changes after each action; a fixed plan goes stale and is harder to approve safely. Costs more requests on the free tier. |
 | OpenCode free models | Support them like OpenRouter vs leave out | **Left out.** Its docs say free chat models require OpenCode itself (checked 2026-12-24). |
 | Live API voice | Gemini Live streaming vs record-then-transcribe | **Record then transcribe.** Fits free-tier limits, keeps the key on the PC, and lets the user correct the transcript before anything runs. |
-| Click approval | Only "risky" clicks (by model description) vs all clicks | **Once per app or website and task, plus every risky step** (`app`, since 0.9). Asking before every click (`always`, the default until 0.8) meant one question per click, too many for a longer task. It stays as a switch in the PC window. `risky` is an opt-in in the settings file. |
+| Click approval | Only "risky" clicks (by model description) vs all clicks | **For a person's own task none** (since 0.17); for tasks from other AI programs once per app or website and task, plus every risky step (`app`, since 0.9). Asking before every click (`always`, the default until 0.8) meant one question per click, too many for a longer task. It stays as a switch in the PC window. `risky` is an opt-in in the settings file. |
 | Screen view | Video stream vs on-demand JPEG | **On-demand JPEG every 2 s** while the screen view is open. No extra transport, works over the same socket, cheap. |
 
 ## 5. Deliberately deferred

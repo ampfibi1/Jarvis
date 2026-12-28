@@ -514,6 +514,9 @@ class Win32DesktopAdapter(ScreenPictures):  # pragma: no cover - exercised only 
         explorer = Path(os.environ["SYSTEMROOT"]) / "explorer.exe"
         package.start([str(explorer), f"shell:AppsFolder\\{launch_id}"])
 
+    def open_page(self, url: str) -> None:
+        package.open_page(url)
+
     def installed_apps(self) -> list[tuple[str, str, str]]:
         """(name, launch id, target path) of everything in the Start menu."""
 

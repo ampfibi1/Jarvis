@@ -119,9 +119,9 @@ Or with Android Studio and a USB phone: `npx expo run:android`.
 
 ## 5. Use it
 
-Hold the mic and speak in your own language ("open Edge and search weather in Dhaka", "notepad khulo ar likho ami bhalo achi"). Check the transcript, then **Send**. Watch steps on the task screen; approve or reject the cards that appear. **Screen** shows the PC; **Take control** pauses the AI and lets you tap, type and scroll yourself. **STOP** is on every screen.
+Hold the mic and speak in your own language ("open Edge and search weather in Dhaka", "notepad khulo ar likho ami bhalo achi"). Check the transcript, then **Send**. Watch steps on the task screen. **Screen** shows the PC; **Take control** pauses the AI and lets you tap, type and scroll yourself. **STOP** is on every screen.
 
-What needs your approval by default: working in an app or on a website, once per task; buttons that send, delete, pay, allow or download something, and buttons without a name; Enter, Space and Delete, Ctrl+Enter / Ctrl+S / Alt+F4 / closing tabs, and opening any URL whose host is not on `JARVIS_AI_URL_ALLOWLIST`. Approval cards show the target window and a crop of where the click will land. If anything changes between your approval and the action (pause, takeover, a different window in front), the approval is thrown away and the AI has to ask again.
+What you say, or send from your phone, is done at once, without a question, also when it sends, pays or deletes something. **Ask before every click** in the JARVIS window makes it ask each time. Tasks from other AI programs (MCP) are also asked about once for each app or website. Approval cards show the target window and a crop of where the click will land. If anything changes between your approval and the action (pause, takeover, a different window in front), the approval is thrown away and the AI has to ask again.
 
 What JARVIS cannot do, by design: run shell commands or scripts, read or delete files, launch apps outside the allowlist (`docs/examples/apps.example.toml`), type into elevated (admin) windows, or open the Start menu or the Run box with the keyboard.
 

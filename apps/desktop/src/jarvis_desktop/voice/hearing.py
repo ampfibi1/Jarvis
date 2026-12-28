@@ -20,6 +20,7 @@ FRAME_MS = 50
 BYTES = RATE * FRAME_MS // 1000 * 2  # one frame, 16 bit, one channel
 
 END_SILENCE_MS = 1200
+COMMAND_SILENCE_MS = 500  # enough after a short command
 NO_SPEECH_MS = 15_000
 LONGEST_MS = 30_000
 SHORTEST_MS = 250
@@ -73,6 +74,16 @@ class Ear:
         """0 to 1, for the water."""
         now = self._recent[-1] if self._recent else SILENCE
         return max(0.0, min(1.0, (now - self.background - 5) / 30))
+
+    @property
+    def quiet_ms(self) -> int:
+        """How long nobody has spoken now; 0 while somebody speaks."""
+        return self._quiet * FRAME_MS if self.state != "waiting" else 0
+
+    @property
+    def spoke(self) -> bool:
+        """So far it was speech, not a door."""
+        return self._was_speech()
 
     def feed(self, db: float) -> State:
         if self.state in ("done", "nothing"):

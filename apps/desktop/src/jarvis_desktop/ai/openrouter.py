@@ -430,6 +430,15 @@ class OpenRouterProvider:
             await self._available(), ask, parse_decision, self.decide_budget_s
         )
 
+    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        async def one(model: FreeModel, timeout_s: float) -> str:
+            content = [{"type": "text", "text": prompt}]
+            return await self._ask(model, content, schema, system, timeout_s)
+
+        return await self._first_good(
+            await self._available(), one, extract_json, self.decide_budget_s
+        )
+
     async def transcribe(
         self, audio: bytes, mime_type: str, language: str | None = None
     ) -> Transcript:

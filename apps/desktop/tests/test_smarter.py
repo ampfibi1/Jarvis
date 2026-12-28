@@ -409,6 +409,26 @@ def test_type_into_clicks_the_box_and_reads_it_back(ai, provider, adapter, windo
     assert "5550142" not in json.dumps(s["active_task"]["steps"])  # typed text stays private
 
 
+def test_type_into_waits_for_the_last_letters(ai, provider, adapter, window) -> None:  # noqa: F811
+    """A slow program shows typed text bit by bit. Half of it looks like a mistake to the AI."""
+    looks = 0
+
+    def elements(_hwnd: int) -> list[UiElement]:
+        nonlocal looks
+        typed = any(c[0] == "type_text" for c in adapter.calls)
+        looks += typed
+        value = "" if not typed else "Second" if looks < 3 else "Second text"
+        return [text_box(1, "Name", value)]
+
+    adapter.elements[window] = elements(window)
+    adapter.ui_elements = elements
+    provider.decisions = [act("type_into", '{"element": 1, "text": "Second text"}'), done()]
+    submit(ai)
+    wait_until(ai, task_state("completed"))
+    told = provider.prompts[-1].split("box_now_contains", 1)[1][:40]
+    assert "Second text" in told, told
+
+
 def test_type_into_refuses_a_button(ai, provider, adapter, window) -> None:  # noqa: F811
     provider.decisions = [
         act("type_into", '{"element": 1, "text": "x"}'),
@@ -483,7 +503,7 @@ def test_apps_with_names_in_other_scripts_can_be_opened() -> None:
         ("Foo deinstallieren", "Auto.7", r"C:\Foo\unins000.exe"),
     ]
     apps = build_catalog(found)
-    assert set(apps) == {"wechat", "windowscalculator", "yandexmusic", "qq"}
+    assert set(apps) == {"wechat", "calculator", "yandexmusic", "qq"}
     assert apps["wechat"].name == "微信"
 
 
@@ -496,7 +516,7 @@ _SETTINGS = "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immer
         ("微信 WeChat", "Tencent.WeChat", "wechat"),  # a Latin word in the name is enough
         ("Google Chrome 浏览器", "Chrome", "google-chrome"),
         ("Settings", _SETTINGS, "settings"),
-        ("设置", _SETTINGS, "immersivecontrolpanel"),
+        ("设置", _SETTINGS, "settings"),
         ("微信", r"{6D809377-6AF0-444B-8957-A3773F02200E}\Tencent\WeChat.exe", "wechat"),
         ("磁盘清理", r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\cleanmgr.exe", None),
         ("微信", "Tencent", None),  # nothing tells what it is

@@ -33,6 +33,7 @@ from jarvis_desktop.api.webapp import WebApp
 from jarvis_desktop.languages import english_name
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor, Origin
+from jarvis_desktop.orchestration.simple import for_phone
 from jarvis_desktop.orchestration.tasks import TaskManager, screenshot_payload
 from jarvis_desktop.protocol.envelopes import (
     HTTP_STATUS,
@@ -512,7 +513,12 @@ async def _run_command(
         return state.event("task_updated", {"task": task.to_dict()}, rid, task_id)
     if t == "task.answer":
         ans = TaskAnswerPayload.model_validate(cmd.payload)
-        task = tasks.answer(str(ans.task_id), ans.answer, principal.device_id)
+        task = tasks.answer(
+            str(ans.task_id),
+            ans.answer,
+            principal.device_id,
+            by_person=ans.source == "voice" or principal.device_id is not None,
+        )
         return state.event("task_updated", {"task": task.to_dict()}, rid, str(ans.task_id))
     if t == "task.say":
         said_now = TaskSayPayload.model_validate(cmd.payload)
@@ -847,6 +853,10 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
     async def routines() -> dict[str, Any]:
         return {"routines": state.tasks.routines.public()}
 
+    @app.get("/v1/simple")
+    async def simple() -> dict[str, Any]:
+        return for_phone(state.tasks.simple_names())
+
     @app.get("/v1/approvals")
     async def approvals() -> dict[str, Any]:
         return {"approvals": state.approvals.pending()}
@@ -946,6 +956,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         state.executor.audit.write(
             "transcribed", bytes=len(body), language=result.language, text_len=len(result.text)
         )
+        state.tasks.understood(result.text, result.english)
         return JSONResponse({"text": result.text, "language": result.language})
 
     # --- WebSocket ---------------------------------------------------------------

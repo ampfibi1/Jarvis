@@ -217,6 +217,10 @@ class Agent:
     def voice(self, state: str) -> None:
         self.calls.append(("voice", state))
 
+    def heard(self, where: str, ms: int) -> None:
+        assert ms >= 0
+        self.calls.append(("heard", where))
+
     def task(self, state: str, **more: Any) -> None:
         self.now = {**self.now, "active_task": {"task_id": "t1", "state": state, **more}}
 
@@ -269,10 +273,10 @@ def agent() -> Agent:
     return Agent()
 
 
-def talk(agent: Agent, *scripts: list[bytes]) -> tuple[Talk, Voice]:
+def talk(agent: Agent, *scripts: list[bytes], listener: Any = None) -> tuple[Talk, Voice]:
     microphone = Microphone(*(list(s) for s in scripts))
     voice = Voice(microphone)
-    t = Talk(agent, microphone, voice.say, lambda: True)
+    t = Talk(agent, microphone, voice.say, lambda: True, listener)
     t.poll_s = 0.002
     return t, voice
 
@@ -572,3 +576,158 @@ def test_ending_it_at_the_very_start_does_not_leave_it_listening(agent: Agent) -
     ended(t)
     told = agent.did("voice")
     assert not told or told[-1] == ("voice", "off")
+
+
+# --- short commands, and words sent early -------------------------------------------
+
+
+class Listening:
+    """A listener that knows one command, and hears it after so many frames of speech."""
+
+    def __init__(self, command: str | None, longest: int = 10**6) -> None:
+        self.command_, self.longest = command, longest
+        self.loud = 0
+        self.asked = 0
+
+    note = None
+
+    def begin(self) -> None: ...
+    def end(self) -> None: ...
+
+    def sentence(self) -> Listening:
+        self.loud = 0
+        return self
+
+    def feed(self, frame: bytes) -> None:
+        self.loud += level(frame) > -40
+
+    def command(self) -> str | None:
+        self.asked += 1
+        return self.command_ if self.loud <= self.longest else None
+
+
+def speech(*parts: tuple[float, int]) -> list[bytes]:
+    return [*sound(-65, 300), *(f for db, ms in parts for f in sound(db, ms))]
+
+
+def finish(agent: Agent) -> None:
+    agent.on_submit = lambda: agent.task("completed", message="Done")
+
+
+def test_how_long_it_is_quiet() -> None:
+    ear = Ear()
+    feed(ear, (-65, 1000), (-30, 800))
+    assert ear.quiet_ms == 0 and ear.spoke
+    feed(ear, (-65, 500))
+    assert ear.quiet_ms == 500
+    feed(ear, (-30, 50))
+    assert ear.quiet_ms == 0
+
+
+def test_a_command_runs_after_half_a_second(agent: Agent) -> None:
+    left: list[int] = []
+    t, _voice = talk(agent, SENTENCE, listener=Listening("open facebook"))
+    agent.on_submit = lambda: (
+        left.append(len(t._microphone.frames)),  # type: ignore[attr-defined, func-returns-value]
+        agent.task("completed", message="Done"),
+    )
+    t.start()
+    ended(t)
+    assert agent.did("submit") == [("submit", "open facebook", "en")]
+    assert not agent.did("transcribe") and agent.did("heard") == [("heard", "here")]
+    assert 800 <= left[0] * FRAME_MS <= 900  # of 1400 ms of quiet, 500 to 600 were enough
+
+
+def test_a_longer_sentence_is_one_task(agent: Agent) -> None:
+    finish(agent)
+    agent.said = [("Open Facebook and write to Sam", "en")]
+    said = speech((-25, 800), (-65, 300), (-25, 800), (-65, 1400))
+    t, _voice = talk(agent, said, listener=Listening("open facebook", longest=16))
+    t.start()
+    ended(t)
+    assert agent.did("submit") == [("submit", "Open Facebook and write to Sam", "en")]
+    assert agent.did("heard") == [("heard", "online")]
+
+
+def test_other_words_go_online_early(agent: Agent) -> None:
+    finish(agent)
+    left: list[int] = []
+    t, _voice = talk(agent, SENTENCE, listener=Listening(None))
+
+    def transcribe(sound: bytes) -> tuple[str, str | None]:
+        left.append(len(sound))
+        return "Write a letter", "en"
+
+    agent.transcribe = transcribe  # type: ignore[method-assign]
+    t.start()
+    ended(t)
+    assert len(left) == 1  # and it holds only half a second of the quiet
+    assert left[0] < (300 + 800 + 600) * RATE // 1000 * 2 + 44
+    assert agent.did("submit") == [("submit", "Write a letter", "en")]
+
+
+def test_who_goes_on_talking_is_not_cut_off(agent: Agent) -> None:
+    finish(agent)
+    said = speech((-25, 800), (-65, 700), (-25, 800), (-65, 1400))
+    t, _voice = talk(agent, said, listener=Listening(None))
+    second = threading.Event()
+    calls: list[int] = []
+
+    def transcribe(sound: bytes) -> tuple[str, str | None]:
+        calls.append(len(sound))
+        if len(calls) == 1:
+            second.wait(3)  # the first answer comes after the second
+            return "Open Facebook", "en"
+        second.set()
+        return "Open Facebook and write to Sam", "en"
+
+    agent.transcribe = transcribe  # type: ignore[method-assign]
+    t.start()
+    ended(t)
+    assert len(calls) == 2 and calls[1] > calls[0]
+    assert agent.did("submit") == [("submit", "Open Facebook and write to Sam", "en")]
+
+
+def test_only_two_early_tries(agent: Agent) -> None:
+    finish(agent)
+    agent.said = [("one", "en"), ("two", "en"), ("all", "en"), ("too much", "en")]
+    pause = [(-25.0, 800), (-65.0, 700)]
+    t, _voice = talk(agent, speech(*pause, *pause, *pause, (-25, 800), (-65, 1400)))
+    t.start()
+    ended(t)
+    assert len(agent.did("transcribe")) == 3
+    assert agent.did("submit") == [("submit", "all", "en")]
+
+
+def test_a_door_is_not_sent_early(agent: Agent) -> None:
+    t, _voice = talk(agent, speech((-15, 200), (-65, 2000)), listener=Listening("open facebook"))
+    t.start()
+    ended(t)
+    assert not agent.did("transcribe", "submit")
+
+
+def test_an_early_error_is_said_once(agent: Agent) -> None:
+    agent.problem = TalkError("The AI did not answer.")
+    t, voice = talk(agent, SENTENCE)
+    t.start()
+    ended(t)
+    assert voice.said == ["The AI did not answer."] and len(agent.did("transcribe")) == 1
+
+
+def test_stop_during_the_early_try(agent: Agent) -> None:
+    t, _voice = talk(agent, SENTENCE)
+    waiting, go = threading.Event(), threading.Event()
+
+    def transcribe(_sound: bytes) -> tuple[str, str | None]:
+        waiting.set()
+        go.wait(3)
+        return "Delete everything", "en"
+
+    agent.transcribe = transcribe  # type: ignore[method-assign]
+    t.start()
+    assert waiting.wait(3)
+    agent.now = {**agent.now, "state": "stopped"}
+    ended(t)
+    go.set()
+    until(lambda: not t.running)
+    assert not agent.did("submit")

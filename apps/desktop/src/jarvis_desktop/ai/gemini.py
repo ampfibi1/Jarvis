@@ -22,7 +22,7 @@ from jarvis_desktop.ai.models import (
     AgentDecision,
     Transcript,
 )
-from jarvis_desktop.ai.openrouter import parse_decision
+from jarvis_desktop.ai.openrouter import extract_json, parse_decision
 from jarvis_desktop.ai.prompts import (
     SYSTEM_INSTRUCTION,
     TRANSCRIBE_INSTRUCTION,
@@ -280,6 +280,15 @@ class GeminiProvider:
                 return decision
             log.warning("gemini returned an invalid decision")
         raise ProviderError("model returned an invalid decision")
+
+    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        raw = await self._generate(
+            self.text_model, [prompt], schema, system, "LOW", self.decide_budget_s
+        )
+        answer = extract_json(raw)
+        if answer is None:
+            raise ProviderError("model returned an invalid answer")
+        return answer
 
     async def transcribe(
         self, audio: bytes, mime_type: str, language: str | None = None

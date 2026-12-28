@@ -434,6 +434,35 @@
       "title": "OpenUrlArgs",
       "type": "object"
     },
+    "open_website": {
+      "additionalProperties": false,
+      "properties": {
+        "site": {
+          "pattern": "^[a-z][a-z0-9_-]{0,31}$",
+          "title": "Site",
+          "type": "string"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Search"
+        }
+      },
+      "required": [
+        "site"
+      ],
+      "title": "OpenWebsiteArgs",
+      "type": "object"
+    },
     "read_window": {
       "additionalProperties": false,
       "properties": {

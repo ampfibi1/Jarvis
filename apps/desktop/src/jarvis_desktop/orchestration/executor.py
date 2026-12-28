@@ -198,6 +198,7 @@ class Executor:
             "focus_window",
             "switch_window",
             "open_url",
+            "open_website",
         ):
             if origin == "ai" and self.control.owner == "human":
                 raise ToolError(

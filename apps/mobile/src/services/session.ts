@@ -7,7 +7,7 @@ import {
   saveCredential,
   type DeviceCredential,
 } from './credentials';
-import { HttpError, httpStop, listRoutines, listTasks } from './http';
+import { HttpError, getSimple, httpStop, listRoutines, listTasks } from './http';
 import type { Route } from './link/dial';
 import { newDirect } from './link/target';
 import { apiOf, socketOf } from './reach';
@@ -161,6 +161,7 @@ function handleEvent(ev: AgentEvent): void {
   if (ev.type === 'hello_ok') {
     clockOffsetMs = skewOffset(Date.parse(ev.ts), Date.now());
     void refreshRoutines();
+    void refreshSimple();
   }
   store.dispatch({ kind: 'event', event: ev });
   if (ev.type === 'resync_required') void refreshTasks();
@@ -192,6 +193,13 @@ async function refreshRoutines(): Promise<void> {
   } catch {
     // Not worth an error: they load again with the next connection.
   }
+}
+
+async function refreshSimple(): Promise<void> {
+  const c = credential;
+  if (!c) return;
+  const simple = await getSimple(apiOf(c)).catch(() => null);
+  if (credential === c) store.dispatch({ kind: 'simple_loaded', simple });
 }
 
 function requireClient(): AgentClient {

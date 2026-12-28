@@ -5,7 +5,7 @@
 **Talk to your phone. Your PC does the work.**
 
 Speak or type in your own language. JARVIS looks at your PC, presses the right buttons,
-checks that it worked, and asks you before anything risky.
+checks that it worked, and tells you when it is done.
 
 [**Download for Windows, Mac, Linux and Android**](https://github.com/ampfibi1/Jarvis/releases/latest) ·
 [Install guide](docs/INSTALL.md) ·
@@ -58,7 +58,8 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
   window does not matter. If the screen looks different, the AI takes over.
 - **It reads whole pages.** Ask about a long page or document and it reads all of the text, not only the part you
   see. For tiny print it takes a closer look.
-- **It opens your apps.** Anything in your Start menu, after you allow it once. Terminals are never offered.
+- **"Open Facebook" takes about a second.** The PC hears short English commands by itself, without the internet or an AI.
+- **It opens your apps.** Anything in your Start menu. Terminals are never offered.
 - **It runs on free AI.** Use a free Google Gemini key, a free [OpenRouter](https://openrouter.ai) key, or both. If one
   model is busy, JARVIS switches to another. It never picks a paid OpenRouter model by itself.
 - **Or on the AI you pay for.** Add your own key for Claude, OpenAI, Grok or any service that works like OpenAI's, and
@@ -88,7 +89,7 @@ run's log, approvals were automatic for the recording, and waiting time is cut (
 
 | | |
 |---|---|
-| **Asks first** | JARVIS needs your OK once for each app or website it works in, and it ends with the task. Before it sends, deletes, pays, presses Enter or opens an unknown website it asks again, with the real button name and a picture of the spot. A switch on the PC makes it ask before every click. |
+| **Does what you say** | What you say is done at once, also when it sends, pays or deletes something. Tasks from other AI tools need your OK. Prefer to allow each step? Switch on **Ask before every click** in the JARVIS window. |
 | **STOP always works** | A red button on the phone, one in the PC window, **Ctrl+Alt+Shift+S**, or just say *"stop"*. |
 | **Its own microphone sleeps** | The PC listens only after you press Talk, never by itself, and stops after 15 seconds of silence. An OK is always a click, never a word, because a microphone also hears the television. |
 | **No command line** | The AI can only use a fixed list of tools. It cannot run commands or scripts. |

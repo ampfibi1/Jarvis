@@ -6,6 +6,7 @@ setup window (server on a background thread, window on the main thread).
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import socket
@@ -14,18 +15,23 @@ import threading
 import time
 from collections.abc import Mapping
 from dataclasses import replace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from jarvis_desktop.config import ConfigError, Settings
 from jarvis_desktop.logging_setup import REDACTOR
 from jarvis_desktop.security.scope import own_pages
 from jarvis_desktop.tools.keys import STOP_HOTKEY_LABEL
 
+if TYPE_CHECKING:
+    from jarvis_desktop.orchestration.app_names import AppNames
+
 log = logging.getLogger("jarvis_desktop")
 
 
 # At sign-in, when JARVIS starts, Windows may be too busy to list the Start menu.
 APPS_AGAIN_S = (20, 60, 300)
+# How often the AI is asked for the names of the apps, and how long to wait if it cannot.
+NAMES_TRIES, NAMES_AGAIN_S = 3, 600.0
 
 
 class AdminRefusedError(ConfigError):
@@ -211,6 +217,7 @@ class Runtime:
         from jarvis_desktop.orchestration.killswitch import KillSwitch
         from jarvis_desktop.security.apps import AppResolver, load_apps
         from jarvis_desktop.security.auth import generate_token, write_token_file
+        from jarvis_desktop.security.default_browser import default_browser, with_default_browser
         from jarvis_desktop.security.secrets import get_api_keys
         from jarvis_desktop.storage.audit import AuditLog
         from jarvis_desktop.storage.database import Database
@@ -236,7 +243,13 @@ class Runtime:
 
         self._socket = claim_port(settings.bind_host, settings.port)  # a loopback address
         kill = KillSwitch()
-        apps = AppResolver(load_apps(settings.apps_file))
+        own_list = settings.apps_file is not None and settings.apps_file.exists()
+        listed, browser = with_default_browser(
+            load_apps(settings.apps_file),
+            None if use_fake else default_browser(),
+            may_add=not own_list,
+        )
+        apps = AppResolver(listed, default_browser=browser)
         self.adapter = build_adapter(use_fake, kill.event, apps)
         self.audit = AuditLog(settings.audit_path, verbose=settings.audit_verbose)
         ctx = ToolContext(
@@ -248,7 +261,9 @@ class Runtime:
         self.db = Database(settings.db_path)
         ctx.memory = MemoryStore(self.db)
         ctx.routines = RoutineStore(self.db)
-        threading.Thread(target=self._find_apps, name="jarvis-apps", daemon=True).start()
+        self._closed = False
+        self._ask_names = threading.Event()  # set when another AI is connected, and at the end
+        threading.Thread(target=self._know_apps, name="jarvis-apps", daemon=True).start()
         token = generate_token()
         REDACTOR.add_secret(token)
         self.token_path = write_token_file(settings.data_dir, token)
@@ -292,7 +307,6 @@ class Runtime:
             direct_port=direct_port(settings),
         )
         self.hotkey: Any = None
-        self._closed = False
 
     def _find_apps(self) -> None:
         """List the Start menu in the background; it takes a few seconds."""
@@ -308,6 +322,42 @@ class Runtime:
                 continue
             log.info("installed apps found", extra={"fields": {"count": len(self.ctx.catalog)}})
             return
+
+    def _know_apps(self) -> None:
+        """In the background: which apps this PC has, and what people call them."""
+        from jarvis_desktop.orchestration.app_names import AppNames
+
+        names = AppNames(self.settings.data_dir / "app_names.json")
+        self.ctx.app_names = names.known()
+        self._find_apps()
+        tries = 0
+        while not self._closed:
+            self._ask_names.clear()
+            tries = 0 if self._learn_names(names) else tries + 1
+            wait = NAMES_AGAIN_S if 0 < tries < NAMES_TRIES else None
+            if self._ask_names.wait(wait):
+                tries = 0
+
+    def _learn_names(self, names: AppNames) -> bool:
+        """False if it is worth another try."""
+        from jarvis_desktop.security.secrets import get_api_keys
+
+        titles = {app_id: app.name for app_id, app in self.ctx.catalog.items()}
+        if not names.missing(titles):
+            return True
+        try:
+            # One of its own: the connections of the other belong to the server's loop.
+            ai = build_provider(self.settings, get_api_keys())
+            if ai is None:
+                return True
+            count = asyncio.run(names.learn(ai, titles))
+        except Exception as e:  # the built-in names are there all the same
+            log.warning("app names not made", extra={"fields": {"error": type(e).__name__}})
+            return False
+        finally:
+            self.ctx.app_names = names.known()
+        log.info("app names made", extra={"fields": {"count": count}})
+        return True
 
     def _log_startup(self) -> None:
         s = self.settings
@@ -343,6 +393,7 @@ class Runtime:
         from jarvis_desktop.security.secrets import get_api_keys
 
         self.provider = build_provider(self.settings, get_api_keys())
+        self._ask_names.set()
         self.state.tell_status()
         return self.provider is not None
 
@@ -410,6 +461,7 @@ class Runtime:
         if self._closed:
             return
         self._closed = True
+        self._ask_names.set()
         from jarvis_desktop.security.auth import remove_token_file
 
         self.executor.trip("shutdown")

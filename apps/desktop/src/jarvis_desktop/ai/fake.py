@@ -19,6 +19,7 @@ class ScriptedProvider:
     prompts: list[str] = field(default_factory=list)
     screenshots: list[bytes | None] = field(default_factory=list)
     closeups: list[bytes | None] = field(default_factory=list)
+    answers: list[Any] = field(default_factory=list)  # for ask(): a dict, an error, a function
     name: str = "scripted"
     # Answer the agent's proof check for "done" without a scripted decision.
     confirm_done: bool = True
@@ -48,6 +49,16 @@ class ScriptedProvider:
     ) -> Transcript:
         self.listened_for = language
         return self.transcript
+
+    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        self.prompts.append(prompt)
+        if not self.answers:
+            raise ProviderError("script exhausted")
+        item = self.answers.pop(0)
+        if isinstance(item, Exception):
+            raise item
+        answer: dict[str, Any] = item(prompt) if callable(item) else item
+        return answer
 
     async def check(self) -> dict[str, Any]:
         return {"scripted": {"ok": True}}

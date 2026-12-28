@@ -15,7 +15,7 @@ import os
 import re
 import sys
 
-from PyInstaller.utils.hooks import collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_dynamic_libs, collect_submodules, copy_metadata
 
 if sys.platform == "win32":
     import comtypes.client
@@ -60,9 +60,11 @@ if sys.platform == "linux":  # LGPL: its licence goes with it
 # The window icon (PNG) used by the JARVIS window at runtime.
 datas += [("../apps/desktop/src/jarvis_desktop/assets", "jarvis_desktop/assets")]
 datas += [
-    ("../apps/desktop/src/jarvis_desktop/orchestration/phrases.json", "jarvis_desktop/orchestration")
+    (f"../apps/desktop/src/jarvis_desktop/orchestration/{name}.json", "jarvis_desktop/orchestration")
+    for name in ("phrases", "sites", "nicknames")
 ]
-datas += [("../LICENSE", "."), ("../THIRD_PARTY_NOTICES.md", ".")]
+datas += [("../LICENSE", "."), ("../THIRD_PARTY_NOTICES.md", "."), ("Apache-2.0.txt", ".")]
+datas += copy_metadata("vosk") + copy_metadata("srt") + copy_metadata("tqdm") + copy_metadata("requests")
 # The app for browsers. A release without it would leave iPhones and Macs out.
 WEB = "../apps/desktop/src/jarvis_desktop/web"
 if not os.path.isfile(os.path.join(SPECPATH, WEB, "index.html")):
@@ -102,7 +104,12 @@ def about(file, what):
 
 # Made by scripts/make_icon.py.
 ICON = "mac/jarvis.icns" if sys.platform == "darwin" else "windows/jarvis.ico"
+# The listener for short commands. Its library for Macs ends in .dyld, unlike all others.
+listeners = collect_dynamic_libs("vosk", search_patterns=["*.dll", "lib*.so", "*.dyld"])
+if not listeners:
+    raise SystemExit("the library of Vosk is missing")
 common = dict(
+    binaries=listeners,
     pathex=["../apps/desktop/src"],
     hiddenimports=hidden,
     datas=datas,

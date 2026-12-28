@@ -392,8 +392,14 @@ def _is_linux(template: str) -> bool:
 
 
 class AppResolver:
-    def __init__(self, apps: Mapping[str, AppEntry], env: Mapping[str, str] | None = None):
+    def __init__(
+        self,
+        apps: Mapping[str, AppEntry],
+        env: Mapping[str, str] | None = None,
+        default_browser: str | None = None,
+    ):
         self._apps = dict(apps)
+        self.default_browser = default_browser
         self._env = env if env is not None else os.environ
 
     def ids(self) -> list[str]:
@@ -409,6 +415,11 @@ class AppResolver:
                 continue
             found.append(app_id)
         return found
+
+    def browsers(self) -> list[str]:
+        """The browsers that can be started, the person's own default one first."""
+        found = [a for a in self.installed_ids() if self.entry(a).accepts_url]
+        return sorted(found, key=lambda a: a != self.default_browser)
 
     def entry(self, app_id: str) -> AppEntry:
         try:

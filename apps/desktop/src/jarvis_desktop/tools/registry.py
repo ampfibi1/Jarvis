@@ -15,8 +15,14 @@ from typing import Any
 from pydantic import BaseModel
 
 from jarvis_desktop.orchestration.killswitch import KillSwitch
+from jarvis_desktop.orchestration.sites import all_sites
 from jarvis_desktop.protocol.envelopes import ErrorCode
-from jarvis_desktop.security.apps import AppNotAllowedError, AppNotFoundError, AppResolver
+from jarvis_desktop.security.apps import (
+    BROWSER_PROCESSES,
+    AppNotAllowedError,
+    AppNotFoundError,
+    AppResolver,
+)
 from jarvis_desktop.security.catalog import InstalledApp
 from jarvis_desktop.security.scope import Scope, scope_of
 from jarvis_desktop.storage.memory import MemoryFullError, MemoryStore
@@ -43,6 +49,7 @@ from jarvis_desktop.tools.schemas import (
     MouseScrollArgs,
     NoArgs,
     OpenUrlArgs,
+    OpenWebsiteArgs,
     PointArgs,
     ReadWindowArgs,
     RememberArgs,
@@ -66,10 +73,14 @@ class ToolContext:
     kill: KillSwitch
     screenshot_max_width: int = 1600
     launch_wait_s: float = 10.0
+    site_wait_s: float = 3.0
+    typed_wait_s: float = 1.0  # until typed text is in its box, on a slow PC
     poll_interval_s: float = 0.25
     click_gap_s: float = 0.1
     # Start-menu apps beyond the allowlist, by id (see security/catalog.py).
     catalog: dict[str, InstalledApp] = field(default_factory=dict)
+    # What people call these apps, as the connected AI says (orchestration/app_names.py).
+    app_names: dict[str, tuple[str, ...]] = field(default_factory=dict)
     memory: MemoryStore | None = None
     routines: RoutineStore | None = None
     # The last finished task that can become a routine: (request, its steps).
@@ -305,6 +316,35 @@ def open_url(ctx: ToolContext, args: OpenUrlArgs) -> dict[str, Any]:
         time.sleep(ctx.poll_interval_s)
 
 
+def open_website(ctx: ToolContext, args: OpenWebsiteArgs) -> dict[str, Any]:
+    """The system opens it, so it works in every default browser. Seeing the window is only
+    for the next step: a browser that JARVIS does not know is no error."""
+    site = all_sites().get(args.site)
+    if site is None:
+        raise ToolError(ErrorCode.INVALID_ARGS, "this site is not on the list")
+    if args.search and not site.search:
+        raise ToolError(ErrorCode.INVALID_ARGS, "this site cannot be searched this way")
+    before = ctx.adapter.active_window()
+    ctx.adapter.open_page(site.address(args.search or ""))
+    begun = time.monotonic()
+    while (waited := time.monotonic() - begun) < ctx.site_wait_s:
+        _check_abort(ctx)
+        active = ctx.adapter.active_window()
+        if active is not None and active.process_name in BROWSER_PROCESSES:
+            new = before is None or (active.hwnd, active.title) != (before.hwnd, before.title)
+            if new or waited > ctx.site_wait_s / 3:
+                return {"site": args.site, "focused": window_dict(active)}
+        elif waited > ctx.site_wait_s / 3:  # open already, and stayed behind other windows
+            # Only the person's own browser: another one would cover the page.
+            default = ctx.apps.default_browser
+            process = ctx.apps.entry(default).process_name if default else None
+            wins = [w for w in ctx.adapter.list_windows() if w.process_name == process]
+            if wins and ctx.adapter.focus_window(wins[0].hwnd):
+                return {"site": args.site, "focused": window_dict(wins[0])}
+        time.sleep(ctx.poll_interval_s)
+    return {"site": args.site, "note": "opened in the default browser"}
+
+
 def focus_window(ctx: ToolContext, args: AppArgs) -> dict[str, Any]:
     entry = _entry(ctx, args.app)
     win = _find_app_window(ctx, entry.process_name)
@@ -398,7 +438,16 @@ def type_into(ctx: ToolContext, args: TypeIntoArgs) -> dict[str, Any]:
     ctx.adapter.type_text(args.text)
     time.sleep(ctx.click_gap_s)
     hwnd = ctx.seen[0] if ctx.seen else 0
-    after = [e for e in ctx.adapter.ui_elements(hwnd) if e.same_control(box) and e.rect == box.rect]
+    wanted = " ".join(args.text.split())
+    deadline = time.monotonic() + ctx.typed_wait_s
+    while True:
+        found = ctx.adapter.ui_elements(hwnd)
+        after = [e for e in found if e.same_control(box) and e.rect == box.rect]
+        # Some boxes never show it as it was typed, like the one for a password.
+        there = any(wanted in " ".join(e.value.split()) for e in after)
+        if there or time.monotonic() >= deadline:
+            break
+        time.sleep(ctx.poll_interval_s)
     return {
         "typed_into": box.label(),
         "box_now_contains": after[0].value if len(after) == 1 else "unknown; look at the screen",
@@ -538,6 +587,15 @@ TOOLS: dict[str, ToolSpec] = {
             "Open an https URL in an allowlisted browser (e.g. a search results page).",
             OpenUrlArgs,
             open_url,
+            False,
+        ),
+        ToolSpec(
+            "open_website",
+            "Open the start page of a well-known site in the user's own browser. One of: "
+            + ", ".join(all_sites())
+            + ".",
+            OpenWebsiteArgs,
+            open_website,
             False,
         ),
         ToolSpec(

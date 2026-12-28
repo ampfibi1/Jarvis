@@ -73,6 +73,9 @@ class MultiProvider:
             lambda p: p.transcribe(audio, mime_type, language),
         )
 
+    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        return await self._first("ask", self.providers, lambda p: p.ask(system, prompt, schema))
+
     async def check(self) -> dict[str, Any]:
         out: dict[str, Any] = {}
         for p in self.providers:

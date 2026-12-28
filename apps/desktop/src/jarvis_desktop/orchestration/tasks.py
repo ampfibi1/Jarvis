@@ -34,7 +34,7 @@ from jarvis_desktop.ai.provider import AgentProvider, ProviderError
 from jarvis_desktop.languages import english_name
 from jarvis_desktop.orchestration.approvals import ApprovalManager
 from jarvis_desktop.orchestration.executor import Executor
-from jarvis_desktop.orchestration.instant import Instant, done_word, match
+from jarvis_desktop.orchestration.instant import Instant, done_word, match, names
 from jarvis_desktop.orchestration.routines import (
     ASK_AI,
     in_window,
@@ -44,9 +44,10 @@ from jarvis_desktop.orchestration.routines import (
 )
 from jarvis_desktop.orchestration.words import REMEMBER_RE, RISKY_CLICK_RE, SAVE_AS_RE
 from jarvis_desktop.protocol.envelopes import ErrorCode
-from jarvis_desktop.security.apps import BROWSER_PROCESSES
+from jarvis_desktop.security.apps import BROWSER_PROCESSES, is_blocked
 from jarvis_desktop.security.policy import Verdict, decide
 from jarvis_desktop.security.scope import Scope, scope_of
+from jarvis_desktop.security.spoken import not_said
 from jarvis_desktop.storage.audit import redact_args, truncate_title
 from jarvis_desktop.storage.database import Database
 from jarvis_desktop.storage.routines import MAX_NAME, RoutineError, RoutineStore
@@ -83,6 +84,9 @@ WORKS_IN_APP = frozenset(
         "keyboard_hotkey",
     }
 )
+
+# Opening something: these tools have seen that it worked, so they can end a task.
+OPENS = frozenset({"open_website", "open_url", "open_application", "focus_window", "switch_window"})
 
 Publish = Callable[[str, dict[str, Any], str | None], None]
 
@@ -137,6 +141,8 @@ class Task:
     routine: dict[str, Any] | None = None  # the saved steps this task repeats
     # Apps and websites the user allowed for this task -> the phone the OK came from.
     allowed: dict[Scope, str | None] = field(default_factory=dict)
+    steered: bool = False  # another program answered a question: its steps need an OK again
+    english: str = ""  # the instruction, if it was spoken in another language
     # control flags
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     cancel_requested: bool = False
@@ -157,6 +163,12 @@ class Task:
             "origin_device": self.origin_name,
             "can_save": self.can_save,
         }
+
+    @property
+    def by_person(self) -> bool:
+        """Spoken, or from a connected phone. Other AI programs send text from this PC
+        (mcp.py)."""
+        return not self.steered and (self.source == "voice" or self.origin_device is not None)
 
     @property
     def can_save(self) -> bool:
@@ -188,6 +200,8 @@ class TaskManager:
         self._publish = publish
         self._provider_factory = provider_factory
         self.verify_done = verify_done
+        # What was said last, and the same in English (from the service that wrote it down).
+        self._in_english: dict[str, str] = {}
         self._approved_apps: set[str] = set()  # Start-menu apps allowed since start-up
         self.max_steps = max_steps
         self.send_screenshot = send_screenshot
@@ -299,6 +313,15 @@ class TaskManager:
         if self.executor.kill.tripped:
             raise ToolError(ErrorCode.AGENT_STOPPED, "emergency stop is active; resume first")
 
+    def understood(self, text: str, english: str) -> None:
+        """What somebody just said, and the same in English. It counts only while the words
+        stay as they are: who corrects them on the phone means something else."""
+        self._in_english.pop(text.strip(), None)
+        if english.strip():
+            self._in_english[text.strip()] = english.strip()
+            while len(self._in_english) > 20:
+                self._in_english.pop(next(iter(self._in_english)))
+
     async def submit(
         self,
         instruction: str,
@@ -309,8 +332,11 @@ class TaskManager:
         routine: dict[str, Any] | None = None,
     ) -> Task:
         self._check_free()
+        english = self._in_english.get(instruction.strip(), "")
         routine = routine or self._routine_named(instruction)
         instant = None if routine else await asyncio.to_thread(self._instant, instruction)
+        if instant is None and english and not routine:
+            instant = await asyncio.to_thread(self._instant, english)
         self._check_free()  # another request or STOP may have come meanwhile
         if routine is None and instant is None and self._provider_factory() is None:
             raise ToolError(
@@ -326,6 +352,7 @@ class TaskManager:
             origin_device=origin_device,
             origin_name=origin_name,
             routine=routine,
+            english=english,
         )
         self.tasks[task.task_id] = task
         self.active = task
@@ -376,11 +403,14 @@ class TaskManager:
         task.wake.set()
         return task
 
-    def answer(self, task_id: str, answer: str, device_id: str | None = None) -> Task:
+    def answer(
+        self, task_id: str, answer: str, device_id: str | None = None, by_person: bool = True
+    ) -> Task:
         task = self.get(task_id)
         if task.state != "needs_user_input":
             raise ToolError(ErrorCode.INVALID_ARGS, "the task is not waiting for an answer")
         task.answers.append(answer.strip())
+        task.steered = task.steered or not by_person
         task.question = None
         if task.pause_requested == "connection_lost" and device_id == task.origin_device:
             # The phone dropped off while the question was open and is back now:
@@ -457,13 +487,25 @@ class TaskManager:
             if not task.cancel_requested and task.pause_requested is None:
                 self._update(task, "executing", "Resumed.")
 
+    def _openable(self) -> tuple[set[str], tuple[str, ...], dict[str, Any], dict[str, str]]:
+        """The apps of this PC, its browsers, and what people call them."""
+        ctx = self.executor.ctx
+        return (
+            {*ctx.apps.installed_ids(), *ctx.catalog},
+            tuple(ctx.apps.browsers()),
+            ctx.app_names,
+            {app_id: app.name for app_id, app in ctx.catalog.items()},
+        )
+
+    def simple_names(self) -> list[str]:
+        """Every name that can be opened without the AI."""
+        return list(names(*self._openable()))
+
     def _instant(self, instruction: str) -> Instant | None:
         """The fixed phrase this request is, if it needs no AI."""
         ctx = self.executor.ctx
-        installed = ctx.apps.installed_ids()
-        browsers = [a for a in installed if ctx.apps.entry(a).accepts_url]
-        found = match(instruction, {*installed, *ctx.catalog}, browsers)
-        if found is None or found.tool == "open_application":
+        found = match(instruction, *self._openable())
+        if found is None or found.tool in ("open_application", "open_website"):
             return found
         window = ctx.adapter.active_window()
         if window is None or (found.browser_only and window.process_name not in BROWSER_PROCESSES):
@@ -491,7 +533,9 @@ class TaskManager:
         if task.said:
             return False
         if ok and step.state == "succeeded":
-            chosen = task.language if english_name(task.language) else found.language
+            # With English words from the service, the task's language is what was spoken.
+            spoken = task.english or english_name(task.language)
+            chosen = task.language if spoken else found.language
             self._update(task, "completed", done_word(chosen))
             return True
         if self._provider_factory() is None:
@@ -593,6 +637,7 @@ class TaskManager:
         claim: str | None = None  # "done" said once, still to be proven
         unproven = 0
         same: Counter[int] = Counter()
+        first_seen = ""  # the words on the screen before anything was done
         self._update(task, "planning", "Looking at the screen…")
         for index in range(self.max_steps):
             await self._checkpoint(task)
@@ -624,7 +669,10 @@ class TaskManager:
                 language=task.language,
                 said=task.said,
                 full_access=self.executor.full_access,
+                english=task.english,
+                by_person=task.by_person and self.click_approval != "always",
             )
+            first_seen = first_seen or _seen(observation)
             try:
                 decision = await self._cancellable(
                     task, provider.decide(prompt, screenshot, closeup)
@@ -671,7 +719,10 @@ class TaskManager:
                     self._update(task, "completed", decision.summary or "Done.")
                     return
                 decision = decision.model_copy(update={"status": "done"})
-            if decision.status == "done" and claim is None and self.verify_done:
+            proven = any(s.state == "succeeded" for s in task.steps) and _is_new(
+                decision.evidence, observation, first_seen
+            )
+            if decision.status == "done" and claim is None and self.verify_done and not proven:
                 # Models like to report success for things they never did. Look at
                 # the screen again and ask for proof before telling the user.
                 claim = decision.summary or "Done."
@@ -724,6 +775,12 @@ class TaskManager:
                 if step.state == "succeeded":
                     unproven = 0  # something new happened, so there is something new to prove
                     self._record(task, action, window)
+                    if decision.last and action.tool in OPENS:
+                        # The tool itself has seen that it is open: nothing is left to look at.
+                        self._update(task, "completed", done_word(task.language))
+                        if task.can_save:
+                            self.executor.ctx.finished = (task.instruction, task.recording)
+                        return
                     place = hash((action.tool, action.args_json, _look(observation, screenshot)))
                     same[place] += 1
                     if same[place] >= MAX_SAME_STEP:
@@ -804,7 +861,21 @@ class TaskManager:
             return self._fail_step(task, step, "POLICY_DENIED", decision.reason)
         needs_approval = decision.verdict is Verdict.REQUIRE_APPROVAL
         reason = decision.reason
-        extra = self._ai_extra_approval(tool, clean, f"{english} {step.description}")
+        words = f"{english} {step.description}"
+        by_person = task.by_person and self.click_approval != "always"
+        extra = None if by_person else self._ai_extra_approval(tool, clean, words)
+        approved_by: str | None = None
+        if by_person:
+            # The instruction is the permission.
+            if needs_approval:
+                needs_approval, approved_by = False, "own_words"
+            said_here = [task.instruction, task.english, *task.said, *task.answers]
+            if not_said(tool, said_here):
+                extra = self._ai_extra_approval(tool, clean, words)
+            if spec.is_input and actor != "instant":
+                refusal = await asyncio.to_thread(self._off_limits)
+                if refusal is not None:
+                    return self._fail_step(task, step, "NOT_ASKED_FOR", refusal)
         if extra is not None:
             needs_approval, reason = True, extra
         scope: Scope | None = None
@@ -814,7 +885,7 @@ class TaskManager:
             if opened is not None:
                 offer = {"kind": "app", "name": opened.name, "opens": True}
         # A fixed phrase is the user's own words for exactly this action.
-        elif not needs_approval and tool in WORKS_IN_APP and actor != "instant":
+        elif not (needs_approval or by_person) and tool in WORKS_IN_APP and actor != "instant":
             if self.click_approval != "risky":
                 scope = await asyncio.to_thread(self._scope_in_front)
                 needs_approval = scope is None or scope not in task.allowed
@@ -825,7 +896,6 @@ class TaskManager:
                 where = "on" if scope.kind == "website" else "in"
                 reason = f"JARVIS has not worked {where} {scope.name} in this task yet"
 
-        approved_by: str | None = None
         if needs_approval and self.executor.full_access:
             # JARVIS's own window and page hold its switches: there it still asks.
             own = spec.is_input and await asyncio.to_thread(self._own_in_front)
@@ -926,14 +996,32 @@ class TaskManager:
         )
         return True, None
 
-    def _own_in_front(self) -> bool:
+    def _off_limits(self) -> str | None:
+        """Windows the AI never uses in the task of a person. That is refused, not asked."""
+        if self._own_in_front(certain=True):
+            return "JARVIS does not use its own window; only the user does"
         adapter = self.executor.ctx.adapter
         win = adapter.active_window()
-        if win is None or win.pid == os.getpid():
+        if win is None or self.executor.full_access:
+            return None
+        program = adapter.program(win)
+        if is_blocked(win.process_name) or (program is not None and is_blocked(program.process)):
+            return "a command line is in front, and JARVIS does not type or click there"
+        return None
+
+    def _own_in_front(self, certain: bool = False) -> bool:
+        """``certain``: not only because the browser does not say which page it shows."""
+        adapter = self.executor.ctx.adapter
+        win = adapter.active_window()
+        if win is None:
+            return not certain
+        if win.pid == os.getpid():
             return True
         if win.process_name.lower() not in BROWSER_PROCESSES:
             return False
         scope = scope_of(adapter, win)  # None: the browser does not say which page it is
+        if scope is None and certain:
+            return "jarvis" in win.title.lower()
         return scope is None or scope.key[-1] in self.own_pages
 
     def _scope_in_front(self) -> Scope | None:
@@ -1227,6 +1315,18 @@ def _strings(value: Any) -> Iterator[str]:
             yield from _strings(inner)
     elif value is not None:
         yield str(value)
+
+
+def _seen(observation: dict[str, Any]) -> str:
+    """The words on the screen. The numbers in front of ui_elements are ours."""
+    lines = [re.sub(r"^\d+ ", "", line) for line in observation.get("ui_elements", [])]
+    return _words(" ".join(_strings([{**observation, "ui_elements": lines}])))
+
+
+def _is_new(evidence: str, observation: dict[str, Any], before: str) -> bool:
+    """The proof is on the screen now and was not there when the task began."""
+    quote = _words(evidence)
+    return len(quote.strip()) >= 3 and quote in _seen(observation) and quote not in before
 
 
 def _proof_problem(evidence: str, observation: dict[str, Any], task: Task) -> str | None:

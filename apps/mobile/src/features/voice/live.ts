@@ -31,10 +31,12 @@ export interface Live {
 
 /** No new word for so long: the sentence is over. Safari never says so by itself. */
 export const SETTLED_MS = 1100;
+/** Enough when the words are a whole command already. */
+export const SETTLED_QUICK_MS = 500;
 const REASONS: Record<string, EarsEnd> = { 'not-allowed': 'denied', 'no-speech': 'quiet', aborted: 'quiet', 'speech-timeout': 'quiet' };
 
 /** Listens for one sentence and writes it down while it is spoken. */
-export function listenLive(language: string, on: LiveEvents): Live {
+export function listenLive(language: string, on: LiveEvents, whole: (text: string) => boolean = () => false): Live {
   let over = false;
   let words = '';
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -66,7 +68,7 @@ export function listenLive(language: string, on: LiveEvents): Live {
           words = now;
           on.onWords(now);
           clearTimeout(timer);
-          timer = setTimeout(finish, SETTLED_MS);
+          timer = setTimeout(finish, whole(now) ? SETTLED_QUICK_MS : SETTLED_MS);
         }
         if (final) finish();
       },

@@ -70,6 +70,8 @@ class AgentDecision(BaseModel):
     # The name, if TASK asks to keep the last request as a routine. Small models fill this
     # in reliably, but often say "saved" without calling the tool.
     save_as: Annotated[str, _clip(60), Field(max_length=60)] = ""
+    # Nothing is left to do once `action` has worked: no other look at the screen is needed.
+    last: bool = False
 
 
 # JSON Schema handed to the model (kept to widely supported keywords).
@@ -105,6 +107,10 @@ DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
             "description": "Only if TASK, in any language, asks to save, keep or name what was "
             "just done (LAST FINISHED REQUEST): the name from TASK. Never for files. Else empty",
         },
+        "last": {
+            "type": "boolean",
+            "description": "True only if this action finishes all of TASK and nothing is left",
+        },
     },
     "required": ["status", "summary"],
 }
@@ -112,6 +118,8 @@ DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
 
 def strict(schema: dict[str, Any]) -> dict[str, Any]:
     """The same schema for services that insist on every field: optional ones may be null."""
+    if schema.get("type") == "array":
+        return {**schema, "items": strict(schema["items"])}
     if schema.get("type") != "object":
         return schema
     needed = schema.get("required", [])
@@ -137,6 +145,10 @@ class Transcript(BaseModel):
         Field(max_length=4000),
     ]
     language: Annotated[str, BeforeValidator(_language)] = "mixed"
+    english: Annotated[
+        str,
+        BeforeValidator(lambda v: whole(v)[:4000] if isinstance(v, str) else ""),
+    ] = ""  # the same command in English, so that it can run without another question
 
 
 TRANSCRIPT_RESPONSE_SCHEMA: dict[str, Any] = {
@@ -152,7 +164,11 @@ TRANSCRIPT_RESPONSE_SCHEMA: dict[str, Any] = {
             "type": "string",
             "description": "BCP-47 tag of the main language, e.g. en, bn, es, pt-BR, hi, zh-Hans",
         },
+        "english": {
+            "type": "string",
+            "description": "text as a short English command; empty if text is English",
+        },
     },
     "required": ["has_speech", "text", "language"],
-    "propertyOrdering": ["has_speech", "text", "language"],
+    "propertyOrdering": ["has_speech", "text", "language", "english"],
 }

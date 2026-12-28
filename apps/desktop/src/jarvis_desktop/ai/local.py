@@ -17,7 +17,7 @@ import httpx
 
 from jarvis_desktop import proxy
 from jarvis_desktop.ai.models import DECISION_RESPONSE_SCHEMA, AgentDecision, Transcript
-from jarvis_desktop.ai.openrouter import NO_PICTURE, parse_decision, picture_part
+from jarvis_desktop.ai.openrouter import NO_PICTURE, extract_json, parse_decision, picture_part
 from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION
 from jarvis_desktop.ai.provider import AgentProvider, ProviderError
 
@@ -116,6 +116,21 @@ class LocalProvider:
         self, prompt: str, screenshot_jpeg: bytes | None, closeup_jpeg: bytes | None = None
     ) -> AgentDecision:
         pictures = [picture_part(p) for p in (screenshot_jpeg, closeup_jpeg) if p]
+        return await self._answer(
+            prompt, pictures, SYSTEM_INSTRUCTION, DECISION_RESPONSE_SCHEMA, parse_decision
+        )
+
+    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        return await self._answer(prompt, [], system, schema, extract_json)
+
+    async def _answer[T](
+        self,
+        prompt: str,
+        pictures: list[dict[str, Any]],
+        system: str,
+        asked: dict[str, Any],
+        read: Callable[[str], T | None],
+    ) -> T:
         status = 0
         invalid = False
         sees, schema = self._pictures, self._schema
@@ -130,9 +145,8 @@ class LocalProvider:
                 "messages": [
                     {
                         "role": "system",
-                        "content": f"{SYSTEM_INSTRUCTION}\n\nAnswer with one JSON object and "
-                        "nothing else. It must match this JSON Schema:\n"
-                        + json.dumps(DECISION_RESPONSE_SCHEMA),
+                        "content": f"{system}\n\nAnswer with one JSON object and "
+                        "nothing else. It must match this JSON Schema:\n" + json.dumps(asked),
                     },
                     {
                         "role": "user",
@@ -145,7 +159,7 @@ class LocalProvider:
             if schema:
                 body["response_format"] = {
                     "type": "json_schema",
-                    "json_schema": {"name": "answer", "schema": DECISION_RESPONSE_SCHEMA},
+                    "json_schema": {"name": "answer", "schema": asked},
                 }
             status, answer = await self._request(
                 "POST", "/chat/completions", ANSWER_TIMEOUT_S, body
@@ -153,9 +167,9 @@ class LocalProvider:
             if status == 200:
                 self._pictures, self._schema = sees, schema
                 self._check_context(answer, len(text))
-                decision = parse_decision(content_of(answer))
-                if decision is not None:
-                    return decision
+                found = read(content_of(answer))
+                if found is not None:
+                    return found
                 if invalid:
                     break
                 invalid = True
@@ -211,6 +225,7 @@ class OwnAiFirst:
         self.name = own.name + (f"+{online.name} (voice)" if online else "")
         self.can_listen = online is not None and getattr(online, "can_listen", True)
         self.decide: Callable[..., Any] = own.decide
+        self.ask: Callable[..., Any] = own.ask
         listener = online if online is not None and self.can_listen else own
         self.transcribe: Callable[..., Any] = listener.transcribe
 

@@ -33,7 +33,7 @@ MORE, LAST = b"\x00", b"\x01"
 
 # (method, path) a phone may use. The rest of the API is for this PC only.
 ALLOWED = (
-    ("GET", re.compile(r"/v1/(healthz|status|routines|approvals)")),
+    ("GET", re.compile(r"/v1/(healthz|status|routines|approvals|simple)")),
     ("GET", re.compile(r"/v1/tasks(\?limit=\d{1,3})?")),
     ("POST", re.compile(r"/v1/(pair|commands|stop|transcribe)")),
     ("WS", re.compile(r"/v1/ws")),
