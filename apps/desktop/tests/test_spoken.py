@@ -70,7 +70,7 @@ def test_working_in_an_app_asks_nothing(ai, provider, adapter) -> None:
 def test_searching_asks_nothing(ai, provider, adapter) -> None:
     page(adapter, "https://www.youtube.com/", "Search", "Home")
     provider.decisions = [fill(1, "how to delete files"), key("enter", "Search"), done()]
-    say(ai, "search youtube for how to delete files")
+    say(ai, "show me videos about how to delete files")
     finished(ai)
     assert ("press_keys", ("enter",)) in adapter.calls
 

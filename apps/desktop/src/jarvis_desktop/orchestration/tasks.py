@@ -85,6 +85,9 @@ WORKS_IN_APP = frozenset(
     }
 )
 
+# Opening something: these tools have seen that it worked, so they can end a task.
+OPENS = frozenset({"open_website", "open_url", "open_application", "focus_window", "switch_window"})
+
 Publish = Callable[[str, dict[str, Any], str | None], None]
 
 
@@ -141,6 +144,7 @@ class Task:
     # The text box or button used last, as the program names it, and its window. Forgotten
     # when the cursor may have moved on.
     box: tuple[int, str] | None = None
+    english: str = ""  # the instruction, if it was spoken in another language
     # control flags
     wake: asyncio.Event = field(default_factory=asyncio.Event)
     cancel_requested: bool = False
@@ -198,6 +202,8 @@ class TaskManager:
         self._publish = publish
         self._provider_factory = provider_factory
         self.verify_done = verify_done
+        # What was said last, and the same in English (from the service that wrote it down).
+        self._in_english: dict[str, str] = {}
         self._approved_apps: set[str] = set()  # Start-menu apps allowed since start-up
         self.max_steps = max_steps
         self.send_screenshot = send_screenshot
@@ -309,6 +315,15 @@ class TaskManager:
         if self.executor.kill.tripped:
             raise ToolError(ErrorCode.AGENT_STOPPED, "emergency stop is active; resume first")
 
+    def understood(self, text: str, english: str) -> None:
+        """What somebody just said, and the same in English. It counts only while the words
+        stay as they are: who corrects them on the phone means something else."""
+        self._in_english.pop(text.strip(), None)
+        if english.strip():
+            self._in_english[text.strip()] = english.strip()
+            while len(self._in_english) > 20:
+                self._in_english.pop(next(iter(self._in_english)))
+
     async def submit(
         self,
         instruction: str,
@@ -319,8 +334,11 @@ class TaskManager:
         routine: dict[str, Any] | None = None,
     ) -> Task:
         self._check_free()
+        english = self._in_english.get(instruction.strip(), "")
         routine = routine or self._routine_named(instruction)
         instant = None if routine else await asyncio.to_thread(self._instant, instruction)
+        if instant is None and english and not routine:
+            instant = await asyncio.to_thread(self._instant, english)
         self._check_free()  # another request or STOP may have come meanwhile
         if routine is None and instant is None and self._provider_factory() is None:
             raise ToolError(
@@ -336,6 +354,7 @@ class TaskManager:
             origin_device=origin_device,
             origin_name=origin_name,
             routine=routine,
+            english=english,
         )
         self.tasks[task.task_id] = task
         self.active = task
@@ -513,7 +532,9 @@ class TaskManager:
         if task.said:
             return False
         if ok and step.state == "succeeded":
-            chosen = task.language if english_name(task.language) else found.language
+            # With English words from the service, the task's language is what was spoken.
+            spoken = task.english or english_name(task.language)
+            chosen = task.language if spoken else found.language
             self._update(task, "completed", done_word(chosen))
             return True
         if self._provider_factory() is None:
@@ -615,6 +636,7 @@ class TaskManager:
         claim: str | None = None  # "done" said once, still to be proven
         unproven = 0
         same: Counter[int] = Counter()
+        first_seen = ""  # the words on the screen before anything was done
         self._update(task, "planning", "Looking at the screen…")
         for index in range(self.max_steps):
             await self._checkpoint(task)
@@ -646,7 +668,9 @@ class TaskManager:
                 language=task.language,
                 said=task.said,
                 full_access=self.executor.full_access,
+                english=task.english,
             )
+            first_seen = first_seen or _seen(observation)
             try:
                 decision = await self._cancellable(
                     task, provider.decide(prompt, screenshot, closeup)
@@ -693,7 +717,10 @@ class TaskManager:
                     self._update(task, "completed", decision.summary or "Done.")
                     return
                 decision = decision.model_copy(update={"status": "done"})
-            if decision.status == "done" and claim is None and self.verify_done:
+            proven = any(s.state == "succeeded" for s in task.steps) and _is_new(
+                decision.evidence, observation, first_seen
+            )
+            if decision.status == "done" and claim is None and self.verify_done and not proven:
                 # Models like to report success for things they never did. Look at
                 # the screen again and ask for proof before telling the user.
                 claim = decision.summary or "Done."
@@ -746,6 +773,12 @@ class TaskManager:
                 if step.state == "succeeded":
                     unproven = 0  # something new happened, so there is something new to prove
                     self._record(task, action, window)
+                    if decision.last and action.tool in OPENS:
+                        # The tool itself has seen that it is open: nothing is left to look at.
+                        self._update(task, "completed", done_word(task.language))
+                        if task.can_save:
+                            self.executor.ctx.finished = (task.instruction, task.recording)
+                        return
                     place = hash((action.tool, action.args_json, _look(observation, screenshot)))
                     same[place] += 1
                     if same[place] >= MAX_SAME_STEP:
@@ -1094,7 +1127,7 @@ class TaskManager:
                 box = task.box[1]
         refs = args["elements"] if tool == "click_sequence" else [args.get("element")]
         targets = [e for r in refs if r is not None and (e := seen_element(ctx, int(r)))]
-        said = " | ".join([task.instruction, *task.said, *task.answers])
+        said = " | ".join([task.instruction, task.english, *task.said, *task.answers])
         return cannot_undo(
             tool, args, words, said, targets, box, place, frozenset(self.url_allowlist)
         )
@@ -1290,6 +1323,18 @@ def _strings(value: Any) -> Iterator[str]:
             yield from _strings(inner)
     elif value is not None:
         yield str(value)
+
+
+def _seen(observation: dict[str, Any]) -> str:
+    """The words on the screen. The numbers in front of ui_elements are ours."""
+    lines = [re.sub(r"^\d+ ", "", line) for line in observation.get("ui_elements", [])]
+    return _words(" ".join(_strings([{**observation, "ui_elements": lines}])))
+
+
+def _is_new(evidence: str, observation: dict[str, Any], before: str) -> bool:
+    """The proof is on the screen now and was not there when the task began."""
+    quote = _words(evidence)
+    return len(quote.strip()) >= 3 and quote in _seen(observation) and quote not in before
 
 
 def _proof_problem(evidence: str, observation: dict[str, Any], task: Task) -> str | None:

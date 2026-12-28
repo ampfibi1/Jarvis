@@ -951,6 +951,7 @@ def create_app(state: AgentState, dev_mode: bool = False, web: WebApp | None = N
         state.executor.audit.write(
             "transcribed", bytes=len(body), language=result.language, text_len=len(result.text)
         )
+        state.tasks.understood(result.text, result.english)
         return JSONResponse({"text": result.text, "language": result.language})
 
     # --- WebSocket ---------------------------------------------------------------

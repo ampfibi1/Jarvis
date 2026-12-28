@@ -441,6 +441,20 @@
           "pattern": "^[a-z][a-z0-9_-]{0,31}$",
           "title": "Site",
           "type": "string"
+        },
+        "search": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Search"
         }
       },
       "required": [

@@ -321,8 +321,10 @@ def open_website(ctx: ToolContext, args: OpenWebsiteArgs) -> dict[str, Any]:
     site = all_sites().get(args.site)
     if site is None:
         raise ToolError(ErrorCode.INVALID_ARGS, "this site is not on the list")
+    if args.search and not site.search:
+        raise ToolError(ErrorCode.INVALID_ARGS, "this site cannot be searched this way")
     before = ctx.adapter.active_window()
-    ctx.adapter.open_page(site.url)
+    ctx.adapter.open_page(site.address(args.search or ""))
     begun = time.monotonic()
     while (waited := time.monotonic() - begun) < ctx.site_wait_s:
         _check_abort(ctx)

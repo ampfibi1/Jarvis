@@ -78,7 +78,7 @@ In backend terms: `api/app.py` is the controller, `Executor` is the service, `po
 | `keyboard_type` | `text` ≤500 chars, no control/line-break chars, `expected_process?` | allow, same guards |
 | `keyboard_press` | `key` | allow; **Enter needs approval** |
 | `keyboard_hotkey` | `keys` (mods + 1 key) | allowlisted combos only; Alt+F4, Ctrl+W, Ctrl+Shift+W, Ctrl+S, Ctrl+Enter need approval; the Windows key never. A person who has control may use every key and combination except those Windows keeps to itself; with full access the AI gets a few more (`security/policy.py`) |
-| `open_website` | `site` (id from the built-in list) | allow |
+| `open_website` | `site` (id from the built-in list), `search?` (words, for sites whose search address is known) | allow |
 | `open_url` | `app` (browser with `accepts_url`), `url` (https only) | allow for manual use |
 
 A task that a person spoke, or sent from a paired phone, runs without questions, except before what cannot be undone and in windows that protect the PC (`security/spoken.py`). When the **AI** proposes a step in any other task, extra rules apply on top of this table: working in an app or on a website needs one OK per task (`security/scope.py`); risky or unnamed buttons, clicks by position, Space, Delete and single characters need approval each time; and `open_url` needs approval unless the host is on `JARVIS_AI_URL_ALLOWLIST`. Approval comes from the phone or the CLI and is bound to a hash of the exact step. There are no shell, file, drag or close-window tools.
@@ -89,7 +89,7 @@ One action per model call, not a whole plan up front. Each step: capture window 
 
 ### Voice (Phase 4)
 
-The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an instruction to transcribe in the spoken script (any language, for example Bengali script for Bangla and Latin for Banglish). The user sees and can edit the transcript before sending. Stop words are recognised on the phone in about 40 languages.
+The phone records AAC; the PC sends it to Gemini (`/v1/transcribe`) with an instruction to transcribe in the spoken script (any language, for example Bengali script for Bangla and Latin for Banglish). The same answer holds the command in English: JARVIS matches it with its simple commands, and gives it to the AI beside the words that were spoken. It counts only for exactly these words; a corrected transcript goes without it. The user sees and can edit the transcript before sending. Stop words are recognised on the phone in about 40 languages.
 
 ## 4. Reconciled decisions (where specialist reports disagreed)
 

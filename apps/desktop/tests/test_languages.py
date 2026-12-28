@@ -138,7 +138,7 @@ def test_instant_phrases(said: str, tool: str, args: dict[str, object]) -> None:
 @pytest.mark.parametrize(
     "said",
     [
-        "open Chrome and search the weather",
+        "open Chrome and search the weather then read it to me",
         "scroll down and click the first link",
         "open my report",
         "don't scroll down",

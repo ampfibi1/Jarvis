@@ -106,6 +106,7 @@ class OpenUrlArgs(ToolArgs):
 
 class OpenWebsiteArgs(ToolArgs):
     site: Annotated[str, Field(pattern=APP_ID_PATTERN)]  # a name of orchestration/sites.json
+    search: Annotated[str, Field(min_length=1, max_length=200)] | None = None  # words to look for
 
 
 class PointArgs(InputTargetArgs):

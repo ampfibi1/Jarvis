@@ -73,7 +73,8 @@ def done_word(language: str | None) -> str:
     """ "Done" in this language, or in English."""
     book = _phrases()
     language = language or "en"
-    row = book.get(language) or book.get(language.split("-")[0]) or book["en"]
+    base = "en" if "-Latn" in language else language.split("-")[0]  # Bangla in Latin letters
+    row = book.get(language) or book.get(base) or book["en"]
     return str(row["done"])
 
 
@@ -90,6 +91,32 @@ _FIND = re.compile(
     r"|buscar en (?:la|esta) página"
 )
 _UNDO = re.compile(r"undo(?: (?:that|it|this))?|deshac(?:er|e)(?: eso)?")
+
+_SITE_AND_WORDS = (
+    re.compile(
+        r"(?:open|open up|go to|launch|start) (?P<site>.+?) and (?:then )?"
+        r"(?:search|look|find)(?: for| up)? (?P<words>.+)"
+    ),
+    re.compile(r"search (?:on |in )?(?P<site>.+?) for (?P<words>.+)"),
+    re.compile(
+        r"(?:search|look|find)(?: for| up)? (?P<words>.+) (?:on|in|at) (?:the )?(?P<site>.+?)"
+    ),
+)
+_WORDS_ONLY = re.compile(r"(?:search for|search|look up|google) (?P<words>.+)")
+# "and" may be part of the words ("romeo and juliet"), or begin the next wish.
+_AND_THEN = re.compile(
+    r"\b(?:and|then) (?:then )?(?:open|play|click|select|choose|buy|order|send|read|tell|show|"
+    r"download|write|copy|save|summari[sz]e|give|find|pick|go|watch|add|book|compare|call|email|"
+    r"message|put|make|scroll|close|share)\b"
+)
+# Something on this PC or on this page, not on the web.
+_NOT_THE_WEB = re.compile(
+    r"^(?:my|this|these|that|it|him|her|them|for)\b|\b(?:in|on|from|inside) (?:my|this|here)\b"
+    r"|\b(?:in|on|from|inside) (?:the )?(?:pc|computer|laptop|files?|folders?|downloads|documents|"
+    r"desktop|contacts|page|screen|window|tab|settings|drive|phone|gallery|photos|mails?|email|"
+    r"inbox)\b"
+)
+MAX_SEARCH = 200
 
 # The words around a name that ask to open it, and their language.
 BEFORE = {
@@ -183,6 +210,33 @@ def _asked_for(said: str) -> tuple[str, str] | None:
     return None
 
 
+def _search(said: str, openable: Mapping[str, Instant], browsers: Sequence[str]) -> Instant | None:
+    """ "Search cats on YouTube": well-known sites show their results at a known address."""
+
+    def where(name: str) -> str | None:
+        name = heard_as(_OF_MINE.sub("", name))
+        if name in map(heard_as, (*nicknames.BROWSER, *browsers[:1])):
+            return "google"
+        found = _sites_only().get(name)
+        return str(found.args["site"]) if found else None
+
+    site, words = None, ""
+    for form in _SITE_AND_WORDS:
+        if (m := form.fullmatch(said)) and (site := where(m["site"])):
+            words = m["words"]
+            break
+    if site is None and (m := _WORDS_ONLY.fullmatch(said)):
+        if heard_as(said) in openable or heard_as(m["words"]) in _sites_only():
+            return None  # "Google Maps", "search Google"
+        site, words = "google", _ON_THE_WEB.sub("", m["words"])
+    words = words.strip()
+    if site is None or not words or len(words) > MAX_SEARCH or not all_sites()[site].search:
+        return None
+    if _AND_THEN.search(words) or _NOT_THE_WEB.search(words):
+        return None
+    return Instant("open_website", f"Search {site}", {"site": site, "search": words})
+
+
 def _opens(name: str, book: Mapping[str, Instant]) -> Instant | None:
     """The whole name has to fit: "open my report" is for the model."""
     return book.get(heard_as(name)) or book.get(heard_as(_OF_MINE.sub("", name)))
@@ -234,11 +288,14 @@ def match(
             {"keys": ["ctrl", "z"]},
             "es" if said.startswith("deshac") else "en",
         )
+    openable = names(apps, browsers, learned, titles)
+    if search := _search(said, openable, browsers):
+        return search
     asked = _asked_for(said)
     if asked is None:
         return None
     name, language = asked
-    found = _opens(name, names(apps, browsers, learned, titles))
+    found = _opens(name, openable)
     if found is None and (bare := _APP.sub("", name)) != name:
         found = _opens(bare, names(apps, browsers, learned, titles, app_first=True))
     if found is None and (bare := _ON_THE_WEB.sub("", name)) != name:
