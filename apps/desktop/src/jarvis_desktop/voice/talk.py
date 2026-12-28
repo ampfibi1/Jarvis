@@ -53,6 +53,7 @@ class View:
     heard: str | None = None
     reply: str | None = None
     problem: str | None = None
+    note: str | None = None  # nothing to do about it, only good to know
     help: str | None = None  # what solves the problem: "ai", "resume" or "microphone"
 
 
@@ -81,6 +82,16 @@ class Sentence(Protocol):
 
     def feed(self, frame: bytes) -> None: ...
     def command(self) -> str | None: ...
+
+
+class Listener(Protocol):
+    """Knows short English commands without the internet (voice/pc_listener.py)."""
+
+    @property
+    def note(self) -> str | None: ...
+    def begin(self) -> None: ...
+    def sentence(self) -> Sentence | None: ...  # None: it is not ready, or not there
+    def end(self) -> None: ...
 
 
 class _Ended(Exception):
@@ -126,10 +137,10 @@ class Talk:
         microphone: Callable[[], AbstractContextManager[Source]],
         speak: Callable[[str, str | None, threading.Event], None],
         aloud: Callable[[], bool],
-        listen: Callable[[], Sentence | None] = lambda: None,
+        listener: Listener | None = None,
     ) -> None:
         self._agent, self._microphone, self._speak = agent, microphone, speak
-        self._listener = listen  # for the next sentence; None: there is no listener now
+        self._listener = listener
         self.aloud = aloud
         self.view = View()
         self.loudness = 0.0  # 0 to 1, moves the water
@@ -194,8 +205,12 @@ class Talk:
         with self._lock:
             if ended.is_set():
                 raise _Ended
-            self.view = replace(self.view, **change)
+            self.view = replace(self.view, note=self._note(), **change)
             self._tell(self.view.phase)
+
+    def _note(self) -> str | None:
+        note = self._listener.note if self._listener else None
+        return tr(note) if note else None
 
     def _tell(self, phase: Phase) -> None:
         """With the lock held: what is told last must be what is so."""
@@ -212,6 +227,8 @@ class Talk:
     def _run(self, ended: threading.Event) -> None:
         try:
             self._check()
+            if self._listener:
+                self._listener.begin()
             self._show(ended)
             threading.Thread(
                 target=self._watch, args=(ended,), name="jarvis-talk-stop", daemon=True
@@ -226,6 +243,8 @@ class Talk:
             log.exception("the conversation stopped")
             self._problem(ended, "Something went wrong. Press Talk to try again.", None)
         finally:
+            if self._listener:
+                self._listener.end()
             self._finish(ended)
 
     def _watch(self, ended: threading.Event) -> None:
@@ -323,11 +342,15 @@ class Talk:
                     if now == "speaking" and before == "waiting":
                         frames = list(frames)
                         self._show(ended, phase="hearing", problem=None)
-                        if (sentence := self._listener()) is not None:
-                            for f in frames:
-                                sentence.feed(f)
-                    elif sentence is not None and now == "speaking":
+                    if now == "speaking" and sentence is not None:
                         sentence.feed(frame)
+                    elif (
+                        now == "speaking"
+                        and self._listener
+                        and (sentence := self._listener.sentence()) is not None
+                    ):  # it may get ready while somebody speaks: then it hears all of it
+                        for f in frames:
+                            sentence.feed(f)
                     if now == "speaking" and not ear.quiet_ms:
                         ended_at, asked, early = time.monotonic(), False, None
                     elif (
@@ -342,7 +365,10 @@ class Talk:
                         if tries < MAX_EARLY:
                             tries += 1
                             early = _Early(self._agent.transcribe, wav(frames))
+                    if self.view.note != self._note():
+                        self._show(ended)
                     if now == "waiting" and before == "speaking":  # it was only noise
+                        sentence = None
                         frames = collections.deque(maxlen=BEFORE_MS // FRAME_MS)
                         self._show(ended, phase="listening")
                     elif now == "done":

@@ -87,7 +87,8 @@ def note_for(view: View, status: dict[str, Any] | None) -> Note | None:
     if view.phase in ("listening", "hearing"):
         first = tr("Say what to do.") if chosen() else tr("Say what to do, in any language.")
         text = view.problem or view.reply or first
-        return Note(tr("Listening"), _short(text), buttons=(end,))
+        small = (view.note,) if view.note and not view.problem else ()
+        return Note(tr("Listening"), _short(text), small=small, buttons=(end,))
     if view.phase == "thinking":
         return Note(tr("One moment"), buttons=(end,))
     if view.phase == "speaking":

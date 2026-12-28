@@ -233,6 +233,7 @@
   "said": {
     "The setting could not be saved. Is the disk full?": ["No se pudo guardar el ajuste. ¿Está lleno el disco?", "تعذّر حفظ الإعداد. هل القرص ممتلئ؟", "सेटिंग सेव नहीं हो सकी। क्या डिस्क भर गई है?"],
     "There is no sound from the microphone. Is it muted or switched off?": ["No llega sonido del micrófono. ¿Está silenciado o apagado?", "لا يصل أي صوت من الميكروفون. هل هو مكتوم أو مطفأ؟", "माइक्रोफ़ोन से कोई आवाज़ नहीं आ रही। क्या वह म्यूट या बंद है?"],
+    "Getting the English listener (41 MB). Until then your words are written down online.": ["Descargando el oyente de inglés (41 MB). Mientras tanto, tus palabras se transcriben en línea.", "جارٍ تنزيل مستمع الإنجليزية (41 ميغابايت). حتى ذلك الحين تُكتب كلماتك عبر الإنترنت.", "अंग्रेज़ी सुनने वाला हिस्सा डाउनलोड हो रहा है (41 MB)। तब तक आपके शब्द ऑनलाइन लिखे जाते हैं।"],
     "I did not hear you. Speak a little louder, or come closer to the microphone.": ["No te oí. Habla un poco más alto o acércate al micrófono.", "لم أسمعك. ارفع صوتك قليلًا أو اقترب من الميكروفون.", "मैं आपको सुन नहीं पाया। थोड़ा ज़ोर से बोलें या माइक्रोफ़ोन के पास आएँ।"],
     "Something went wrong. Press Talk to try again.": ["Algo salió mal. Pulsa Hablar para intentarlo de nuevo.", "حدث خطأ ما. اضغط على «تحدث» للمحاولة مجددًا.", "कुछ गड़बड़ हुई। फिर कोशिश के लिए \"बात करें\" दबाएँ।"],
     "JARVIS is not running. Close and reopen its window.": ["JARVIS no está en marcha. Cierra su ventana y ábrela de nuevo.", "JARVIS لا يعمل. أغلق نافذته وافتحها مجددًا.", "JARVIS नहीं चल रहा। उसकी विंडो बंद करके फिर खोलें।"],

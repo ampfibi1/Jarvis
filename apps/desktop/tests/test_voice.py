@@ -273,12 +273,10 @@ def agent() -> Agent:
     return Agent()
 
 
-def talk(
-    agent: Agent, *scripts: list[bytes], listen: Callable[[], Any] = lambda: None
-) -> tuple[Talk, Voice]:
+def talk(agent: Agent, *scripts: list[bytes], listener: Any = None) -> tuple[Talk, Voice]:
     microphone = Microphone(*(list(s) for s in scripts))
     voice = Voice(microphone)
-    t = Talk(agent, microphone, voice.say, lambda: True, listen)
+    t = Talk(agent, microphone, voice.say, lambda: True, listener)
     t.poll_s = 0.002
     return t, voice
 
@@ -591,7 +589,12 @@ class Listening:
         self.loud = 0
         self.asked = 0
 
-    def __call__(self) -> Listening:
+    note = None
+
+    def begin(self) -> None: ...
+    def end(self) -> None: ...
+
+    def sentence(self) -> Listening:
         self.loud = 0
         return self
 
@@ -623,7 +626,7 @@ def test_how_long_it_is_quiet() -> None:
 
 def test_a_command_runs_after_half_a_second(agent: Agent) -> None:
     left: list[int] = []
-    t, _voice = talk(agent, SENTENCE, listen=Listening("open facebook"))
+    t, _voice = talk(agent, SENTENCE, listener=Listening("open facebook"))
     agent.on_submit = lambda: (
         left.append(len(t._microphone.frames)),  # type: ignore[attr-defined, func-returns-value]
         agent.task("completed", message="Done"),
@@ -639,7 +642,7 @@ def test_a_longer_sentence_is_one_task(agent: Agent) -> None:
     finish(agent)
     agent.said = [("Open Facebook and write to Sam", "en")]
     said = speech((-25, 800), (-65, 300), (-25, 800), (-65, 1400))
-    t, _voice = talk(agent, said, listen=Listening("open facebook", longest=16))
+    t, _voice = talk(agent, said, listener=Listening("open facebook", longest=16))
     t.start()
     ended(t)
     assert agent.did("submit") == [("submit", "Open Facebook and write to Sam", "en")]
@@ -649,7 +652,7 @@ def test_a_longer_sentence_is_one_task(agent: Agent) -> None:
 def test_other_words_go_online_early(agent: Agent) -> None:
     finish(agent)
     left: list[int] = []
-    t, _voice = talk(agent, SENTENCE, listen=Listening(None))
+    t, _voice = talk(agent, SENTENCE, listener=Listening(None))
 
     def transcribe(sound: bytes) -> tuple[str, str | None]:
         left.append(len(sound))
@@ -666,7 +669,7 @@ def test_other_words_go_online_early(agent: Agent) -> None:
 def test_who_goes_on_talking_is_not_cut_off(agent: Agent) -> None:
     finish(agent)
     said = speech((-25, 800), (-65, 700), (-25, 800), (-65, 1400))
-    t, _voice = talk(agent, said, listen=Listening(None))
+    t, _voice = talk(agent, said, listener=Listening(None))
     second = threading.Event()
     calls: list[int] = []
 
@@ -697,7 +700,7 @@ def test_only_two_early_tries(agent: Agent) -> None:
 
 
 def test_a_door_is_not_sent_early(agent: Agent) -> None:
-    t, _voice = talk(agent, speech((-15, 200), (-65, 2000)), listen=Listening("open facebook"))
+    t, _voice = talk(agent, speech((-15, 200), (-65, 2000)), listener=Listening("open facebook"))
     t.start()
     ended(t)
     assert not agent.did("transcribe", "submit")

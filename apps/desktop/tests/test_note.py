@@ -148,7 +148,7 @@ def test_talking_and_an_ok_without_any_phone(agent: Any) -> None:  # noqa: F811
 
     c, runtime = agent
     provider = ScriptedProvider(
-        [act("keyboard_press", '{"key": "enter"}', "Press Enter"), done()],
+        [act("keyboard_press", '{"key": "enter"}', "Press Enter to send it"), done()],
         transcript=Transcript(text="Press Enter", language="en"),
     )
     runtime.provider = provider
@@ -182,7 +182,7 @@ def test_a_phone_works_next_to_it(agent: Any) -> None:  # noqa: F811
     from jarvis_desktop.client import AgentClient
 
     c, runtime = agent
-    enter = act("keyboard_press", '{"key": "enter"}', "Press Enter")
+    enter = act("keyboard_press", '{"key": "enter"}', "Press Enter to send it")
     provider = ScriptedProvider([enter, done("One."), enter, done("Two.")])
     runtime.provider = provider
     runtime.state.provider_factory = lambda: provider
@@ -221,7 +221,7 @@ def test_going_on_after_a_phone_had_control(agent: Any) -> None:  # noqa: F811
     from test_tasks import act, done
 
     c, runtime = agent
-    enter = act("keyboard_press", '{"key": "enter"}', "Press Enter")
+    enter = act("keyboard_press", '{"key": "enter"}', "Press Enter to send it")
     provider = ScriptedProvider([enter, done("Sent.")])
     runtime.provider = provider
     runtime.state.provider_factory = lambda: provider

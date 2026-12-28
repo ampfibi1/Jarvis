@@ -31,6 +31,8 @@ from jarvis_desktop.config import (
 )
 from jarvis_desktop.link.identity import b64
 from jarvis_desktop.link.service import LinkService
+from jarvis_desktop.orchestration.simple import spoken
+from jarvis_desktop.voice.pc_listener import PcListener
 from jarvis_desktop.voice.talk import Talk, TalkError
 
 log = logging.getLogger(__name__)
@@ -145,6 +147,7 @@ class Controller:
         self.runtime = runtime
         self._client: AgentClient | None = None
         self._live: dict[str, Any] | None = None
+        self._listener: PcListener | None = None
 
     @property
     def client(self) -> AgentClient:
@@ -392,7 +395,27 @@ class Controller:
 
         here = {"win32": Microphone, "darwin": MacMicrophone}
         microphone: Any = here.get(sys.platform, PulseMicrophone)
-        return Talk(_TalkAgent(self), microphone, speaker.say, lambda: self.settings.speak)
+        return Talk(
+            _TalkAgent(self),
+            microphone,
+            speaker.say,
+            lambda: self.settings.speak,
+            self.listener(),
+        )
+
+    def listener(self) -> PcListener | None:
+        """Hears short English commands without the internet. It needs the names of what can
+        be opened, so there is none if JARVIS itself runs in another program."""
+        if self.runtime is None:
+            return None
+        if self._listener is None:
+            tasks = self.runtime.state.tasks
+            self._listener = PcListener(
+                self.settings.data_dir,
+                lambda: self.settings.language,
+                lambda: spoken(tasks.simple_names()),
+            )
+        return self._listener
 
     def set_pc_voice(self, on: bool) -> None:
         write_setting(self.settings.data_dir, "JARVIS_PC_VOICE", "true" if on else "false")
