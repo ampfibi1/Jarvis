@@ -6,11 +6,12 @@ import asyncio
 import base64
 import logging
 import threading
+from collections.abc import Callable
 from typing import Any
 
 from jarvis_desktop import proxy
 from jarvis_desktop.ai.models import DECISION_RESPONSE_SCHEMA, AgentDecision, Transcript, strict
-from jarvis_desktop.ai.openrouter import parse_decision
+from jarvis_desktop.ai.openrouter import extract_json, parse_decision
 from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION
 from jarvis_desktop.ai.provider import ProviderError, no_credit
 
@@ -105,7 +106,9 @@ class ClaudeProvider:
             return {self.model: {"ok": False, "error": str(e)}}
         return {self.model: {"ok": True, "sees_screen": True, "hears_voice": False}}
 
-    async def _ask(self, client: Any, content: list[dict[str, Any]]) -> Any:
+    async def _ask(
+        self, client: Any, content: list[dict[str, Any]], system: str, schema: dict[str, Any]
+    ) -> Any:
         more: dict[str, Any] = {}
         if self.model in WITH_FALLBACK:
             more = {"betas": [FALLBACK_BETA], "fallbacks": "default"}
@@ -115,14 +118,14 @@ class ClaudeProvider:
             system=[
                 {
                     "type": "text",
-                    "text": SYSTEM_INSTRUCTION,
+                    "text": system,
                     "cache_control": {"type": "ephemeral"},  # the same at every step: cheaper
                 }
             ],
             messages=[{"role": "user", "content": content}],
             output_config={
                 "effort": "low",  # one desktop action at a time needs little thinking
-                "format": {"type": "json_schema", "schema": strict(DECISION_RESPONSE_SCHEMA)},
+                "format": {"type": "json_schema", "schema": strict(schema)},
             },
             **more,
         )
@@ -130,9 +133,6 @@ class ClaudeProvider:
     async def decide(
         self, prompt: str, screenshot_jpeg: bytes | None, closeup_jpeg: bytes | None = None
     ) -> AgentDecision:
-        client = await asyncio.to_thread(self.connect)
-        import anthropic
-
         content: list[dict[str, Any]] = [
             {
                 "type": "image",
@@ -146,24 +146,48 @@ class ClaudeProvider:
             if picture
         ]
         content.append({"type": "text", "text": prompt})
+        decision = await self._answer(
+            content, SYSTEM_INSTRUCTION, DECISION_RESPONSE_SCHEMA, parse_decision
+        )
+        if decision is None:
+            raise ProviderError("model returned an invalid decision")
+        return decision
+
+    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        content = [{"type": "text", "text": prompt}]
+        answer = await self._answer(content, system, schema, extract_json)
+        if answer is None:
+            raise ProviderError("model returned an invalid answer")
+        return answer
+
+    async def _answer[T](
+        self,
+        content: list[dict[str, Any]],
+        system: str,
+        schema: dict[str, Any],
+        read: Callable[[str], T | None],
+    ) -> T | None:
+        client = await asyncio.to_thread(self.connect)
+        import anthropic
+
         try:
             async with asyncio.timeout(self.decide_budget_s):
                 for _ in range(2):  # one unusable answer should not end the whole task
-                    answer = await self._ask(client, content)
+                    answer = await self._ask(client, content, system, schema)
                     if answer.stop_reason == "refusal":
                         raise ProviderError("Claude declined this request")
                     if answer.stop_reason == "end_turn":
                         texts = [b.text for b in answer.content if b.type == "text"]
-                        decision = parse_decision(texts[-1]) if texts else None
-                        if decision is not None:
-                            return decision
+                        found = read(texts[-1]) if texts else None
+                        if found is not None:
+                            return found
                     log.warning(
                         "claude gave no usable answer",
                         extra={"fields": {"stop_reason": str(answer.stop_reason)}},
                     )
         except (anthropic.AnthropicError, TimeoutError) as e:
             raise self._error(e) from None
-        raise ProviderError("model returned an invalid decision")
+        return None
 
     async def transcribe(
         self, audio: bytes, mime_type: str, language: str | None = None

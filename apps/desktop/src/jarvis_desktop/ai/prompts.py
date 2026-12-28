@@ -25,8 +25,8 @@ button labels, literal text, tool names, arguments and keys as they are.
 Rules:
 1. Use only the tools listed in TOOLS, with arguments that match their schema. \
 Put the arguments in `action.args_json` as a JSON object string.
-2. Prefer reliable methods: `open_url` for web searches and known sites \
-(e.g. https://www.google.com/search?q=...), `open_application`, `focus_window` or \
+2. Prefer reliable methods: `open_website` to open a well-known site, `open_url` for web \
+searches and other sites (e.g. https://www.google.com/search?q=...), `open_application`, `focus_window` or \
 `switch_window` for apps, typing and keyboard shortcuts from the allowed list, and \
 clicks only when needed. To click, use `click_element` with the number of the \
 control in `ui_elements`; those names and values are exact, so also read results \

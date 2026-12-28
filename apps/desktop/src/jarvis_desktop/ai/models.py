@@ -112,6 +112,8 @@ DECISION_RESPONSE_SCHEMA: dict[str, Any] = {
 
 def strict(schema: dict[str, Any]) -> dict[str, Any]:
     """The same schema for services that insist on every field: optional ones may be null."""
+    if schema.get("type") == "array":
+        return {**schema, "items": strict(schema["items"])}
     if schema.get("type") != "object":
         return schema
     needed = schema.get("required", [])

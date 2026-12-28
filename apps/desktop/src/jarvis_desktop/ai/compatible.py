@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
@@ -18,7 +19,13 @@ import httpx
 from jarvis_desktop import proxy
 from jarvis_desktop.ai.local import chat_models, content_of
 from jarvis_desktop.ai.models import DECISION_RESPONSE_SCHEMA, AgentDecision, Transcript, strict
-from jarvis_desktop.ai.openrouter import AUDIO_FORMATS, NO_PICTURE, parse_decision, picture_part
+from jarvis_desktop.ai.openrouter import (
+    AUDIO_FORMATS,
+    NO_PICTURE,
+    extract_json,
+    parse_decision,
+    picture_part,
+)
 from jarvis_desktop.ai.prompts import SYSTEM_INSTRUCTION
 from jarvis_desktop.ai.provider import ProviderError, no_credit
 
@@ -84,11 +91,8 @@ class CompatibleProvider:
             "reasoning_effort": "low",  # one desktop action at a time needs little thinking
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {
-                    "name": "answer",
-                    "strict": True,
-                    "schema": strict(DECISION_RESPONSE_SCHEMA),
-                },
+                # The schema itself is added to every question.
+                "json_schema": {"name": "answer", "strict": True},
             },
         }
         self._limit = "max_completion_tokens"
@@ -194,6 +198,27 @@ class CompatibleProvider:
         self, prompt: str, screenshot_jpeg: bytes | None, closeup_jpeg: bytes | None = None
     ) -> AgentDecision:
         pictures = [picture_part(p) for p in (screenshot_jpeg, closeup_jpeg) if p]
+        decision = await self._answer(
+            prompt, pictures, SYSTEM_INSTRUCTION, DECISION_RESPONSE_SCHEMA, parse_decision
+        )
+        if decision is None:
+            raise ProviderError("model returned an invalid decision")
+        return decision
+
+    async def ask(self, system: str, prompt: str, schema: dict[str, Any]) -> dict[str, Any]:
+        answer = await self._answer(prompt, [], system, schema, extract_json)
+        if answer is None:
+            raise ProviderError("model returned an invalid answer")
+        return answer
+
+    async def _answer[T](
+        self,
+        prompt: str,
+        pictures: list[dict[str, Any]],
+        system: str,
+        schema: dict[str, Any],
+        read: Callable[[str], T | None],
+    ) -> T | None:
         before = dict(self._extras), self._limit, self._sees
         deadline = asyncio.get_running_loop().time() + self.decide_budget_s
         invalid = 0
@@ -209,9 +234,8 @@ class CompatibleProvider:
                     {
                         "role": "system",
                         # Not every service enforces a schema, so all are told it.
-                        "content": f"{SYSTEM_INSTRUCTION}\n\nAnswer with one JSON object and "
-                        "nothing else. It must match this JSON Schema:\n"
-                        + json.dumps(DECISION_RESPONSE_SCHEMA),
+                        "content": f"{system}\n\nAnswer with one JSON object and "
+                        "nothing else. It must match this JSON Schema:\n" + json.dumps(schema),
                     },
                     {
                         "role": "user",
@@ -221,19 +245,22 @@ class CompatibleProvider:
                 self._limit: MAX_OUTPUT_TOKENS,
                 **self._extras,
             }
+            if form := self._extras.get("response_format"):
+                asked = {**form["json_schema"], "schema": strict(schema)}
+                body["response_format"] = {**form, "json_schema": asked}
             status, answer = await self._request(
                 "POST", "/chat/completions", min(ANSWER_TIMEOUT_S, left), json=body
             )
             if status == 200:
-                decision = parse_decision(content_of(answer))
-                if decision is not None:
+                found = read(content_of(answer))
+                if found is not None:
                     if bool(pictures) in self._worked:
                         self._extras, self._limit, self._sees = before
                     self._worked.add(bool(pictures))
-                    return decision
+                    return found
                 invalid += 1
                 if invalid == 2:  # one malformed answer should not end the whole task
-                    raise ProviderError("model returned an invalid decision")
+                    return None
                 continue
             error = self._error(status, answer)
             if status not in (400, 422) or error.unavailable:
