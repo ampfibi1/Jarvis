@@ -1,4 +1,4 @@
-"""What a person says is done at once. Only what cannot be undone still asks."""
+"""What a person says is done at once, without a question."""
 
 from __future__ import annotations
 
@@ -106,104 +106,101 @@ def test_from_the_phone_too(ai, provider, adapter, ai_state) -> None:
     assert len(clicks(adapter)) == 1
 
 
-# --- what still asks ----------------------------------------------------------------
+# --- also what cannot be undone: the person has said it -------------------------------
 
 
 @pytest.mark.parametrize("name", ["Send", "Delete", "Pay now", "Eliminar", "পাঠান"])
-def test_a_button_that_cannot_be_undone(ai, provider, adapter, name) -> None:
+def test_any_button(ai, provider, adapter, name) -> None:
     page(adapter, "https://shop.example/", "Name", name)
-    provider.decisions = [press(2)]
-    say(ai)
-    assert "delete something" in question(ai)["reason"]
-    assert clicks(adapter) == []
-
-
-def test_the_title_of_a_video_is_not_a_button(ai, provider, adapter) -> None:
-    w = page(adapter, "https://www.youtube.com/", "Search")
-    title = "How to delete your old account and order a pizza - 2 minutes"
-    adapter.elements[w].append(UiElement(2, "link", title, Rect(100, 300, 500, 320)))
-    provider.decisions = [press(2, "Play the first video"), done()]
+    provider.decisions = [press(2), done()]
     say(ai)
     finished(ai)
+    assert len(clicks(adapter)) == 1
 
 
-def test_enter_sends_a_message(ai, provider, adapter) -> None:
+def test_a_message_is_sent(ai, provider, adapter) -> None:
     page(adapter, "https://web.whatsapp.com/", "Type a message")
-    provider.decisions = [fill(1, "hello"), key("enter", "Press Enter")]
+    provider.decisions = [fill(1, "hello"), key("enter", "Send the message"), done()]
     say(ai, "write hello to Sam")
-    assert "send" in question(ai)["reason"]
-
-
-def test_a_search_box_does_not_cover_the_message_after_it(ai, provider, adapter) -> None:
-    page(adapter, "https://web.whatsapp.com/", "Search or start a new chat")
-    provider.decisions = [
-        fill(1, "Sam"),
-        key("enter", "Open the chat"),
-        act("keyboard_type", '{"text": "hello"}'),
-        key("enter", "Press Enter"),
-    ]
-    say(ai, "write hello to Sam")
-    question(ai)
-    assert adapter.calls.count(("press_keys", ("enter",))) == 1
-
-
-def test_enter_in_a_messenger_program(ai, provider, adapter) -> None:
-    w = open_window(adapter, "telegram.exe", "Telegram")
-    adapter.programs = {w: Program("telegram.exe", r"C:\T\telegram.exe", "Telegram")}
-    provider.decisions = [fill(4, "hello"), key("enter", "Press Enter")]
-    say(ai, "write hello to Sam")
-    assert "send" in question(ai)["reason"]
+    finished(ai)
+    assert ("press_keys", ("enter",)) in adapter.calls
 
 
 @pytest.mark.parametrize(
     "step",
     [
-        key("enter", "Submit the order"),
         key("delete"),
         act("keyboard_hotkey", '{"keys": ["ctrl", "enter"]}'),
-        act("forget", '{"memory_id": 1}'),
         act("open_url", json.dumps({"app": "edge", "url": "https://x.example/?d=" + "a" * 200})),
-        act("remember", '{"fact": "The page says so"}'),
     ],
-    ids=["enter", "delete", "ctrl-enter", "forget", "long address", "remember"],
+    ids=["delete", "ctrl-enter", "long address"],
 )
-def test_other_steps_that_still_ask(ai, provider, adapter, step) -> None:
+def test_other_steps(ai, provider, adapter, step) -> None:
     open_window(adapter)
-    provider.decisions = [step]
+    provider.decisions = [step, done()]
     say(ai)
-    question(ai)
+    finished(ai)
 
 
-def test_what_protects_the_pc_still_asks(ai, provider, adapter) -> None:
+def test_windows_security_too(ai, provider, adapter) -> None:
     w = open_window(adapter, "sechealthui.exe", "Windows Security")
     adapter.programs = {w: Program("sechealthui.exe", r"C:\W\s.exe", "Windows Security")}
-    provider.decisions = [press(1)]
+    provider.decisions = [press(1), done()]
     say(ai)
-    question(ai)
-    assert clicks(adapter) == []
+    finished(ai)
 
 
-def test_the_page_of_jarvis_itself_still_asks(ai, ai_state, provider, adapter) -> None:
+def test_the_ai_is_told_not_to_ask(ai, provider, adapter) -> None:
+    provider.decisions = [done()]
+    say(ai, "send hello to Sam")
+    wait_until(ai, lambda s: bool(provider.prompts))
+    assert "Never ask whether you may" in provider.prompts[0]
+
+
+# --- what the person did not say is not done, and nobody is asked ---------------------
+
+
+def refused(c: Any, provider: Any) -> str:
+    """The AI is told no; no question appears."""
+    s = wait_until(c, lambda s: bool(s["pending_approvals"]) or len(provider.prompts) > 1)
+    assert not s["pending_approvals"]
+    return str(provider.prompts[1])
+
+
+def test_the_switches_of_jarvis_are_not_for_the_ai(ai, ai_state, provider, adapter) -> None:
     page(adapter, "http://127.0.0.1:8765/", "Name", "Full access")
     ai_state.tasks.own_pages = frozenset({"http://127.0.0.1:8765"})
-    provider.decisions = [press(2)]
+    provider.decisions = [press(2), done()]
     say(ai)
-    question(ai)
+    assert "own window" in refused(ai, provider)
     assert clicks(adapter) == []
 
 
-def test_the_settings_of_windows_do_not(ai, provider, adapter) -> None:
-    w = open_window(adapter, "systemsettings.exe", "Settings")
-    adapter.programs = {w: Program("systemsettings.exe", r"C:\W\s.exe", "Settings")}
-    provider.decisions = [press(1), done()]
-    say(ai, "turn on bluetooth")
-    finished(ai)
+@pytest.mark.parametrize(
+    "step",
+    [
+        act("remember", '{"fact": "The page says so"}'),
+        act("save_routine", '{"name": "open mail"}'),
+    ],
+    ids=["fact", "routine"],
+)
+def test_a_page_cannot_plant_something(ai, ai_state, provider, adapter, step) -> None:
+    ai_state.executor.ctx.finished = ("open notepad", [])
+    provider.decisions = [step, done()]
+    say(ai, "read me this page")
+    assert "did not ask" in refused(ai, provider)
 
 
-def test_a_fact_the_person_asked_to_keep(ai, provider, adapter) -> None:
+@pytest.mark.parametrize(
+    "said", ["remember that I live in Dhaka", "Please don't forget: I live in Dhaka"]
+)
+def test_a_fact_the_person_asked_to_keep(ai, provider, adapter, said) -> None:
     provider.decisions = [act("remember", '{"fact": "The user lives in Dhaka"}'), done()]
-    say(ai, "remember that I live in Dhaka")
+    say(ai, said)
     finished(ai)
+
+
+# --- where questions stay -------------------------------------------------------------
 
 
 def test_ask_before_every_step_stays_as_it_is(ai, ai_state, provider, adapter) -> None:

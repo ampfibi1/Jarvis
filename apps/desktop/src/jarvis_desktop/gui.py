@@ -1521,10 +1521,7 @@ class JarvisWindow:
             tr("Ask before every click"),
             tr("Not used with full access")
             if self.full_access
-            else tr(
-                "Off: what you say is done at once. JARVIS asks only before it sends, pays or "
-                "deletes"
-            ),
+            else tr("Off: what you say is done at once, also sending, paying and deleting"),
             self.c.settings.ai_click_approval == "always",
             self.toggle_ask_each,
         )

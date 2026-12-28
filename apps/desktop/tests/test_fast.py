@@ -7,7 +7,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from test_one_ok import finished, question
+from test_one_ok import finished
 from test_smarter import button
 from test_spoken import page, press, say
 from test_tasks import (  # noqa: F401  (fixtures)
@@ -148,15 +148,6 @@ def test_the_english_words_are_only_for_the_same_sentence(ai, provider, adapter)
     say(ai, "ইউটিউব দেখি না")  # corrected by hand on the phone
     wait_until(ai, lambda s: bool(provider.prompts))
     assert "Open YouTube" not in provider.prompts[0]
-
-
-def test_a_risky_wish_is_seen_in_english(ai, provider, adapter) -> None:
-    page(adapter, "https://a.example/", "Name")
-    text = "ওটা দিয়ে দাও"
-    hear(ai, provider, text, "Send it")
-    provider.decisions = [act("keyboard_press", '{"key": "enter"}', "Press Enter")]
-    cmd(ai, "task.submit", {"instruction": text, "source": "voice", "language": "bn"})
-    question(ai)
 
 
 # --- as few calls of the AI as possible ---------------------------------------------

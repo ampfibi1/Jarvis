@@ -153,6 +153,7 @@ def test_talking_and_an_ok_without_any_phone(agent: Any) -> None:  # noqa: F811
     )
     runtime.provider = provider
     runtime.state.provider_factory = lambda: provider
+    runtime.state.tasks.click_approval = "always"  # else nothing asks
     assert c.devices() == []
     talk = c.talk()._agent
     assert talk.status()["can_listen"]
@@ -186,6 +187,7 @@ def test_a_phone_works_next_to_it(agent: Any) -> None:  # noqa: F811
     provider = ScriptedProvider([enter, done("One."), enter, done("Two.")])
     runtime.provider = provider
     runtime.state.provider_factory = lambda: provider
+    runtime.state.tasks.click_approval = "always"  # else nothing asks
     runtime.link.direct_online = True
     runtime.state.public_hostnames = ("pc.example.com",)
     paired = _pair(c.settings.port, "pc.example.com", c.start_pairing().code)
@@ -225,6 +227,7 @@ def test_going_on_after_a_phone_had_control(agent: Any) -> None:  # noqa: F811
     provider = ScriptedProvider([enter, done("Sent.")])
     runtime.provider = provider
     runtime.state.provider_factory = lambda: provider
+    runtime.state.tasks.click_approval = "always"  # else nothing asks
     c.talk()._agent.submit("Press Enter", "en")
     asks = wait(lambda: pending(c.live_status()))
     assert c.client.command("control.take")[0] == 200  # as a phone does
